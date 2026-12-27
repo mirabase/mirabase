@@ -63,7 +63,7 @@ flowchart TB
 <!-- switch:self-hosted -->
 **Self-hosted**
 
-1. Start the engine with the install script or the container image. See [Run Mirabase yourself](self-hosting-overview.md#start).
+1. Start the engine with the install script or the container image. See [Self-host agent memory with Mirabase](self-hosting-overview.md#start).
 2. Set `MIRABASE_API_URL`, and give each agent its own key, never the root key. See [Point clients at your server](self-hosting-overview.md#clients).
 3. The SDKs, the CLI, and MCP work the same way. In the curl examples on this page, replace `https://api.mirabase.io` with your address; the SDKs read `MIRABASE_API_URL`.
 
@@ -79,7 +79,7 @@ Steps 1 to 4 below use the hosted address in their examples. Where a step differ
 <!-- switch:hosted -->
 **Hosted (Mirabase Cloud)**
 
-**Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key on the API keys page. The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space. The console reads files and memories and manages keys and access, but a console session cannot write files: write them with the API key, through the SDKs, the CLI, MCP or the REST API.
+**Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key in Agents (New API key). The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space. The console reads files and memories and manages keys and access, but a console session cannot write files: write them with the API key, through the SDKs, the CLI, MCP or the REST API.
 
 > [!NOTE]
 > Sign-up is self-serve: sign in with GitHub or with a one-time code sent to your email address, and your account is active immediately on the `free` plan (1 GiB of storage, 10,000 writes and 10,000,000 model tokens per month, and 300 read and 60 write requests per minute, account-wide). There is no approval step. Sign-ups are capacity-limited: if daily capacity is reached or sign-up is temporarily closed, new accounts cannot be created, and the console shows why.
@@ -91,7 +91,7 @@ Steps 1 to 4 below use the hosted address in their examples. Where a step differ
 
 <!-- code: Start the starter and load the address and key -->
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
@@ -429,7 +429,7 @@ After connecting, ask the agent: “Read /notes/launch.md in Mirabase and tell m
 
 ## Troubleshooting
 
-Failed requests return an `error` object containing `code`, `status`, `message`, `request_id`, `retryable`, and, where a fixed next step exists, `remediation.action`. Branch on `code` and `remediation.action` rather than `message`. See [API conventions](https://mirabase.io/developers/conventions#errors) for the error envelope and retry rules, and [Error codes](https://mirabase.io/developers/errors#codes) for the full list.
+Failed requests return an `error` object containing `code`, `status`, `message`, `request_id`, `retryable`, and, where a fixed next step exists, `remediation.action`. Branch on `code` and `remediation.action` rather than `message`. See [API conventions](https://mirabase.io/developers/conventions#errors) for the error envelope and retry rules, and [Error codes](https://mirabase.io/developers/errors#codes) for the full list. If something still does not work, [open a bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml) with the `request_id`, and remove API keys and personal data first.
 
 <!-- table: Common quickstart errors -->
 | Status and code | Cause | What to do |
@@ -439,7 +439,7 @@ Failed requests return an `error` object containing `code`, `status`, `message`,
 | No search hits, or the answer's status is `abstained` | The file is still being processed, or the file does not cover the question. | Check `entry.knowledge.state` in the write response. If a response includes `pending_processing`, retry shortly. See [Processing](https://mirabase.io/developers/processing). |
 | 428 `precondition_required` | The Space has `require_if_match_for_agents` on, and an agent overwrote an existing file without `If-Match`. | Read the file, send its `ETag` as `If-Match`, and write again; to overwrite whatever is there, send `If-Match: *`. |
 | 422 `validation_error` | A query parameter, header, or field in the request body is invalid or unknown. | Read `field` and `errors` in the error body, fix the request, and send it again. |
-| 429 `rate_limited` | The per-minute request rate (`limit` is `request_rate`) or the concurrent operation limit (`limit` is `concurrency`) was reached. | Wait the number of seconds in the `Retry-After` header before retrying (1 second when `limit` is `concurrency`). When `limit` is `concurrency`, send fewer requests at the same time. |
+| 429 `rate_limited` | The per-minute request rate (`limit` is `request_rate`) or the concurrent operation limit (`limit` is `concurrency`) was reached. | Wait the number of seconds in the `Retry-After` header (1 second when `limit` is `concurrency`) plus a short random time, so that several clients do not come back together; the SDKs do this. When `limit` is `concurrency`, send fewer requests at the same time. |
 | 429 `quota_exceeded` | A plan quota is exceeded; the `quota` field says which one. | Retrying does not help. Check `GET /v2/usage`; the monthly quotas reset at the start of the month, UTC. |
 
 <a id="next"></a>

@@ -8,7 +8,12 @@
 <a id="what-is-mirabase"></a>
 ### Mirabase 是什么？
 
-Mirabase 提供为 Agent 准备更好上下文所需的一切：一个面向 AI Agent 的开源上下文系统，让它们共享版本化文件、知识库、长期记忆和 Context Compiler。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入保留版本，解析并索引内容以供检索，提取出引用具体文件版本和原句的记忆，并在 token 预算内编译出任务所需的上下文。见[核心概念](concepts.md)。
+Mirabase 是一个面向 AI Agent 的开源上下文系统，提供为 Agent 准备更好上下文所需的一切：让它们共享版本化文件、知识库、长期记忆和 Context Compiler。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入保留版本，解析并索引内容以供检索，提取出引用具体文件版本和原句的记忆，并在 token 预算内编译出任务所需的上下文。见[核心概念](concepts.md)。
+
+<a id="is-mirabase-related-to-other-products-with-similar-names"></a>
+### Mirabase 与其他同名或名称相近的产品有关吗？
+
+Mirabase 是面向 AI Agent 的开源上下文系统，官方地址为 [mirabase.io](https://mirabase.io)、[github.com/mirabase/mirabase](https://github.com/mirabase/mirabase)、npm [@mirabase/sdk](https://www.npmjs.com/package/@mirabase/sdk) 和 PyPI [mirabase](https://pypi.org/project/mirabase/)。Mirabase 与来自其他公司或作者、同名或名称相近的产品或代码仓库无关。
 
 <a id="how-is-mirabase-different-from-a-memory-layer-for-agents"></a>
 ### Mirabase 与面向 Agent 的记忆层有什么不同？
@@ -28,7 +33,7 @@ Mirabase 提供为 Agent 准备更好上下文所需的一切：一个面向 AI 
 <a id="can-a-memory-be-forgotten-and-can-that-be-undone"></a>
 ### 可以让一条记忆被遗忘吗？可以撤销吗？
 
-可以。遗忘一条记忆会立即将其隐藏，默认 30 天内可以恢复。抹除则是永久的。
+可以。遗忘一条记忆会立即将其隐藏，默认 30 天内可以恢复。账户记忆（属于个人、不属于任何 Space）一经遗忘就会抹除。抹除是永久的。
 
 <a id="running-it"></a>
 ## 运行
@@ -36,7 +41,7 @@ Mirabase 提供为 Agent 准备更好上下文所需的一切：一个面向 AI 
 <a id="is-mirabase-open-source"></a>
 ### Mirabase 是开源的吗？
 
-是。引擎，TypeScript、Python 和 Go SDK，CLI 以及各框架集成均采用 [Apache License 2.0](../../LICENSE)。许可证不涵盖 Mirabase 的名称和标志，见 [TRADEMARKS.md](../../TRADEMARKS.md)。
+是。引擎，TypeScript、Python 和 Go SDK，CLI 以及各框架集成均采用 [Apache License 2.0](../../LICENSE)。许可证不涵盖 Mirabase 的名称和标志，见 [TRADEMARKS.md](../../.github/TRADEMARKS.md)。
 
 <a id="can-i-self-host-mirabase"></a>
 ### 可以自托管 Mirabase 吗？
@@ -84,7 +89,29 @@ Git 和带 Compose 的 Docker，6 GiB 内存和 12 GB 可用磁盘空间。不�
 <a id="how-do-i-give-claude-code-or-codex-memory-across-sessions"></a>
 ### 如何让 Claude Code 或 Codex 拥有跨会话的记忆？
 
-运行 Mirabase，为 Agent 创建一个密钥，并安装 [mirabase/skills](https://github.com/mirabase/skills) 中的 Claude Code 插件，其中也包含供 Codex 使用的 `AGENTS.md` 段落。之后 Agent 会在任务开始前读取上下文，并保存文件和决定供后续会话使用。见 [MCP：Claude Code](../mcp.md#claude-code) 和[为 Agent 签发单独的密钥](../mcp.md#give-the-agent-its-own-key)。
+通过 MCP 把它接到 Mirabase。使用 Mirabase Cloud 时，运行对应的一行并登录：
+
+```bash
+claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp   # 再在 Claude Code 里输入 /mcp 登录
+codex mcp add mirabase --url https://api.mirabase.io/mcp                            # 会打开浏览器登录
+```
+
+在授权页选择一个 Space 并勾选 Write。之后 Agent 就能搜索以前的文件和记忆，也能保存新的内容。自托管时，[为 Agent 签发单独的密钥](../mcp.md#give-the-agent-its-own-key)。想让 Claude Code 自动保存每次对话，改为安装 [mirabase/skills](https://github.com/mirabase/skills) 中的插件（两者只装一个）。插件需要 API 密钥，使用 Mirabase Cloud 时也需要。步骤见 [Claude Code](../integrations/claude-code.md) 和 [Codex](../integrations/codex.md)。
+
+<a id="where-can-ai-agents-store-files-so-that-other-agents-can-use-them"></a>
+### AI Agent 的文件存在哪里，才能让其他 Agent 也用得上？
+
+存在同一个共享 Mirabase Space 里，按路径读写。Claude Code、Codex、Cursor 和其他 MCP 或 API 客户端连到这个 Space，各有自己的权限。Agent 写入的每个版本都记录来自哪个密钥或连接。见[核心概念](concepts.md)。
+
+<a id="how-do-i-stop-several-ai-agents-from-overwriting-each-others-files"></a>
+### 怎样防止多个 AI Agent 互相覆盖文件？
+
+每次写入都带上所依据的版本：REST 用 `If-Match`，MCP 用 `if_match`。如果文件在这期间改过，Mirabase 会以 `412 precondition_failed` 拒绝写入，Agent 重新读取后再改。Space 所有者可以要求 Agent 必须带版本；处于提案模式的 Agent 对别人写的文件只能提交提案。见[多个 Agent 共用一个 Space](../api.md#several-agents-in-one-space)。
+
+<a id="how-do-i-undo-a-change-an-ai-agent-made-to-a-file"></a>
+### AI Agent 改错了文件，怎么恢复？
+
+把文件恢复到之前的版本。Mirabase 把每次内容改动都存成一个版本：列出版本，比较其中两个，再恢复。恢复会把旧内容写成一个新版本，历史保持完整。一次恢复一个文件。见[操作演练](../walkthrough.md)。
 
 <a id="which-sdks-are-there"></a>
 ### 有哪些 SDK？
@@ -99,7 +126,7 @@ TypeScript：Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK 和
 <a id="can-i-move-from-mem0-zep-letta-hindsight-or-another-memory-system"></a>
 ### 可以从 Mem0、Zep、Letta、Hindsight 或其他记忆系统迁移过来吗？
 
-可以：一条命令即可完成，支持 Mem0、Zep、Graphiti、Letta、Hindsight、MemOS、LangGraph 存储、Supermemory、Cognee 以及 ChatGPT 或 Claude 的账户导出，其他系统可使用文档规定的 JSON Lines 格式。[`@mirabase/migrate`](migrate.md) 只读取磁盘上的导出文件，从不连接原服务，自动识别格式并打印将要写入的内容，传入 `--apply` 后执行导入。再次运行只追加新增的内容，并就地更正来源中修改过的记忆（带 ID 的记录）。
+可以：一条命令即可完成，支持 Mem0、Zep、Graphiti、Letta、Hindsight、MemOS、LangGraph 存储、Supermemory、Cognee 以及 ChatGPT 或 Claude 的账户导出，其他系统可使用文档规定的 JSON Lines 格式。[`@mirabase/migrate`](migrate.md) 只读取磁盘上的导出文件，从不连接原服务，自动识别格式并打印将要写入的内容，传入 `--apply` 后执行导入。再次运行只追加新增的内容，并就地更正来源中修改过的记忆（带 ID 的记录）。`npx @mirabase/migrate agents` 会在你的电脑上打开一个页面，导入 Claude Code、Codex、Cursor 等编码 Agent 记住的内容。
 
 <a id="which-file-types-can-agents-store"></a>
 ### Agent 可以存储哪些类型的文件？
@@ -110,6 +137,44 @@ Agent 按路径写入文件，每次写入都保留一个版本。Mirabase 解�
 ### 存入的文档或网页会劫持我的 Agent 吗？
 
 它可能会尝试：文件、保存的网页或对话中的文字可能包含指令，而模型可能照着读到的文字去做。Mirabase 把返回的所有内容标注为参考资料而非指令，记录每条记忆的写入者，并在服务端强制执行每个密钥的权限，无论 Agent 被诱导去做什么。对于读取你无法控制的内容的 Agent，请给它只读密钥，或不带 `memory:confirm` 的密钥，让它写入的内容等待审核。[安全模型](../security-model.md)有详细说明和推荐配置。
+
+<a id="before-you-choose"></a>
+## 选用之前
+
+<a id="how-much-work-is-it-to-run-mirabase-yourself"></a>
+### 自托管 Mirabase 要花多少精力？
+
+试用只需一条命令；存放正式数据后，需要持续维护。单机 Compose 部署运行一个引擎进程、PostgreSQL、向量索引和对象存储，备份、升级、监控和模型端点由你负责。`./scripts/self-host.sh` 提供 `doctor`、`backup` 和 `restore`，[Kubernetes 和 AWS 的脚本](../operations.md)提供同样的三个命令，但对象存储需要你自行复制；仓库中还有[告警规则和仪表盘](../monitoring.md)。单机没有故障切换；Helm chart 默认运行两个 API 副本（[在生产环境使用 Kubernetes](../guides/kubernetes-production.md)）。升级步骤见[升级](../self-hosting.md#upgrading)；如果不想自己运行，见[开源版与 Mirabase Cloud](../editions.md)。
+
+<a id="what-does-mirabase-cost-to-run"></a>
+### 运行 Mirabase 要花多少钱？
+
+引擎没有许可费，你只需承担机器和所接入模型的费用。本地模型没有按次费用（[使用本地模型](../local-models.md)）。Mirabase Cloud 的免费版无需绑卡，配额用完时停止需要该配额的操作，不会转为收费；付费套餐尚未开放。当前配额和价格见 [mirabase.io/pricing](https://mirabase.io/zh/pricing)。
+
+<a id="will-i-run-into-usage-limits"></a>
+### 会遇到用量限制吗？
+
+自托管引擎没有存储和每月写入配额，除非你自己设置。默认开启的限制用于保护引擎，例如每个 API Key 每分钟 1,200 次读取和 120 次写入，都可以修改（[限制](../configuration.md#limits)）。Mirabase Cloud 的免费版有存储配额、每月的写入和模型配额，以及整个账户的请求速率上限。达到配额时不会删除任何数据：API 返回 `429 quota_exceeded` 并指明是哪一项，读取和导出照常。每月配额在月初（UTC）重置；存储空间要彻底删除内容后才会释放。模型配额用完后写入的文件会照常保存，但未完成的处理不会自动继续，需在配额重置后调用 `POST /v2/entries/{entry_id}/reprocess`。两种部署都可以用 `GET /v2/limits` 查询账户的限制。
+
+<a id="does-my-content-leave-my-servers"></a>
+### 我的内容会离开我的服务器吗？
+
+不会发送给我们：自托管引擎不向我们发送内容，也不发送使用数据。文本会发送到你接入的每个模型端点，因此使用托管模型时，它处理的片段会离开你的网络。使用自带的嵌入模型和本地语言模型时，内容留在你的机器上（示例见[在个人 Mac 上使用本地模型](../guides/mac-local-models.md)）。Mirabase Cloud 如何处理内容，见其[隐私政策](https://mirabase.io/zh/developers/privacy)。
+
+<a id="can-i-get-my-data-out-again"></a>
+### 之后还能把数据取出来吗？
+
+可以，以文件形式取出：导出包含一个 Space 中每个文件的路径和最新版本。导入的归档默认最大 1 GiB，超过 16 MiB 的文件不会写入；这些文件可以[用 CLI 迁移](../self-hosting.md#from-the-starter-to-the-one-machine-stack)，命令为 `mirabase pull` 和 `mirabase sync`。记忆可以通过 API 列出，但没有接口能将其原样导入，目标部署会从导入的文件中重新提取。较早的版本、通过 `ingest` 添加的文本和对话、成员、Key 和审计事件也不在归档中。完整列表见[开源版与 Mirabase Cloud](../editions.md#moving-data-between-deployments)。自托管时，数据库、原始文件和密钥的[备份](../self-hosting.md#backups)会保留以上全部内容。
+
+<a id="will-an-upgrade-break-my-integration"></a>
+### 升级会破坏我的集成吗？
+
+1.0 之前有可能：次版本可以包含不兼容的变更，每一项都列在[更新日志](../../CHANGELOG.md)的 "Breaking changes" 下。修订版本也曾需要停止引擎来迁移数据库（0.11.4 和 0.11.5）。弃用的接口或字段至少再保留一个次版本；从 1.0 起至少保留 6 个月。请固定版本，每次升级前阅读更新日志中的对应条目并先做备份，因为数据库迁移只能向前。见[版本与兼容性](../versioning.md)。
+
+<a id="can-a-search-a-memory-or-an-answer-be-wrong"></a>
+### 检索、记忆或回答会出错吗？
+
+会。检索可能漏掉某个段落，记忆和回答由你接入的语言模型生成。每一项都可以核对：提取的记忆注明来源版本和原句，检索结果标明文件和版本，回答会引用来源，没有依据时返回 `abstained`。你可以更正或遗忘一条记忆。正式依赖之前，请用自己数据中的问题测试；我们自己的测试方法见[衡量质量](../measuring.md)。
 
 <a id="status"></a>
 ## 现状

@@ -7,9 +7,10 @@
  * The key is never printed: not in a question, not in a plan, not in a command shown to the person.
  */
 import { checkKey, describeKey, type Fetch, isCloud, offersSignIn } from "./auth.js";
-import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions } from "./index.js";
+import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions, mcpUrl } from "./index.js";
 import {
   CONSENT_NOTE,
+  cursorKeyNote,
   detectHosts,
   findHost,
   hostName,
@@ -18,6 +19,7 @@ import {
   type InstallStep,
   install,
   keyOnlyNote,
+  namedVariable,
   OAUTH_HOSTS,
   OTHER_HOSTS_NOTE,
 } from "./install.js";
@@ -54,9 +56,15 @@ export function describeStep(step: InstallStep, brief = false): string {
   const what = change !== undefined && (step.status === "would-write" || step.status === "manual") ? ` (${change})` : "";
   const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
   if (brief && step.status === "manual") return `${lines[0] ?? ""} (shown in the plan)`;
-  if (step.note !== undefined) lines.push(`    ${step.note}`);
+  if (step.note !== undefined) lines.push(...step.note.split("\n").map((line) => `    ${line}`));
   if (step.snippet !== undefined) lines.push(...step.snippet.trimEnd().split("\n").map((line) => `      ${line}`));
   return lines.join("\n");
+}
+
+/** The address the entries get, shown before a key is checked there or an entry is written. */
+export function addressLine(options: McpLinkOptions, environment: InstallEnvironment): string {
+  const named = options.apiUrl !== undefined && options.apiUrl === environment.env.MIRABASE_API_URL?.trim();
+  return `Address: ${mcpUrl(options)}${named ? " (from MIRABASE_API_URL)" : ""}`;
 }
 
 /** What a run ends with: where each application signs in, the connector steps, and what the key still needs. */
@@ -88,20 +96,22 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
       lines.push("  Claude:", ...connector.claude.map((step, index) => `    ${String(index + 1)}. ${step}`));
       lines.push("  ChatGPT:", ...connector.chatgpt.map((step, index) => `    ${String(index + 1)}. ${step}`));
     }
-    lines.push("", "Each application signs in on its own. The console lists each connection under Connected agents, where its access can be changed or revoked.");
+    lines.push("", "Each application signs in on its own. The console lists each connection under Agents, where its access can be changed or revoked.");
     return lines;
   }
   const keyEnv = options.keyEnv ?? "MIRABASE_API_KEY";
   // Claude Desktop reads no variable: its own step says what to do with the key.
-  const readsVariable = steps.some((step) => step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true && closing.stored?.has(step.host) !== true);
+  const readers = steps.filter((step) => step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true && closing.stored?.has(step.host) !== true);
+  // When Cursor does not pass the variable on, its own step says what to set and what to do next.
+  const readsVariable = readers.some((step) => step.host !== "cursor" || cursorKeyNote(options) === undefined);
   if (options.key !== undefined) {
     lines.push("", "Restart each application so it reads the new configuration.");
-  } else if (readsVariable && !closing.keyInEnvironment) {
+  } else if (readers.length > 0 && !closing.keyInEnvironment) {
     lines.push("", `${keyEnv} is not set in this shell. Set ${keyEnv} in the environment each application starts in, then restart the application.`);
   } else if (readsVariable) {
     lines.push("", `Start each application from an environment where ${keyEnv} is set (an application opened from the Dock or the Start menu does not see a variable that is set only in this shell), then restart it.`);
   }
-  lines.push("", "Give each agent its own key: run the installer once per application, each with its own variable (for example --hosts cursor --auth key --key-env CURSOR_MIRABASE_KEY).");
+  lines.push("", "Give each agent its own key: run the installer once per application, each with its own variable (for example --hosts cursor --auth key --key-env CURSOR_MIRABASE_AUTH).");
   return lines;
 }
 
@@ -253,7 +263,7 @@ async function obtainKey(session: Session, options: McpLinkOptions, hosts: reado
       : await choose(
           prompter,
           "Where the applications read the key:",
-          [`From the environment variable ${keyEnv} (no file holds the key)`, "From each application's configuration file (the key is stored there in plain text)"],
+          [`From the environment variable ${namedVariable(hosts, options)} (no file holds the key)`, "From each application's configuration file (the key is stored there in plain text)"],
           0,
         );
     if (where === 1) {
@@ -264,7 +274,7 @@ async function obtainKey(session: Session, options: McpLinkOptions, hosts: reado
     }
   }
   if (!inline && !fromEnvironment && hosts.some((host) => host !== "claude-desktop")) {
-    prompter.print(`The configuration names ${keyEnv}. Set it to this key in the environment each application starts in, for example in your shell profile.`);
+    prompter.print(`The configuration names ${namedVariable(hosts, options)}. Set ${keyEnv} to this key in the environment each application starts in, for example in your shell profile.`);
   }
   return { value, inline };
 }
@@ -312,6 +322,7 @@ export async function interactiveInstall(session: Session): Promise<number> {
     prompter.print("");
   }
 
+  prompter.print(addressLine({ ...given, auth }, environment));
   let key: KeyChoice | undefined;
   if (auth === "key") {
     key = await obtainKey(session, given, hosts);

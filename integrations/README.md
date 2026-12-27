@@ -6,7 +6,12 @@ provide tools offer the same five under the same names (`mirabase_search`, `mira
 file path and version, and an integration keeps one Space per end user when you give it a client pinned with
 `mb.spaceFor(userId)` (`mb.space_for(user_id)` in Python). MCP clients use the engine's own `mira.*` tools.
 
-**Status.** Everything here is `0.11.8`, Apache-2.0, and released with the SDKs under the same version, by the
+`mirabase_read_file` gives a long file in parts (20,000 characters each, `maxReadChars` or `max_read_chars` to change
+it), with `next_offset` to read on. `mirabase_write_file` replaces a file that is longer than one part only when the
+agent has read it to its end, or wrote it; otherwise it answers `not_read_to_the_end` and writes nothing. An agent that
+is given the writing tool without the reading tool is not checked.
+
+**Status.** Everything here is `0.12.0`, Apache-2.0, and released with the SDKs under the same version, by the
 same release tag: each package is on npm or PyPI and takes the SDK of its own minor version. To change one,
 build it from this checkout (see "Develop").
 
@@ -26,6 +31,7 @@ build it from this checkout (see "Develop").
 | [CrewAI](python/crewai/) | `mirabase-crewai` | Tools; `Knowledge` searched in Mirabase (no local vector store or embedder); unified `Memory` on Mirabase | `crewai` 1.15.54 |
 | [Google ADK](python/google-adk/) | `mirabase-google-adk` | Memory service (`BaseMemoryService`: sessions stored as conversations, memories searched by meaning, one Space per app and user); tools | `google-adk` 2.17.1 |
 | [Hermes Agent](python/hermes/) (in development) | `mirabase-hermes` | Memory provider: recalls memories with their source before a turn, saves the turn after it through an outbox on disk; one Space per profile | `hermes-agent` 0.19.0 |
+| [Dify](dify/) | [Mirabase plugin](https://marketplace.dify.ai/plugin/mirabase/mirabase) on the Dify Marketplace | Two read-only tools: file search, and answers with citations | Plugin 0.1.0 |
 | [MCP install](mcp/) | `@mirabase/mcp` | Interactive installer that adds Mirabase to the hosts found on a machine, signing in with OAuth or using an API key; copy-paste configs and install links for Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5) (`/mcp/lean` by default) | formats checked 2026-11-17 to 2026-12-22, see its README |
 | [Import from Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee, ChatGPT and Claude exports](migrate/) | `@mirabase/migrate` | One command: detects the export on disk (JSON, JSON Lines, a folder or a ZIP archive) and writes memories, conversations, documents and files to Mirabase with their source ids and times; dry run by default, re-runs add only what is new | shapes read 2026-11-26; Hindsight 2026-12-18; other sources 2026-12-19 |
 
@@ -54,6 +60,7 @@ Not built, and why:
 | [mcp-setup](../examples/mcp-setup/) | MCP | Configs for four clients, smoke test (MCP and REST see the same version), prompt pack | `pnpm start` |
 | [coding-agent-memory](../examples/coding-agent-memory/) | Node, TypeScript SDK | Project memory for a coding agent: a Space per repository, decision records as versioned files, pinned preferences, cited "why did we choose X?" | `pnpm start` |
 | [core-loop](../examples/core-loop/) | TypeScript and Python SDKs | Write a file, store a conversation, a context pack for a task, a cited answer | `pnpm start`, `uv run --env-file .env main.py` |
+| [langgraph-to-openai-agents](../examples/langgraph-to-openai-agents/) | Python, LangGraph, OpenAI Agents SDK | A LangGraph agent and an OpenAI Agents SDK agent hand off versioned files; a plan goes back when the research it was based on changes | `uv run run.py` |
 | [open-multi-agent](../examples/open-multi-agent/) | Node, `@open-multi-agent/core`, TypeScript SDK | A `MemoryStore` in one file to copy: agents in two processes share memory, and a reviewer in a third approves an action | `pnpm start` |
 
 `pnpm dev:stack` on its own has no answer or distillation model. The examples set it up with their **stub model**
@@ -70,7 +77,12 @@ so where it matters. See [examples/README.md](../examples/README.md) to run them
   memory follow the SDK's `wrapOpenAI` rules where they apply: 3 s
   recall timeout, a 30 s pause after three failures, `<` escaped inside `<mirabase_context>`, citation marks removed
   from stored replies, secrets redaction on, `flush()` for short-lived processes. Context is read for every new
-  message; the Vercel AI middleware reuses it only for the steps of one tool loop.
+  message; the steps of one tool loop share it.
+- **Context stays with its message (Vercel AI, Mastra and LlamaIndex's `MirabaseMemory`).** It goes at the end of the
+  user message it was read for, and later requests send it there again. As long as a conversation only grows at its end,
+  each request is a complete prefix of the next one and the provider's prompt cache stays usable. The memory object
+  remembers what it sent, so keep one per conversation. For Vercel AI and Mastra, `saveContext()` and `restoreContext()`
+  carry it to another process, or to the next request when each makes a new object.
 - **One Space per end user.** Pass `await mb.spaceFor(userId)`; histories and sessions read only that Space, so two
   users with the same session id never share a history. The pinned client selects the Space; who may read it is still
   decided by the key's scope and its principal's role in the Space.
@@ -122,8 +134,8 @@ and framework telemetry and tracing off.
    (TypeScript and Python), as it already did `search`, `context` and `answer`. The conversation store still names
    the Space on its own list call, so it reads one Space whatever client it is given.
 2. **Export the memory layer** (`<mirabase_context>` block with escaping, `withoutCitationMarks`, recall timeout and
-   pause, background retain) from `@mirabase/sdk/developer` and `mirabase`. It is copied into the Vercel AI and Mastra
-   packages now; security-relevant code should live in one place.
+   pause, background retain, which context was sent with which message) from `@mirabase/sdk/developer` and `mirabase`.
+   It is copied into the Vercel AI and Mastra packages now; security-relevant code should live in one place.
 3. **Ship the tool specs** (names, descriptions, strict schemas, handlers) in the SDKs, so the integrations and any
    new framework wrap the same definitions.
 4. **Done: both SDKs read `MIRABASE_API_URL` from the environment**, as the CLI, the agent plugin

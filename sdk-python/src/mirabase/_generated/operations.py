@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen
-# spec sha256 5ec27e7d81b311fa15fe2ffa94a60879e9eb3eaf27631fec2ab5e3387ba2248a
+# spec sha256 f9246f87235f0fbf016a9e4d20de6ffb0b9d89c68e532a09bd4b5facc2e4e913
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from . import types
 OPERATIONS: dict[str, dict[str, Any]] = {
     "ApiKeys_create": {"id": "ApiKeys_create", "method": "POST", "path": "/v2/api-keys", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "ApiKeys_list": {"id": "ApiKeys_list", "method": "GET", "path": "/v2/api-keys", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
+    "ApiKeys_narrow": {"id": "ApiKeys_narrow", "method": "PATCH", "path": "/v2/api-keys/{key_id}", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "ApiKeys_read": {"id": "ApiKeys_read", "method": "GET", "path": "/v2/api-keys/{key_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "ApiKeys_reveal": {"id": "ApiKeys_reveal", "method": "POST", "path": "/v2/api-keys/{key_id}/reveal", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "ApiKeys_revoke": {"id": "ApiKeys_revoke", "method": "DELETE", "path": "/v2/api-keys/{key_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
@@ -82,6 +83,9 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "Knowledge_get": {"id": "Knowledge_get", "method": "GET", "path": "/v2/knowledge/items/{item_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Knowledge_items": {"id": "Knowledge_items", "method": "GET", "path": "/v2/spaces/{space_id}/knowledge/items", "stage": "live", "idempotency_key": True, "body_kind": "none", "response_kind": "json"},
     "Knowledge_map": {"id": "Knowledge_map", "method": "GET", "path": "/v2/spaces/{space_id}/knowledge", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
+    "ManagementKeys_create": {"id": "ManagementKeys_create", "method": "POST", "path": "/v2/management-keys", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
+    "ManagementKeys_list": {"id": "ManagementKeys_list", "method": "GET", "path": "/v2/management-keys", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
+    "ManagementKeys_revoke": {"id": "ManagementKeys_revoke", "method": "DELETE", "path": "/v2/management-keys/{key_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Mcp_handshake": {"id": "Mcp_handshake", "method": "GET", "path": "/mcp", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Mcp_rpc": {"id": "Mcp_rpc", "method": "POST", "path": "/mcp", "stage": "live", "idempotency_key": False, "body_kind": "bytes", "response_kind": "text"},
     "McpToolsets_fullHandshake": {"id": "McpToolsets_fullHandshake", "method": "GET", "path": "/mcp/full", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
@@ -115,6 +119,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "Principals_create": {"id": "Principals_create", "method": "POST", "path": "/v2/principals", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "Principals_list": {"id": "Principals_list", "method": "GET", "path": "/v2/principals", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Principals_read": {"id": "Principals_read", "method": "GET", "path": "/v2/principals/{principal_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
+    "Principals_remove": {"id": "Principals_remove", "method": "DELETE", "path": "/v2/principals/{principal_id}", "stage": "live", "idempotency_key": True, "body_kind": "none", "response_kind": "json"},
     "Principals_update": {"id": "Principals_update", "method": "PATCH", "path": "/v2/principals/{principal_id}", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "Profiles_read": {"id": "Profiles_read", "method": "GET", "path": "/v2/spaces/{space_id}/profile", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Proposals_approve": {"id": "Proposals_approve", "method": "POST", "path": "/v2/proposals/{proposal_id}/approve", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
@@ -143,6 +148,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "Spaces_read": {"id": "Spaces_read", "method": "GET", "path": "/v2/spaces/{space_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Spaces_removeMember": {"id": "Spaces_removeMember", "method": "DELETE", "path": "/v2/spaces/{space_id}/members/{principal_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "none"},
     "Spaces_setMember": {"id": "Spaces_setMember", "method": "PUT", "path": "/v2/spaces/{space_id}/members/{principal_id}", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
+    "Spaces_transfer": {"id": "Spaces_transfer", "method": "POST", "path": "/v2/spaces/{space_id}/transfer", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "Spaces_update": {"id": "Spaces_update", "method": "PATCH", "path": "/v2/spaces/{space_id}", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "Tasks_recordTask": {"id": "Tasks_recordTask", "method": "POST", "path": "/v2/spaces/{space_id}/tasks", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
     "Transfers_archiveUrl": {"id": "Transfers_archiveUrl", "method": "GET", "path": "/v2/jobs/{job_id}/content-url", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
@@ -200,6 +206,19 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["ApiKeys_list"], path_params={}, query={"cursor": cursor, "limit": limit}, headers={}, options=options)
 
+    def api_keys_narrow(self, *, key_id: types.Id, body: types.NarrowApiKeyRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.ApiKey:
+        """Take access away from a live key without replacing it: fewer capabilities, fewer Spaces, an earlier expiry. It also
+        takes a new name. Send at least one. The token stays the same and the next request made with it has the smaller access.
+        
+        A key is only ever narrowed. A capability the key does not have, a Space outside its list, or a later expiry
+        returns 409 `api_key_only_narrows`: issue a new key instead. A revoked or expired key returns 409
+        `api_key_not_live`. The callers are those who may revoke the key, a management key included. The change is written
+        to the audit log with the values before and after. Needs no capability.
+        
+        `PATCH /v2/api-keys/{key_id}`
+        """
+        return self._send(OPERATIONS["ApiKeys_narrow"], path_params={"key_id": key_id}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
+
     def api_keys_read(self, *, key_id: types.Id, options: RequestOptions | None = None) -> types.ApiKey:
         """Read one key's record, without its secret; the token is returned when the key is issued or rotated, and by `POST /v2/api-keys/{key_id}/reveal` while `revealable` is true. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
         
@@ -238,7 +257,7 @@ class DeveloperOperations:
     def billing_balance(self, *, options: RequestOptions | None = None) -> types.BillingBalance:
         """The account's token balance, debt, rate tier and price sheet. Requires `tenant_admin`, `knowledge:manage` and a
         key without Space or metadata restrictions (in the console: the team's owner or an admin); anything else is 403.
-        Only on deployments that sell tokens; elsewhere 404.
+        Only on deployments that sell prepaid tokens; elsewhere 404.
         
         `GET /v2/billing/balance`
         """
@@ -247,7 +266,7 @@ class DeveloperOperations:
     def billing_credit_note(self, *, refund_id: str, options: RequestOptions | None = None) -> RawResponse:
         """The payment provider's credit note for one of the account's refunds, as a PDF download (`receipt_url` of a
         `refund` ledger entry links it). Same access and errors as the invoice; 404 `not_found` for a refund that is not
-        on this account's ledger. Only on deployments that sell tokens; elsewhere 404.
+        on this account's ledger. Only on deployments that sell prepaid tokens; elsewhere 404.
         
         `GET /v2/billing/refunds/{refund_id}/credit-note`
         """
@@ -258,15 +277,16 @@ class DeveloperOperations:
         purchase links it). The provider is the Merchant of Record: it issues the invoice and also emails it to the buyer.
         Same access as the balance. 404 `not_found` for a payment that is not this account's paid purchase (whoever's it
         is), 404 `receipt_not_available` when the provider has no invoice for it yet, 503 `payment_provider_unavailable`
-        when the provider cannot be reached or does not return a PDF. Only on deployments that sell tokens; elsewhere 404.
+        when the provider cannot be reached or does not return a PDF. Only on deployments that sell prepaid tokens;
+        elsewhere 404.
         
         `GET /v2/billing/payments/{payment_id}/invoice`
         """
         return self._send(OPERATIONS["Billing_invoice"], path_params={"payment_id": payment_id}, query={}, headers={}, options=options)
 
     def billing_ledger(self, *, cursor: types.Cursor | None = None, limit: int | None = None, options: RequestOptions | None = None) -> types.LedgerPage:
-        """Every change of the balance, newest first. Same access as the balance. Only on deployments that sell tokens;
-        elsewhere 404.
+        """Every change of the balance, newest first. Same access as the balance. Only on deployments that sell prepaid
+        tokens; elsewhere 404.
         
         `GET /v2/billing/ledger`
         """
@@ -456,7 +476,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Entries_content"], path_params={"entry_id": entry_id}, query={"view": view, "version": version, "as_of": as_of, "offset": offset, "max_chars": max_chars}, headers={"Range": range, "If-Range": if_range, "If-None-Match": if_none_match}, options=options)
 
     def entries_content_url(self, *, entry_id: types.Id, version: types.Id | None = None, as_of: str | datetime | None = None, expires_in: int | None = None, options: RequestOptions | None = None) -> types.ContentUrl:
-        """A signed URL for the original bytes of `version` (default: the latest), valid for `expires_in` seconds (60 to 300, default 60). A signed URL cannot be revoked: one issued before the key is revoked or the member removed keeps working until it expires, so ask for no more time than you need. Same checks as `view=raw`; an Entry ingested from a URL returns 422 `view_not_available`. The access is audited before the URL is signed. An original kept on the server instead of in object storage returns 409 `content_url_unavailable`; read `view=raw` instead. 503 `original_unavailable` means the URL could not be signed right now: retry later. With `as_of`, the URL is for the version the Entry had at that moment. Needs `knowledge:read`.
+        """A signed URL for the original bytes of `version` (default: the latest), valid for `expires_in` seconds (60 to 300, default 60). A signed URL cannot be revoked: one issued before the key is revoked or the member removed keeps working until it expires, so ask for no more time than you need. Same checks as `view=raw`; an Entry ingested from a URL returns 422 `view_not_available`. The access is audited before the URL is signed. An original kept on the server instead of in object storage, and a conversation in which a forget request hides something, return 409 `content_url_unavailable`; read `view=raw` instead. 503 `original_unavailable` means the URL could not be signed right now: retry later. With `as_of`, the URL is for the version the Entry had at that moment. Needs `knowledge:read`.
         
         `GET /v2/entries/{entry_id}/content-url`
         """
@@ -514,7 +534,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Entries_processing"], path_params={"entry_id": entry_id}, query={"include": include}, headers={}, options=options)
 
     def entries_purge(self, *, entry_id: types.Id, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.JobReceipt:
-        """Erase an Entry, live or trashed, with every version and its path. Cannot be undone. Needs `knowledge:manage` and the Space owner role. Storage quota is freed immediately; the job finishes the erasure.
+        """Erase an Entry, live or trashed, with every version and its path. The Space's branches and checkpoints lose the file too, even where a branch had edited or moved it, any other branch file with the same bytes as one of its versions, and new files on the same branch with the bytes it has there. An edit of another file that a branch had moved to its path goes too. Other copies of a branch edit stay until their branch is deleted; other files on main stay. Cannot be undone. Needs `knowledge:manage` and the Space owner role. Storage quota is freed immediately; the job finishes the erasure.
         
         `POST /v2/entries/{entry_id}/purge`
         """
@@ -651,8 +671,10 @@ class DeveloperOperations:
         generated memory files are views of the present and do not take it.
         
         `/.mirabase/memory/MEMORY.md` is a generated, read-only view of this Space's memory for an Agent starting work.
-        The same memories give the same bytes, so it is safe as a prompt-cache prefix. It only has `view=raw`, has no
-        versions, is not listed in `tree`, and answers `If-None-Match` with 304. Writing to it returns 405 `virtual_file`.
+        The same memories give the same bytes, so it is safe as a prompt-cache prefix. It is at most 2,000 tokens of text;
+        when some memories do not fit, a line says how many were left out and where to list them. It only has `view=raw`,
+        has no versions, is not listed in `tree`, and answers `If-None-Match` with 304. Writing to it returns 405
+        `virtual_file`.
         
         On deployments with memory dreaming enabled, `MEMORY.md` has sections (rules and preferences, decisions and
         progress, facts), one memory per line ending in a reference such as `[m1]`, and a `References` table mapping each
@@ -737,7 +759,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Jobs_cancel"], path_params={"job_id": job_id}, query={}, headers={}, options=options)
 
     def jobs_read(self, *, job_id: types.Id, options: RequestOptions | None = None) -> types.Job:
-        """Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. Needs `knowledge:read`.
+        """Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. A finished processing job of a file version is deleted some time after the version was replaced, 30 days by default, and then returns 404 like an unknown id. Needs `knowledge:read`.
         
         `GET /v2/jobs/{job_id}`
         """
@@ -805,10 +827,11 @@ class DeveloperOperations:
         stay within `budget_tokens` (`truncated`). With `query` the items are found by meaning instead: this runs one
         search (`POST /v2/retrieval/search`: the same retrieval slot, limits and trace, and it is charged as a search),
         maps each hit to the facts it carries, its table, or else the passage itself (`type: "passage"`), and returns
-        them in retrieval order, not paged. `query` with `q`, `topic`, `cursor`, `sort` or `type=attention` is 422
-        `validation_error`; a `cursor` from another query is 422. A console session may list items but not use `query`
-        (403 `api_key_required`); its lists count against the plan's read rate. Only on deployments with the knowledge layer enabled; elsewhere 404. Needs
-        `knowledge:read` and a Space you can see.
+        them in retrieval order, not paged. Without `query` this call never answers 402. `query` with `q`, `topic`,
+        `cursor`, `sort` or `type=attention` is 422 `validation_error`; a `cursor` from another query is 422. A console
+        session may list items but not use `query` (403 `api_key_required`); its lists count against the plan's read rate.
+        Only on deployments with the knowledge layer enabled; elsewhere 404. Needs `knowledge:read` and a Space you can
+        see.
         
         `GET /v2/spaces/{space_id}/knowledge/items`
         """
@@ -832,6 +855,34 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Knowledge_map"], path_params={"space_id": space_id}, query={"view": view, "budget_tokens": budget_tokens}, headers={"If-None-Match": if_none_match}, options=options)
 
+    def management_keys_create(self, *, body: types.CreateManagementKeyRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.IssuedManagementKey:
+        """Create a management key. Only the account Owner can, signed in as a person: a console session or an OIDC sign-in,
+        or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key and a
+        root key with fewer capabilities than the Owner included. The key cannot outlive the root key that creates it.
+        
+        The token starts with `mb_manage_` and is returned once: it cannot be shown again or rotated. An account has at
+        most five live ones (409 `management_key_limit_reached`). The key stops working when its Owner is no longer the
+        account's Owner. With `Idempotency-Key`, a repeated request returns the same key without `token`. Needs no
+        capability.
+        
+        `POST /v2/management-keys`
+        """
+        return self._send(OPERATIONS["ManagementKeys_create"], path_params={}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
+
+    def management_keys_list(self, *, options: RequestOptions | None = None) -> types.ManagementKeyList:
+        """The account's management keys, live ones first, then the most recently created; at most 100. Never a token. The account Owner only; a management key sees itself. Needs no capability.
+        
+        `GET /v2/management-keys`
+        """
+        return self._send(OPERATIONS["ManagementKeys_list"], path_params={}, query={}, headers={}, options=options)
+
+    def management_keys_revoke(self, *, key_id: types.Id, revoke_issued_keys: bool | None = None, options: RequestOptions | None = None) -> types.RevokedManagementKey:
+        """Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them, with a key that has all of the Owner's capabilities or signed in; a management key can revoke itself. Repeating the request is safe. Needs no capability.
+        
+        `DELETE /v2/management-keys/{key_id}`
+        """
+        return self._send(OPERATIONS["ManagementKeys_revoke"], path_params={"key_id": key_id}, query={"revoke_issued_keys": revoke_issued_keys}, headers={}, options=options)
+
     def mcp_handshake(self, *, toolsets: str | None = None, options: RequestOptions | None = None) -> types.McpHandshake:
         """MCP handshake over Streamable HTTP. `Accept: text/event-stream` alone returns 405: this service does not push. Needs no capability of its own: `tools` lists only the tools the key's capabilities allow.
         
@@ -848,6 +899,9 @@ class DeveloperOperations:
         `x-mirabase-mcp-tools` on this operation lists every tool as `tools/list` returns it: `name`, `title`,
         `description`, `annotations`, `inputSchema`, and, for the read-only tools with a stable result, `outputSchema`.
         A tool with `feature` exists only on deployments that enable that feature.
+        
+        A management key made with `agent_use` gets the seven tools of `x-mirabase-mcp-manage-tools` here instead, and
+        none of the others. A management key without it gets 403 `management_key_route_unavailable`.
         
         Supported protocol versions are `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`. `initialize` uses the
         version the client asks for when it is supported, otherwise `2025-11-25`. Later requests follow the
@@ -901,7 +955,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Memories_correct"], path_params={"memory_id": memory_id}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
 
     def memories_create(self, *, body: types.CreateMemoryRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Memory:
-        """Write a memory that is already confirmed. `account` needs `memory:confirm`. `project` needs `memory:confirm` and `knowledge:write`, and a person must own the Space (an Agent in `proposal` mode cannot write `project`). `agent` needs `knowledge:write` and an Agent key, and writes that Agent's own memory. To propose candidate memories rather than write confirmed ones, ingest a conversation. A `project` or `agent` memory whose `text` matches a current memory of the same Space, scope, and `kind` is not written twice: the endpoint returns 200 with the existing memory (and pins it if you sent `pinned: true`). A statement worded differently is a new memory.
+        """Write a memory that is already confirmed. `account` needs `memory:confirm`. `project` needs `memory:confirm` and `knowledge:write`, and a person must own the Space (an Agent in `proposal` mode cannot write `project`). `agent` needs `knowledge:write` and an Agent key, and writes that Agent's own memory. To propose candidate memories rather than write confirmed ones, ingest a conversation. A `project` or `agent` memory whose `text` matches a current memory of the same Space, scope, and `kind` is not written twice: the endpoint returns 200 with the existing memory (and pins it if you sent `pinned: true`). A statement worded differently is a new memory; for `project`, the answer then lists the close memories that also count (`similar`).
         
         `POST /v2/memories`
         """
@@ -1138,18 +1192,32 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Principals_create"], path_params={}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
 
     def principals_list(self, *, cursor: types.Cursor | None = None, limit: int | None = None, options: RequestOptions | None = None) -> types.Page[types.Principal]:
-        """Principals of this tenant, ordered by id. Requires `tenant_admin` and a key without Space restrictions. Needs no capability.
+        """Principals of this tenant, ordered by id, removed ones included (`removed` is `true`). Requires `tenant_admin` and a key without Space restrictions. Needs no capability.
         
         `GET /v2/principals`
         """
         return self._send(OPERATIONS["Principals_list"], path_params={}, query={"cursor": cursor, "limit": limit}, headers={}, options=options)
 
-    def principals_read(self, *, principal_id: types.Id, options: RequestOptions | None = None) -> types.Principal:
-        """Read one principal. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
+    def principals_read(self, *, principal_id: types.Id, options: RequestOptions | None = None) -> types.PrincipalDetail:
+        """Read one principal. For a removed Agent it also names the Spaces the Agent still owns, to whoever can transfer them. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
         
         `GET /v2/principals/{principal_id}`
         """
         return self._send(OPERATIONS["Principals_read"], path_params={"principal_id": principal_id}, query={}, headers={}, options=options)
+
+    def principals_remove(self, *, principal_id: types.Id, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.RemovedPrincipal:
+        """Remove an Agent: revoke its keys, take it out of every Space, and take its capabilities away, in one transaction.
+        What it wrote stays, and its record stays, marked `removed`, so that history still names it. Spaces it owns are
+        not deleted; the response counts them, `GET /v2/principals/{principal_id}` names them, and
+        `POST /v2/spaces/{space_id}/transfer` gives one to a person, its default Space included.
+        
+        Only an Agent or an end user can be removed here, by the same callers who may revoke its keys: a `tenant_admin`
+        under the account's ownership rules, or a management key. A person returns 403 `forbidden`. Repeating the request
+        is safe. Needs no capability.
+        
+        `DELETE /v2/principals/{principal_id}`
+        """
+        return self._send(OPERATIONS["Principals_remove"], path_params={"principal_id": principal_id}, query={}, headers={"Idempotency-Key": idempotency_key}, options=options)
 
     def principals_update(self, *, principal_id: types.Id, body: types.UpdatePrincipalRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Principal:
         """Replace a principal's capabilities with `grant_capabilities` (what is not in the list is taken away), set or clear its `display_name`, or both; at least one is required. A key restricted to Spaces cannot call this. The change is written to the audit log. In an account with a team, an Admin acts by ownership: never on the Owner or another Admin; on another member, only to change capabilities or revoke keys, not to issue or rotate them; and only on the Agents and end users the Admin created. Anything else returns 403 `forbidden`, and a removed member can do none of this. Needs the `tenant_admin` role and no capability.
@@ -1308,9 +1376,10 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Spaces_create"], path_params={}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
 
-    def spaces_delete(self, *, space_id: types.SpaceRef, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.SpaceDeletion:
+    def spaces_delete(self, *, space_id: types.SpaceRef, confirm_name: str | None = None, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.SpaceDeletion:
         """Delete a Space and everything in it: files with all their versions, ingested Entries, memories, branches,
-        snapshots, webhooks, and memberships. It cannot be undone. Only the Space owner can, with `knowledge:manage`.
+        snapshots, webhooks, and memberships. It cannot be undone. Only the Space owner can, with `knowledge:manage`, or a
+        management key made without `agent_use`; the management key must repeat the Space's name in `confirm_name`.
         
         The Space is removed immediately: it disappears from every read, stops counting toward `tenant_spaces`, and its
         storage is deducted from the account's total. The content itself is erased in the background, each Entry in the
@@ -1323,7 +1392,7 @@ class DeveloperOperations:
         
         `DELETE /v2/spaces/{space_id}`
         """
-        return self._send(OPERATIONS["Spaces_delete"], path_params={"space_id": space_id}, query={}, headers={"Idempotency-Key": idempotency_key}, options=options)
+        return self._send(OPERATIONS["Spaces_delete"], path_params={"space_id": space_id}, query={"confirm_name": confirm_name}, headers={"Idempotency-Key": idempotency_key}, options=options)
 
     def spaces_ensure(self, *, space_id: types.SpaceRef, body: types.EnsureSpaceRequest | None = None, options: RequestOptions | None = None) -> types.Space:
         """Return the Space that carries your own id for it, creating it when there is none. The path must be
@@ -1384,8 +1453,23 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Spaces_setMember"], path_params={"space_id": space_id, "principal_id": principal_id}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
 
+    def spaces_transfer(self, *, space_id: types.SpaceRef, body: types.TransferSpaceRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.SpaceTransfer:
+        """Give a Space to another person of the account. The new owner gets the owner's rights at once and the previous
+        owner leaves the Space: add them again with `PUT /v2/spaces/{space_id}/members/{principal_id}` if they still need
+        it. Content does not change.
+        
+        The Space owner can transfer it, and so can the account Owner in person or a management key for a shared Space.
+        A default Space returns 409 `default_space_protected`, except that of a removed Agent: the account Owner in person
+        can transfer it, and a management key when the Owner created the Agent. A person who has no Space of their own yet returns 409
+        `personal_space_required`, because this one would become their default Space. Transferring to the current owner changes nothing. Needs
+        `knowledge:manage`, except with a management key.
+        
+        `POST /v2/spaces/{space_id}/transfer`
+        """
+        return self._send(OPERATIONS["Spaces_transfer"], path_params={"space_id": space_id}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
+
     def spaces_update(self, *, space_id: types.SpaceRef, body: types.UpdateSpaceRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Space:
-        """Change a Space's name, description, `external_id`, extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise), or `require_if_match_for_agents` (owner only); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
+        """Change a Space's name, description, `external_id`, extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise), or `require_if_match_for_agents` (owner only); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage` and, except with a management key, the owner or editor role; a member with a `write_root` or `read_root` cannot change any of these (403 `outside_write_root`). The change is written to the audit log.
         
         `PATCH /v2/spaces/{space_id}`
         """
@@ -1471,7 +1555,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Transfers_createImport"], path_params={"space_id": space_id}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
 
     def trash_purge(self, *, space_id: types.SpaceRef, body: types.PurgeTrashRequest | None = None, options: RequestOptions | None = None) -> types.PurgeTrashReceipt:
-        """Erase what is in this Space's trash: the same as `POST /v2/entries/{id}/purge` for each trashed Entry you can see, so it needs `knowledge:manage` and the Space owner role, cannot be undone, and frees storage quota immediately. At most 100 Entries a call; `has_more` says to call again, and calling again is always safe. `delete_batch_id` erases only what one delete removed. List the trash first with `GET /v2/entries?trashed=true`.
+        """Erase what is in this Space's trash: the same as `POST /v2/entries/{id}/purge` for each trashed Entry you can see, so it needs `knowledge:manage` and the Space owner role, cannot be undone, covers the Space's branches too, and frees storage quota immediately. At most 100 Entries a call; `has_more` says to call again, and calling again is always safe. `delete_batch_id` erases only what one delete removed. List the trash first with `GET /v2/entries?trashed=true`.
         
         `POST /v2/spaces/{space_id}/trash/purge`
         """
@@ -1702,8 +1786,9 @@ class DeveloperOperations:
 
     def webhooks_update(self, *, webhook_id: types.Id, body: types.UpdateWebhookRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Webhook:
         """Change a webhook's URL, event kinds, description, or status, or skip what it has not delivered yet with
-        `reset_cursor`. Send at least one field. `status: active` also needs `knowledge:read`. Returns 503
-        `webhooks_unavailable` without an encryption key. Needs `knowledge:manage` and ownership of the webhook's Space.
+        `reset_cursor`. Send at least one field. Needs `knowledge:manage` and ownership of the webhook's Space; `url`,
+        `ops`, `reset_cursor` and `status: active` also need `knowledge:read`. Returns 503 `webhooks_unavailable` without
+        an encryption key.
         
         `PATCH /v2/webhooks/{webhook_id}`
         """

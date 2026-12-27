@@ -2,14 +2,17 @@
 
 All notable changes to the Mirabase Go SDK. The version follows the TypeScript and Python SDKs of the same release.
 
-## Unreleased
+## 0.12.0
 
+- `Memory.Author` says who wrote a project memory, and `Memory.Similar` on a memory that was just created lists close project memories that also count. `SearchHit`, `SearchMemory` and `ContextItem` have `Author` too.
 - Breaking: an answer-stream event over 16 MiB now fails with `CodeStreamEventTooLarge` (`stream_event_too_large`)
   instead of the retryable `stream_ended`. It still matches `ErrConnection`, but it is not retryable: `IsRetryable`
   returns false. The limit counts the line breaks between `data:` lines, holds for an event that arrives whole in one
   read, and a `data:` line split across reads counts only the data it adds.
 - Breaking: an empty or white-space-only id makes `WithSpace` fail `NewClient`, and makes `Client.Space` return a client that sends nothing (a call that would send a request returns `CodeInvalidSpaceID`). An empty id used to give an unpinned client that wrote to the default Space and read every Space the key can read; a white-space-only one was sent as is. A call's `Space` field of only white space is refused too.
 - `FileWriteParams.Message` (why the file changed, stored as the version's message) and `BaseVersionID` (the version the write was based on, recorded, not enforced) are sent with a write when set, and `FileWrite.StaleBase` says the file had moved on. A file over `MaxPutBytes` with either one is refused with `upload_unsupported_option` before anything is sent, because the multipart upload cannot carry them.
+- `Files.ReadTextWindow` reads one window of a long extracted text (`Offset` and `MaxChars`, in characters), with `NextOffset` to read on and the `VersionID` to read on from, as the TypeScript and Python SDKs can. A negative `Offset` or `MaxChars` is refused with `invalid_text_window` before anything is sent, and a reply without a content window is an `invalid_response` error. `ReadText` is unchanged.
+- The change feed: `Changes.List` reads one page from a cursor, and `Changes.Watch` follows the feed with long polls, reconnecting from its cursor after a dropped connection, a 5xx or a 429. Both filter by actor, excluded actor (`"me"` skips your own writes), session and connection, as the TypeScript and Python SDKs do.
 - `Jobs.Cancel` stops a running job. It sends no `Idempotency-Key` (cancelling a finished job returns it unchanged) and is retried like a read.
 - Webhooks: `VerifyWebhookSignature` and `ParseWebhook` check the `Mirabase-Signature` header (HMAC-SHA256, a five-minute tolerance, key rotation), so a Go service no longer writes the check itself.
 - `Spaces.Update` renames a Space or changes its description, external id, extraction settings or
@@ -28,6 +31,21 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
   Space; leave `Spaces` nil, or set `AllSpaces`, for those.
 - `Memories.Create` puts an `agent` memory created without `SpaceID` in the client's pinned or default Space, as it
   does a `project` memory; before, it was sent with no Space. An `account` memory still carries none.
+- Changed: `WithRequestTimeout` and `WithRequestMaxRetries` given to `Files.Upload`, or to `Files.Write` for a file over
+  16 MiB, apply to every request of the upload: the parts, the completion and the cancellation after a failure (30 s at
+  most). Before, only the request that opens the upload used them. The SDK sends four parts of 16 MiB at a time, so on a
+  slow connection a short timeout now has to leave time for all four, and for the completion, in which the service reads
+  the whole file. A call with a short timeout or without retries can fail where it succeeded before.
+- After a `Retry-After` the SDK waits a random moment longer than the service asked (the backoff comes on top), so
+  clients that were refused together do not come back together.
+- `ManagementKeys` (`List`, `Create`, `Revoke`), `Keys.Narrow`, `Spaces.Transfer` and `Principals.Remove`, as the
+  TypeScript and Python SDKs have them. A management key creates Spaces and sets who can use them, and reads and
+  writes no content.
+- Without `WithTimeout` or `WithRequestTimeout`, a request that sends over 3.75 MB of a file is given up after the time
+  its size takes at 0.5 Mbit/s, 268 s for a 16 MiB part, instead of after 60 s, so a dead connection is reported later.
+  Four parts are sent at once, so a large upload needs about 2 Mbit/s in total. The `Timeout` of your own `http.Client` still applies on top.
+- A part of a large upload that arrived, but whose answer was lost before its URL expired, is completed with the ETag the
+  service has. Before, the upload failed with the 403.
 
 ## 0.11.8
 

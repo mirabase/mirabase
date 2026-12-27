@@ -20,6 +20,7 @@ import {
   isTenantLifecycleWriteRejected,
   tenantLifecycleWriteRejected,
 } from "./db/tenant-lifecycle-fence.js"
+import { unstorableInput } from "./db/unstorable-input.js"
 import { newId } from "./ids.js"
 import type { ObservabilityVariables } from "./observability/http.js"
 import { requestObservability } from "./observability/http.js"
@@ -203,6 +204,17 @@ export function createAppShell(
   app.onError((error, context) => {
     const requestId = context.get("requestId") ?? newId("req")
     if (isTenantLifecycleWriteRejected(error)) error = tenantLifecycleWriteRejected()
+    // Only the developer API: the routes a build adds outside it (`/v1`) never share a process with it and keep their answers.
+    const refused = developerApi === undefined ? undefined : unstorableInput(error)
+    if (refused !== undefined) {
+      // Logged because the engine can also have made the value itself; the request then needs no fixing.
+      log.warn(
+        "http.unstorable_value",
+        { request_id: requestId, route: `${context.req.method} ${context.req.routePath ?? "unmatched"}` },
+        error,
+      )
+      error = refused
+    }
     if (error instanceof AuthBoundaryError) {
       return context.json(
         errorBody(error.code, error.status, error.message, requestId, error.field),
@@ -263,7 +275,7 @@ export function createAppShell(
   app.get("/health", (context) => context.json({ ok: true, service: serviceIdentity(roles) }, 200, healthHeaders))
 
   app.get("/.well-known/mirabase", (context) =>
-    context.json(serviceDiscovery(env, roles, requiredMigration, developerApi !== undefined), 200, discoveryHeaders),
+    context.json(serviceDiscovery(env, roles, requiredMigration, developerApi !== undefined, hosted?.sessionAdmits), 200, discoveryHeaders),
   )
 
   // Readiness probe. Separate from `/health` because removal from the load balancer is cheap and reversible while a

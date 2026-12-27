@@ -82,6 +82,7 @@ test("upload ledger migration names the idempotency constraint and the orphan sw
         "upload_ledger_tenant_principal_idempotency_key_key",
         "upload_ledger_orphan_ix",
         "upload_ledger_expired_cleanup_claim_ix",
+        "upload_ledger_job_ix",
       ]),
     )
     expect(constraints.rows.map((row) => row.conname)).toEqual([

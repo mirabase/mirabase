@@ -25,6 +25,7 @@ from ._resources import (
     Entries,
     Jobs,
     Keys,
+    ManagementKeys,
     Memory,
     Principals,
     Proposals,
@@ -104,7 +105,7 @@ class Mirabase:
         allow_insecure_http: bool = False,
         _shared: tuple[HttpClient, _DefaultSpace] | None = None,
     ) -> None:
-        """``on_response`` is called with the headers of every HTTP response, retried attempts included: request id,
+        """``on_response`` is called with the headers of every response of the service, retried attempts included: request id,
         ``RateLimit-*`` state and, on deployments that sell prepaid tokens, ``Mirabase-Tokens-*`` usage; keep it fast,
         an exception from it is logged once and ignored. ``mirabase.response_meta(result)`` gives the same for one
         result. ``http://`` is accepted on loopback, private addresses and one-label service names;
@@ -147,6 +148,7 @@ class Mirabase:
         self.knowledge = Knowledge(self)
         self.spaces = Spaces(self)
         self.keys = Keys(self)
+        self.management_keys = ManagementKeys(self)
         self.principals = Principals(self)
         self.usage = Usage(self)
         self.audit = Audit(self)

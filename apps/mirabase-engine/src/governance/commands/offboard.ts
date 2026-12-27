@@ -22,8 +22,10 @@ export type Offboarded = {
  * is a policy decision (`transferSpaceOwnership`).
  *
  * The hosted team removal is built from the same commands but interleaves its own steps (OAuth grants, invitations,
- * account rows) and so calls them one by one. No route calls this yet; a future `POST /v2/principals/{id}/offboard`
- * (or a hosted caller) has to decide, before calling it, what this command deliberately does not:
+ * account rows) and so calls them one by one. `DELETE /v2/principals/{id}` (`removeAgent` in
+ * `cloud-api/principal-service.ts`) calls it for agents only, which settles the first three points below: an agent is
+ * never the tenant root, cannot issue keys and cannot create principals. Any other caller has to decide, before calling
+ * it, what this command deliberately does not:
  *
  * - who may not be offboarded: the caller itself, the tenant root, the team Owner, the last `tenant_admin`
  *   (otherwise the tenant can lock itself out);

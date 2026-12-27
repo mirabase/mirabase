@@ -137,7 +137,7 @@ export async function applyAfterRetrieveHooks(input: {
       ...(!withMemory || context.memory_for_task === undefined || taskAfter.length === 0 ? {} : { memory_for_task: { sections: taskAfter } }),
       items: list,
       route: { ...context.route, rules_fired: [...context.route.rules_fired, ...rules], sources, unused_tokens: Math.max(0, context.route.unused_tokens + freed) },
-    }, packId, plan.metering, plan.compactView)
+    }, packId, plan.metering, plan.compactView, plan.spaceNames)
   }
   // A rewrite may be longer than what it replaced. The budget is the caller's; items go from the end until it holds.
   let trimmed = 0

@@ -38,11 +38,12 @@ import {
 } from "../paths/store.js"
 import { hashBytes } from "../processing/lineage-hash.js"
 import { entryWriteActor } from "../entries/authorized-entry-writes.js"
-import type { AuthContext } from "../access/auth/index.js"
+import { hasCapability, type AuthContext } from "../access/auth/index.js"
 import { applyEntryAttributes, firstAttributeField, stampNewEntry, type EntryAttributes } from "./entry-attributes.js"
 import { applyEditsMeasured, decodeEditableText, PATCH_TEXT_MAX_BYTES, type FileEdit } from "./file-edits.js"
-import { assertAgentIfMatch } from "../governance/policy.js"
-import { assertPreconditions, baselineMoved } from "./file-precondition.js"
+import { assertAgentDeleteIfMatch, assertAgentIfMatch, heldToIfMatch, spaceRequiresIfMatchForAgents } from "../governance/policy.js"
+import { movedAway, movedBaseline, movedByVersion, movedFromPath, movedNotFound } from "./moved-file.js"
+import { assertPreconditionsNamingAuthor, baselineMovedNamingAuthor, readVersionAuthor, ReplacedVersionSchema } from "./version-author.js"
 import { freshTextOf } from "./fresh-text.js"
 import {
   beginOptionalIdempotentCommand, completeOptionalIdempotentCommand, type IdempotencyDecision,
@@ -91,6 +92,8 @@ export const FileWriteSchema = z.object({
   written_by: VersionWrittenBySchema.nullable().optional(),
   base_version_id: z.string().optional(),
   stale_base: z.literal(true).optional(),
+  /** An agent replaced somebody else's version without `If-Match`, in a Space that does not require it of agents. */
+  replaced: ReplacedVersionSchema.optional(),
 }).strict()
 
 export type FileWrite = Readonly<z.infer<typeof FileWriteSchema>>
@@ -246,7 +249,12 @@ async function lockFileTarget<T>(
   const node = chainTarget(chain, target.path)
   if (node?.kind === "dir" && input.missing === "create") throw pathConflict(target.field)
   const live = node !== undefined && node.kind === "file" && !node.entry_deleted ? node : undefined
-  if (live === undefined && input.missing === "require") throw pathNotFound(target.field)
+  // Where a moved file is now is something read from the Space: not told to a key that only writes.
+  const mayRead = hasCapability(auth, "knowledge:read")
+  if (live === undefined && input.missing === "require") {
+    const moved = mayRead ? await movedFromPath(tx, writer, target.path.display) : undefined
+    throw moved === undefined ? pathNotFound(target.field) : movedNotFound(moved, target.field)
+  }
   const ownerBoundary = await proposalBoundary(writer, policy)
   const entry = live?.entry_id == null ? undefined
     : await lockEntryWriteTarget(policy, { spaceId: target.spaceId, entryId: live.entry_id })
@@ -265,12 +273,23 @@ async function lockFileTarget<T>(
     )
   }
   // `If-Match` is still checked: a failure is a 412 and no proposal is created.
-  assertPreconditions(entry?.latest_version_id ?? undefined, target.preconditions)
-  // An agent overwriting an existing file in a Space that requires `If-Match` (428). Deleting is exempt: the file goes
-  // to the trash and nothing is lost.
-  if (input.access === "write" && target.ifMatchExempt !== true) {
-    await assertAgentIfMatch(tx, auth, { spaceId: target.spaceId, exists: entry !== undefined, ifMatch: target.preconditions.ifMatch })
+  const latest = entry?.latest_version_id ?? undefined
+  // A file somebody moved while this caller was editing it: say where it is now (`moved-file.ts`).
+  if (mayRead && entry === undefined && target.preconditions.ifMatch !== undefined && target.preconditions.ifMatch !== "*") {
+    const moved = await movedByVersion(tx, writer, target.path.display, target.preconditions.ifMatch)
+    if (moved !== undefined) throw movedBaseline(moved)
   }
+  await assertPreconditionsNamingAuthor(tx, auth, latest, target.preconditions)
+  // An agent overwriting an existing file in a Space that requires `If-Match` (428), or deleting one that somebody else
+  // wrote last.
+  const { ifMatch } = target.preconditions
+  if (input.access === "trash") await assertAgentDeleteIfMatch(tx, auth, { spaceId: target.spaceId, latestVersionId: latest, ifMatch })
+  else if (target.ifMatchExempt !== true && entry === undefined) {
+    if (mayRead && ifMatch === undefined && target.preconditions.ifNoneMatch !== true && heldToIfMatch(auth) && await spaceRequiresIfMatchForAgents(tx, auth.tenant_id, target.spaceId)) {
+      const moved = await movedFromPath(tx, writer, target.path.display)
+      if (moved !== undefined) throw movedAway(moved)
+    }
+  } else if (target.ifMatchExempt !== true) await assertAgentIfMatch(tx, auth, { spaceId: target.spaceId, exists: entry !== undefined, ifMatch })
   return {
     kind: "open", policy, writer, decision, ownerBoundary, entry,
     stale: node !== undefined && live === undefined ? node : undefined,
@@ -648,14 +667,17 @@ async function commitLocked(
   const locked = await lockFileTarget(tx, scoped, auth, plan, {
     access: "write", responseSchema: FileCommitSchema, missing: plan.baselineVersionId === undefined ? "create" : "require",
   })
-  if (locked.kind === "replay") return locked.body
+  if (locked.kind === "replay") {
+    return overwritesBlind(auth, plan) && !isProposal(locked.body) ? nameReplacedVersion(tx, auth, locked.body) : locked.body
+  }
   await assertTaskRecordAuthor(tx, scoped, auth, plan)
   const { policy, writer, decision, entry, stale } = locked
   const latest = entry?.latest_version_id ?? undefined
-  if (plan.baselineVersionId !== undefined && latest !== plan.baselineVersionId) throw baselineMoved(latest)
+  if (plan.baselineVersionId !== undefined && latest !== plan.baselineVersionId) throw await baselineMovedNamingAuthor(tx, auth, latest)
   await assertDeclaredBase(tx, plan, entry)
   const { attributes } = plan
   let body: FileCommit
+  let receipt: FileCommit | undefined
   if (entry !== undefined && latest !== undefined && await isSameFile(tx, entry, plan)) {
     // Content equal to the latest version: still 200 with `version_created: false` and no proposal. Given attributes
     // are applied anyway, for example to add an occurrence time to the same bytes.
@@ -701,12 +723,29 @@ async function commitLocked(
       ...(latest === undefined ? {} : { previous_version_id: latest }), version_created: true,
       ...await writtenVersionFacts(tx, auth, prepared.id),
     }
+    receipt = overwritesBlind(auth, plan) ? await nameReplacedVersion(tx, auth, body) : body
   }
   await plan.onCommit?.(tx, isProposal(body)
     ? { entryId: body.entry_id, versionId: body.proposed_version_id, versionCreated: false }
     : { entryId: body.entry.id, versionId: body.version_id, versionCreated: body.version_created })
   await completeOptionalIdempotentCommand({ tx, decision, status: fileCommitStatus(body), body })
-  return body
+  return receipt ?? body
+}
+
+/** An agent overwrites a whole file without having said which version it read (`assertAgentIfMatch`). */
+function overwritesBlind(auth: AuthContext, plan: VersionPlan): boolean {
+  return heldToIfMatch(auth) && plan.preconditions.ifMatch === undefined && plan.ifMatchExempt !== true && plan.patch === undefined
+}
+
+/**
+ * The receipt with `replaced`, unless the version replaced was the caller's own. The idempotency ledger keeps the
+ * receipt without it and a replay adds it again: 0.11.8 refuses a stored receipt with a field it does not know, so a
+ * retry that reached such an instance during a rolling upgrade, or after going back to it, would be a 500.
+ */
+export async function nameReplacedVersion(tx: Transaction, auth: AuthContext, write: FileWrite): Promise<FileWrite> {
+  if (!write.version_created || write.previous_version_id === undefined) return write
+  const author = await readVersionAuthor(tx, auth.tenant_id, write.previous_version_id)
+  return author === undefined || author.principal_id === auth.principal_id ? write : { ...write, replaced: author }
 }
 
 /**

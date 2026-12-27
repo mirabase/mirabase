@@ -1,6 +1,11 @@
 package ignore
 
 import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -158,18 +163,18 @@ func TestCharacterClassesAndTrailingSlash(t *testing.T) {
 		"/foo0bar":     false,
 		"/foo/bar":     false, // negated character class must not cross '/'
 		"/barabaz":     true,
-		"/bar/baz":     false, // positive character class must not match '/'
+		"/bar/baz":     true, // as in 0.11.8, a class that names '/' matches it
 		"/range.end":   true,
 		"/range0end":   true,
-		"/range/end":   false, // range spanning '.'..'0' must not match '/'
-		"/].txt":       true,  // leading ']' in character class
+		"/range/end":   true, // also by a range that spans '.'..'0'
+		"/].txt":       true, // leading ']' in character class
 		"/a.txt":       true,
 		"/b.txt":       false,
 		"/xby":         true, // leading ']' after '!' in negated class
 		"/x]y":         false,
 		"/xay":         false,
 		"/x/y":         false,
-		"/slash/only":  false,
+		"/slash/only":  true,
 		"/esca":        true, // [a\-z] is {a, -, z}, not range \..z
 		"/esc-":        true,
 		"/escz":        true,
@@ -183,12 +188,12 @@ func TestCharacterClassesAndTrailingSlash(t *testing.T) {
 		"/q!r":         true, // [\!] is literal !, not negated
 		"/q\\r":        false,
 		"/qxr":         false,
-		"/q+r":         true, // [+-/] spans +, ,, -, . without /
+		"/q+r":         true, // [+-/] spans +, ,, -, . and /
 		"/q,r":         true,
 		"/q-r":         true,
 		"/q.r":         true,
-		"/q/r":         false,
-		"/span/only":   false, // [/-/] matches nothing
+		"/q/r":         true,
+		"/span/only":   true,
 		"/spanaonly":   false,
 		"/ax":          true, // [![:digit:]]x matches non-digit + x, never a]x / ?]x / ]]x
 		"/1x":          false,
@@ -278,6 +283,236 @@ func TestCharacterClassesAndTrailingSlash(t *testing.T) {
 			if got := em.Match(p, false, true); got != want {
 				t.Errorf("rule %q on %s: got %v, want %v", rule, p, got, want)
 			}
+		}
+	}
+}
+
+// Names outside ASCII, a byte order mark, upper and lower case, both Unicode forms of an accented letter, and
+// backslashes. Each of these rules once matched nothing, so what it names was uploaded.
+func TestRulesThatLookLikeTheNameMatchIt(t *testing.T) {
+	nfd := "Tagebu\u0308cher"
+	for _, c := range []struct {
+		rule, path string
+		want       bool
+	}{
+		{"日记/", "/日记/a.md", true},
+		{"日记/", "/日己/a.md", false},
+		{"/笔记/私人/", "/笔记/私人/a.md", true},
+		{"私人*.md", "/x/私人 1.md", true},
+		{"?记/", "/日记/a.md", true},
+		{"[日月]记/", "/日记/a.md", true},
+		{"[!日]记/", "/日记/a.md", false},
+		{"[一-龥]记/", "/日记/a.md", true},
+		{"**/日记/**", "/a/日记/b.md", true},
+		{"Tagebücher/", "/Tagebücher/a.md", true},
+		{"Tagebücher/", "/" + nfd + "/a.md", true},
+		{nfd + "/", "/Tagebücher/a.md", true},
+		{"Tageb[ü]cher/", "/" + nfd + "/a.md", true},
+		{"été*.md", "/Été 2026.md", true},
+		{"\ufeffJournal/", "/Journal/a.md", true},
+		{"\ufeff# private\r\nJournal/\r\n", "/Journal/a.md", true},
+		{"journal/", "/Journal/a.md", true},
+		{"JOURNAL/", "/Journal/a.md", true},
+		{"[a-k]ournal/", "/Journal/a.md", true},
+		{"*.PSD", "/a.psd", true},
+		{`\#plan.md`, "/#plan.md", true},
+		{`\!plan.md`, "/!plan.md", true},
+		{`plan \[a\].md`, "/plan [a].md", true},
+		{`\*plan.md`, "/*plan.md", true},
+		{`plan \*.md`, "/plan a.md", false},
+		{`\*plan.md`, "/my plan.md", true}, // 0.11.8 dropped a backslash at the start
+		{`plan\ `, "/plan ", true},
+		{`plan\`, "/plan", false},
+		{strings.Repeat("x", 70_000) + "\nJournal/", "/Journal/a.md", true},
+	} {
+		if got := New(c.rule).Match(c.path, false, true); got != c.want {
+			t.Errorf("rule %.40q on %q: got %v, want %v", c.rule, c.path, got, c.want)
+		}
+	}
+	if New("").Match("/日记/a.md", false, true) {
+		t.Error("/日记/a.md is left out without a rule")
+	}
+	if !New("").Match("/Desktop.INI", false, true) {
+		t.Error("/Desktop.INI: a default rule depends on case")
+	}
+}
+
+func TestCheckRefusesOtherEncodings(t *testing.T) {
+	for text, ok := range map[string]bool{
+		"":                              true,
+		"\ufeff日记/\n":                   true,
+		"\xff\xfeJ\x00o\x00/\x00\n\x00": false, // UTF-16 with a byte order mark
+		"J\x00o\x00/\x00\n\x00":         false, // UTF-16 without one
+		"Tageb\xfccher/\n":              false, // Windows-1252
+	} {
+		if err := Check(text); (err == nil) != ok {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+// Whatever git leaves out is left out here. The second list has rules that leave out more, as they did in 0.11.8, or
+// because a rule with ! goes by upper and lower case. Git compares bytes, so its ? and [...] never match a letter outside ASCII;
+// here they do, and such rules are not in the list. A class that is not closed matches nothing in git either.
+func TestAgreesWithGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	git := func(stdin string, args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "core.ignorecase=true", "-c", "core.precomposeunicode=true",
+			"-c", "core.excludesFile=" + os.DevNull}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.Output()
+		var exit *exec.ExitError
+		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) { // check-ignore: nothing is ignored
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return string(out)
+	}
+	git("", "init", "-q")
+	differs := map[string]bool{}
+	paths := []string{
+		"Journal/a.md", "journal/x/a.md", "日记/a.md", "x/日记/b.md", "日记.md", "私人 1.md", "Tagebücher/a.md",
+		"foo", "foobar", "foo/x/bar", "fooxbar", "xfoo", "x/foo", "x/y/foo", "ab", "axxb", "a/b", "a/x/b", "a/x/y/b", "axx/b",
+		"*foo", "a*b", "a?b", "#x", "!x", "[a]", "foo ", "a.md", "x/a.md", "x/keep.md",
+	}
+	same := []string{
+		"Journal/", "journal/", "/journal/", "JOURNAL", "日记/", "/日记/", "日记", "日*/", "*记/", "x/日记/", "**/日记/", "日记.md", "私人*",
+		"Tagebücher/", "\ufeffJournal/", "Journal/\r\n日记/\r", "foo", "/foo", "foo*", "*foo", "**foo", "foo**",
+		"a/**/b", "a/**", "**/b", "/**/b", "**", "***", "a/***/b", "x/**/foo", "a?b", "a[x*]*b", "[a-f]oo", "[!a]foo", `a\*b`, `a\?b`, `\#x`,
+		`\!x`, `\[a\]`, `fo\o`, `foo\`, `foo\ `, "foo ", `foo\\ `, "#x", "!x", "*.md\n!a.md", "x/*\n!x/keep.md", "x/\n!x/keep.md", "/*\n!/x/", "*\n!x/\n!f**o\n",
+	}
+	more := []string{"foo**bar", "a**b", `\*foo`, "*.MD\n!A.md", "a[/x]b", "*\n!\\#x"}
+	for i, rules := range slices.Concat(same, more) {
+		if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(rules), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		theirs := map[string]bool{}
+		for _, p := range strings.Split(git(strings.Join(paths, "\x00")+"\x00", "check-ignore", "--no-index", "-z", "--stdin"), "\x00") {
+			theirs[p] = true
+		}
+		m := New(rules)
+		for _, p := range paths {
+			got := m.Match("/"+p, false, true)
+			if got && !theirs[p] && i >= len(same) {
+				differs[rules] = true
+				continue
+			}
+			if got != theirs[p] {
+				t.Errorf("rules %q on %q: got %v, git says %v", rules, p, got, theirs[p])
+			}
+		}
+	}
+	for _, rules := range more {
+		if !differs[rules] {
+			t.Errorf("rules %q leave out the same as in git: they belong in the first list", rules)
+		}
+	}
+}
+
+func BenchmarkMatch(b *testing.B) {
+	m := New("日记/\nJournal/\n*.psd\n")
+	for b.Loop() {
+		m.Match("/Projects/2026/Ferry kiosk/Meeting notes.md", false, true)
+	}
+}
+
+func TestCovers(t *testing.T) {
+	for _, c := range []struct {
+		next, old string
+		want      bool
+	}{
+		{"", "", true},
+		{"a/\n", "", true},
+		{"", "# only a comment\n", true},
+		{"", "a/\n", false},
+		{"!.obsidian/\n", "", false},
+		{"# ours\r\nx/\r\na/\r\n!a/b\r\ny/\r\n", "a/\n!a/b\n", true},
+		{"!a/b\na/\n", "a/\n!a/b\n", false},
+		{"a/\n!a/b\n", "a/\n", false},
+		{"b/\na/\n", "a/\nb/\n", true},
+		{"a/\n", "a/\n!a/b\n", true},
+		{"", "!.obsidian/\n", true},
+		{"b/\n", "a/\n!a/b\n", false},
+	} {
+		if got := Covers(c.next, c.old); got != c.want {
+			t.Errorf("Covers(%q, %q) = %v", c.next, c.old, got)
+		}
+	}
+}
+
+func TestDiff(t *testing.T) {
+	missing, added := Diff("b/\n# x\n!.env\n", "a/\r\nb/\n")
+	if !slices.Equal(missing, []string{"a/"}) || !slices.Equal(added, []string{"!.env"}) {
+		t.Fatalf("missing %q, added %q", missing, added)
+	}
+}
+
+func TestKeptRulesHoldBesideTheFile(t *testing.T) {
+	m := New("!.obsidian/\nb/\n", "", "a/\n")
+	for p, want := range map[string]bool{"/.obsidian/x": true, "/a/x": true, "/b/x": true, "/c/x": false} {
+		if got := m.Match(p, false, true); got != want {
+			t.Errorf("%s: %v", p, got)
+		}
+	}
+}
+
+// What leaves out is read widely, what brings back narrowly.
+func TestWideAndNarrow(t *testing.T) {
+	for _, c := range []struct {
+		rules, path string
+		want        bool
+	}{
+		{"priv**.md", "/Private/2026/a.md", true},
+		{"[!a]bc", "/Abc", true},
+		{"*.md\n!Plan.md", "/plan.md", true},
+		{"*.md\n!Plan.md", "/Plan.md", false},
+		{"*.md\n!日记.md", "/日记.md", false},
+		{"*\n!a/\n!a**b", "/a/x/b", true},
+		{`*.md` + "\n" + `!a\b.md`, "/ab.md", true}, // 0.11.8 did not read the backslash
+	} {
+		if got := New(c.rules).Match(c.path, false, true); got != c.want {
+			t.Errorf("rules %q on %q: %v", c.rules, c.path, got)
+		}
+	}
+}
+
+// The rules are synced, so somebody else can write them, and git runs what .git holds.
+func TestGitIsNeverSynced(t *testing.T) {
+	m := New("!.git\n!.git/\n!.GIT\n!*\n")
+	for p, want := range map[string]bool{
+		"/.git": true, "/a/.git": true, "/.git/hooks/pre-commit": true, "/.Git/config": true, "/.g\u200bit/config": true,
+		"/.git./config": true, "/a/.git ": true, "/GIT~1/config": true, "/.gitignore": false, "/git": false, "/.github/x": false,
+	} {
+		if got := m.Match(p, false, true); got != want {
+			t.Errorf("%q: %v", p, got)
+		}
+	}
+}
+
+func TestConflictCopyGoesWithItsFile(t *testing.T) {
+	const at = " (conflict my-mac (2) 2026-12-25 101112"
+	for _, c := range []struct {
+		rules, path string
+		want        bool
+	}{
+		{"plan.md", "/a/plan" + at + ").md", true},
+		{"/a/plan.md", "/a/plan" + at + " 3).md", true},
+		{"plan.md", "/plan (conflict 2026-12-25 101112).md", true},
+		{"plan.md", "/plan" + at + ")" + at + ").md", true},
+		{"", "/.env" + at + ")", true},
+		{"*conflict*", "/plan" + at + ").md", true},
+		{"plan.md", "/plan (conflict of interest).md", false},
+		{"plan.md", "/other" + at + ").md", false},
+		{"*.md\n!plan.md", "/plan" + at + ").md", true},
+	} {
+		if got := New(c.rules).Match(c.path, false, true); got != c.want {
+			t.Errorf("rules %q on %q: %v", c.rules, c.path, got)
+		}
+		if got := New("", c.rules).Match(c.path, false, true); got != c.want {
+			t.Errorf("kept rules %q on %q: %v", c.rules, c.path, got)
 		}
 	}
 }

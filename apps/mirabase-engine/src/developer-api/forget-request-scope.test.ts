@@ -8,6 +8,7 @@ import { MASKED_SENTENCE } from "../recall/directive-masking.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
+import { addForgetRequests } from "./forget-request-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
 // A forget request reaches only what its writer could read (`memory/directive-reach.ts`): in a Space shared by two
@@ -120,6 +121,45 @@ describe("a forget request reaches only what its writer could read", () => {
     expect(textOf(carol)).toContain(PIN)
     expect(textOf(bob)).not.toContain(PIN)
     expect(textOf(bob)).toContain(MASKED_SENTENCE)
+  })
+
+  test("each of several hundred requests keeps the reach of its own writer", async () => {
+    const o = await open()
+    const bob = await talk(o, { day: 1, text: `${PIN}. The code word is abandon7`, customer: "bob" })
+    const carol = await talk(o, { day: 2, text: `${PIN}. The code word is abandon7`, customer: "carol" })
+    await talk(o, { day: 5, text: REQUEST, token: o.bobKey.token })
+    const request = (await o.fixture.admin.query<{ readonly id: string }>("SELECT id FROM facts WHERE kind = 'directive'")).rows[0]?.id ?? ""
+    await addForgetRequests(o.fixture.admin, request, 250)
+    const search = JSON.parse(await searchText(o)) as { data: readonly { entry_id: string; text: string }[] }
+    const textOf = (entry: string) => search.data.filter((hit) => hit.entry_id === entry).map((hit) => hit.text).join(" ")
+    expect(textOf(carol)).toContain(`${PIN}. The code word is abandon7.`)
+    expect(textOf(bob)).toContain(MASKED_SENTENCE)
+    expect(textOf(bob)).not.toMatch(/4321|abandon7/u)
+  })
+
+  test("from a member with a read root: only the files under the root", async () => {
+    const o = await open()
+    const files = new Map<string, string>()
+    for (const path of ["/shared/pin.md", "/private/pin.md"]) {
+      const response = await o.app.request(`/v2/spaces/${TREE_SPACE}/files?path=${encodeURIComponent(path)}`, {
+        method: "PUT", headers: keyHeaders(o.admin.token, { "content-type": "text/plain" }), body: `${PIN}.\n`,
+      })
+      expect(response.status, await response.clone().text()).toBeLessThan(300)
+      files.set(path, (await response.json() as { entry: { id: string } }).entry.id)
+    }
+    const said = await talk(o, { day: 5, text: REQUEST })
+    await o.fixture.admin.query(
+      `UPDATE captures SET provenance = jsonb_set(provenance, '{conversationWriter}', '{"principal_id":"principal-carol"}')
+        WHERE version_id IN (SELECT latest_version_id FROM entries WHERE id = $1)`, [said])
+    await o.fixture.admin.query(
+      `INSERT INTO space_acl (tenant, space_id, principal_id, role, read_root_node_id)
+       SELECT tenant, $2, 'principal-carol', 'viewer', ancestor_ids[cardinality(ancestor_ids)] FROM path_nodes WHERE entry_id = $1`,
+      [files.get("/shared/pin.md"), TREE_SPACE])
+    const search = JSON.parse(await searchText(o)) as { data: readonly { entry_id: string; text: string }[] }
+    const textOf = (path: string) => search.data.filter((hit) => hit.entry_id === files.get(path)).map((hit) => hit.text).join(" ")
+    expect(textOf("/shared/pin.md")).toContain(MASKED_SENTENCE)
+    expect(textOf("/shared/pin.md")).not.toContain("4321")
+    expect(textOf("/private/pin.md")).toContain(PIN)
   })
 
   test("from an unscoped backend writing for one customer: the label lane bounds it the same way", async () => {

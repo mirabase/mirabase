@@ -44,11 +44,21 @@ jobs:
           # Contributors since the previous version: a GitHub no-reply address becomes @login, any other the name.
           previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' "$TAG^" 2>/dev/null || true)
           git log --format='%(trailers:key=Co-authored-by,valueonly)' "${previous:+$previous..}$TAG" \
-            | sed -nE 's/^ *(.*[^ ]) *<([0-9]+\+)?([^@>]+)@users\.noreply\.github\.com> *$/@\3/p; t; s/^ *(.*[^ ]) *<[^>]*> *$/\1/p' \
+            | sed -nE -e 's/^ *(.*[^ ]) *<([0-9]+\+)?([^@>]+)@users\.noreply\.github\.com> *$/@\3/p' -e t -e 's/^ *(.*[^ ]) *<[^>]*> *$/\1/p' \
             | sort -fu >contributors.txt
-          { cat changelog-entry.md; printf '\n---\n\n%s\n' "$generated"
+          notes() {
+            cat changelog-entry.md; printf '\n---\n\n%s\n' "$generated"
             if [ -s contributors.txt ]; then printf '\n## Contributors\n\nThank you to everyone whose work is in this release:\n\n'; sed 's/^/- /' contributors.txt; fi
-          } >notes.md
+          }
+          notes >notes.md
+          # GitHub refuses notes of more than 125,000 characters, and later jobs add the images and the install lines.
+          # A longer entry keeps what stands before its lists of changes (the summary, breaking changes, migrations).
+          if [ "$(wc -c <notes.md)" -gt 100000 ]; then
+            awk '/^### (Added|Changed|Deprecated|Removed|Fixed|Security)$/ {exit} {print}' changelog-entry.md >short.md
+            printf 'Every change is listed in [CHANGELOG.md](%s/%s/blob/%s/CHANGELOG.md).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" >>short.md
+            mv short.md changelog-entry.md
+            notes >notes.md
+          fi
           flags=(--draft --verify-tag --title "Mirabase $version" --notes-file notes.md)
           if [[ "$version" == *-rc.* ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}"

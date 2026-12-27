@@ -2,6 +2,7 @@ import type { Queryable } from "@mirabase/database"
 
 import { EngineError } from "../engine-error.js"
 import type { ParsedPath } from "./normalize.js"
+import { isPublishedPath, nodeIsPublishedSql } from "./published-files.js"
 import { nodeInReadRoot } from "./read-root.js"
 import { chainTarget, displayOf, PATH_NODE_COLUMNS, walkPath, type PathNode, type PathScope } from "./resolve.js"
 import { captureSizeSql, captureMediaTypeSql } from "../entries/original-size.js"
@@ -38,6 +39,8 @@ export type TreeQuery = {
    * their ancestors in the same statement, so a concurrent move cannot bring in a node from outside.
    */
   readonly readRoot?: string
+  /** For a public knowledge repository: what is not published is not listed, and as the target it does not exist. */
+  readonly publishedOnly?: boolean
 }
 
 export type TreePage = { readonly rows: readonly TreeRow[]; readonly nextCursor?: string }
@@ -114,7 +117,8 @@ function selectColumns(alias: string): string {
  * node whose entry was tombstoned by id still exists and is filtered out here.
  */
 export async function listTree(db: Queryable, scope: PathScope, query: TreeQuery): Promise<TreePage | undefined> {
-  const { path, recursive, limit, readRoot } = query
+  const { path, recursive, limit, readRoot, publishedOnly } = query
+  if (publishedOnly === true && !isPublishedPath(path)) return undefined
   const chain = await walkPath(db, scope, path)
   const base = chainTarget(chain, path)
   if (path.keys.length > 0 && (base === undefined || base.entry_deleted)) return undefined
@@ -137,7 +141,10 @@ export async function listTree(db: Queryable, scope: PathScope, query: TreeQuery
 
   const cursor = readTreeCursor(query.cursor, recursive)
   const params: unknown[] = [scope.tenantId, scope.spaceId]
-  const scoped = (): string => (readRoot === undefined ? "" : `AND n.ancestor_ids @> ARRAY[$${String(params.push(readRoot))}]::text[]`)
+  const scoped = (): string => [
+    ...(readRoot === undefined ? [] : [`AND n.ancestor_ids @> ARRAY[$${String(params.push(readRoot))}]::text[]`]),
+    ...(publishedOnly === true ? [`AND ${nodeIsPublishedSql("n", "$1", "$2")}`] : []),
+  ].join(" ")
   if (!recursive) {
     params.push(base?.id ?? "")
     const inRoot = scoped()

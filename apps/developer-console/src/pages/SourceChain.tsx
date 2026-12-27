@@ -18,18 +18,31 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Api } from "../api.ts"
 import { kindLabel } from "../board.tsx"
 import { useFeatures } from "../features.ts"
-import { localeOf, useI18n, type MessageKey } from "../i18n.ts"
+import { localeOf, lookup, useI18n, type Language, type MessageKey } from "../i18n.ts"
 import {
   KNOWLEDGE_MAP_FEATURE, MEMORY_LINKING_FEATURE, isUnavailable, knowledgeApi,
-  type Dossier, type FactDetail, type KnowledgeApi, type RelatedMemories,
+  type Dossier, type FactDetail, type KnowledgeApi, type RelatedMemories, type RelatedMemory,
 } from "../knowledge-api.ts"
 import { countText, factDateLines, formatPlainDate } from "../knowledge-model.ts"
 import { navigateTo } from "../nav.ts"
-import { recordHref } from "../overview-model.ts"
+import { recordHref } from "../x/open.ts"
 import { isReplacedMemory, type Memory } from "../space-data.ts"
 import { ErrorNote, formatDateTime, useErrorText } from "../ui.tsx"
 import { IndexSteps, Meta, Processing, Related, Time, Usage, Versions } from "./KnowledgeDossier.tsx"
-import { relationLabel } from "./MemoryPanels.tsx"
+
+/** How one memory stands to another, in words. */
+const RELATION_LABEL: Readonly<Record<string, MessageKey>> = {
+  "updates:out": "chain.rel.replaces", "updates:in": "chain.rel.replacedBy",
+  "merged_from:out": "chain.rel.mergedFrom", "merged_from:in": "chain.rel.mergedInto",
+  "supports:out": "related.rel.sameSentence", "supports:in": "related.rel.sameSentence",
+  "extends:out": "chain.rel.extends", "extends:in": "chain.rel.extendedBy",
+  "derives:out": "chain.rel.derives", "derives:in": "chain.rel.derivedFrom",
+  "contradicts:out": "chain.rel.contradicts", "contradicts:in": "chain.rel.contradicts",
+}
+
+export function relationLabel(item: Pick<RelatedMemory, "relation" | "direction">, language: Language): string {
+  return lookup(language, RELATION_LABEL[`${item.relation}:${item.direction}`] ?? "", item.relation)
+}
 
 /** What the drawer is opened on. A fact and a memory are the same object seen from two pages. */
 export type ChainSubject =
@@ -58,7 +71,7 @@ const ChainContext = createContext<ChainControl>({ open: () => undefined, close:
 /** From a file's chain to the file itself: its card in the Files page, and its contents where the console can read them. */
 function OpenInFiles({ entryId }: { readonly entryId: string }) {
   const { t } = useI18n()
-  const href = `${recordHref({ kind: "file", id: entryId })}${edition.fileReads ? "&preview=1" : ""}`
+  const href = recordHref({ kind: "file", id: entryId, ...(edition.fileReads ? { tab: "content" } : {}) }, undefined)
   return (
     <a
       href={href} className="button button-small button-quiet"
@@ -76,16 +89,6 @@ function OpenInFiles({ entryId }: { readonly entryId: string }) {
 /** Opens the Source chain drawer from anywhere below `ChainHost`. */
 export function useChain(): ChainControl {
   return useContext(ChainContext)
-}
-
-/** A source named on a page: its name, a button that opens its chain. */
-export function SourceLink({ entryId, label, className = "kn-source" }: { readonly entryId: string; readonly label: string; readonly className?: string }) {
-  const chain = useChain()
-  return (
-    <button type="button" className={className} title={label} onClick={() => { chain.open({ kind: "file", entryId, label }) }}>
-      {label}
-    </button>
-  )
 }
 
 /** The button under a file or a memory in a detail card. */

@@ -1,8 +1,8 @@
 /**
- * Connected agents: MCP sign-in connections and agents that use API keys, joined into one list (`ConnectedAgent`, at
- * the end of this file) for the Connected agents page (`pages/ConnectedAgents.tsx`). First, the agents that use API
+ * The agents of the account: MCP sign-in connections and agents that use API keys, joined into one list (`ConnectedAgent`, at
+ * the end of this file) for the Agents page (`pages/agents/agents-view.ts`). First, the agents that use API
  * keys: who they are, which Spaces they reach, and what they may do there. Pure joins and plans; the requests are in
- * `access-api.ts` and an agent's details in `pages/AgentKeys.tsx`.
+ * `access-api.ts` and an agent's details in `pages/agents/AgentInspector.tsx`.
  *
  * An agent is an Agent principal (`kind: "agent"`). It has no name of its own, so it carries the name of its newest
  * key that still works. What it reaches is decided in three places, and the page shows all three as one answer:
@@ -18,7 +18,7 @@
  * Where principals cannot be read (a Mirabase Cloud console session), every key stands for one agent: its Spaces are
  * the key's own list, and the only action is to revoke it.
  *
- * A key of a person (made on the API keys page, say) stands for an agent only once an agent has used it: the request
+ * A key of a person (made for their own code, say) stands for an agent only once an agent has used it: the request
  * log holds a request through MCP (`AGENT_CLIENT` in `access-api.ts`) made with it. No other client kind counts, since
  * an SDK or the CLI may be an agent or the person's own program. The person's other keys are `otherKeys`.
  */
@@ -28,27 +28,30 @@ import type { Language } from "./i18n.ts"
 import type { MetadataScope } from "./metadata-scope.ts"
 import { AGENT_CLIENT, type AccessApi, type AccessKey, type LastRequest, type MemberRole, type Principal, type SpaceMember, type WriteMode } from "./access-api.ts"
 import { isLive } from "./key-owners.ts"
+import { plainKeyName } from "./principal-name.ts"
 
 /**
  * The prefix of a static API key's token. Keys of MCP sign-in connections carry the prefix `mcp_oauth` instead; the
  * page lists them as MCP connections (`agentOfConnection`), so they are left out here and never counted twice.
  */
-const STATIC_KEY_PREFIX = "mb_live_"
+export const STATIC_KEY_PREFIX = "mb_live_"
 /**
- * The start of the name of a key issued for an agent ("Connect an agent", `modules/connect/ConnectAgent.tsx`, and
+ * The start of the name of a key issued for an agent ("Connect agent", `pages/agents/ConnectPanel.tsx`, and
  * "Copy prompt with key"). Where the engine cannot make an Agent principal for the key, Mirabase Cloud issues it for the
  * signed-in person's own principal, so the name is what marks it as an agent's key. It is the same in every language
  * ("Agent" is not translated), so the mark does not depend on the language the key was issued in. A server-side Agent
  * principal for these keys replaces it.
  */
-export const AGENT_KEY_NAME_PREFIX = "Agent · "
+export const AGENT_KEY_NAME_PREFIX = "Agent: "
+/** The mark of the keys issued before 2026-12-24. They stay in use under their names. */
+const OLD_MARK = /^Agent \u00b7 /u
 
 /**
  * The name of a key issued for an agent on `day` (`YYYY-MM-DD`), with the client it runs in when that is known
- * (`Agent · cursor · 2026-12-18`).
+ * (`Agent: cursor 2026-12-18`).
  */
 export function agentKeyName(day: string, client?: string): string {
-  return `${AGENT_KEY_NAME_PREFIX}${client === undefined ? "" : `${client} · `}${day}`
+  return `${AGENT_KEY_NAME_PREFIX}${client === undefined ? "" : `${client} `}${day}`
 }
 
 /** A name for a key issued for an agent: the name as given when it already carries the mark, else with it in front. */
@@ -57,34 +60,35 @@ export function markedAgentKeyName(name: string): string {
 }
 
 /**
- * The parts of a key name `agentKeyName` made ("Agent · cursor · 2026-12-18", or "… (2)" when the name was taken):
- * the client's id, the day and the number. `undefined` for any other name, which is shown as it was given.
+ * The parts of a key name `agentKeyName` made ("Agent: cursor 2026-12-18", or "… (2)" when the name was taken), or made
+ * before 2026-12-24 ("Agent \u00b7 cursor \u00b7 2026-12-18"; such keys stay in use): the client's id, the day and the
+ * number. `undefined` for any other name, which is shown as it was given.
  */
 export function agentKeyParts(name: string): { readonly client: string; readonly day: string; readonly number?: number } | undefined {
-  const found = /^Agent · ([a-z][a-z0-9-]*) · (\d{4}-\d{2}-\d{2})(?: \((\d+)\))?$/u.exec(name)
+  const found = /^Agent(?:: | \u00b7 )([a-z][a-z0-9-]*)(?: | \u00b7 )(\d{4}-\d{2}-\d{2})(?: \((\d+)\))?$/u.exec(name)
   if (found === null) return undefined
   return { client: found[1] ?? "", day: found[2] ?? "", ...(found[3] === undefined ? {} : { number: Number(found[3]) }) }
 }
 
 /**
- * The name an API key agent is shown under. A key "Connect an agent" issued ("Agent · cursor · 2026-12-18") is shown by
+ * The name an API key agent is shown under. A key "Connect an agent" issued ("Agent: cursor 2026-12-18") is shown by
  * its client's name ("Cursor"), as an MCP connection is; the day it was issued is its connected date, which tells two
  * agents of one client apart. Any other key keeps the name it was given.
  */
 export function keyAgentName(name: string, language: Language): string {
   const parts = agentKeyParts(name)
   const client = parseConnectClient(parts?.client)
-  if (parts === undefined || client === undefined) return name
+  if (parts === undefined || client === undefined) return plainKeyName(name)
   const label = localText(connectClient(client).name, language)
   return parts.number === undefined ? label : `${label} (${String(parts.number)})`
 }
 
 /** Whether a key was issued for an agent by "Copy prompt with key". */
 export function isAgentKeyName(name: string): boolean {
-  return name.startsWith(AGENT_KEY_NAME_PREFIX)
+  return name.startsWith(AGENT_KEY_NAME_PREFIX) || OLD_MARK.test(name)
 }
 /** The role tag of a principal that reaches every Space of the account without a membership. */
-const TENANT_ADMIN_ROLE = "tenant_admin"
+export const TENANT_ADMIN_ROLE = "tenant_admin"
 /**
  * Capabilities that change anything: writing files, managing Spaces and memberships, proposing or confirming memories.
  * An agent is made read-only by losing all of them.
@@ -146,7 +150,7 @@ export type Agent = {
   readonly manageable: boolean
   /**
    * The agent uses a person's own key. Programs that are not agents may use it too, so the page does not revoke it as
-   * the agent's: the key is managed on the API keys page.
+   * the agent's.
    */
   readonly personal?: true
   readonly name: string
@@ -185,7 +189,7 @@ export type AgentsInput = {
   readonly issuedBy?: string
   /**
    * Principals that are people, not agents: their keys are left out where principals cannot be read (the Owner's own
-   * keys from the Keys page, a team member's personal keys), except keys issued for an agent (`isAgentKeyName`) and
+   * keys from the Agents page, a team member's personal keys), except keys issued for an agent (`isAgentKeyName`) and
    * keys an agent has used (`agentRequests`).
    * Read from `GET /v2/team/members`. Absent unless the whole list was read: a principal missing from it is then taken
    * for an agent, so an incomplete list must not be given.
@@ -330,7 +334,7 @@ function actsAsAgent(key: AccessKey, input: Pick<AgentsInput, "principals" | "ke
  * One key as an agent. `personal`: a person's key and the newest request an agent made with it, which then gives the
  * client and the last use (the key's own last use may be a program's).
  */
-function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest): Agent {
+export function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest): Agent {
   const view = keyOf(key, input.principals?.find((principal) => principal.id === key.principal_id)?.capabilities)
   const names = new Map(input.spaces.map((space) => [space.id, space.name]))
   const agent = actsAsAgent(key, input)
@@ -455,39 +459,44 @@ export type AgentsSource = Pick<AccessApi, "principals" | "keys" | "members" | "
  * here, so where principals cannot be read that is every key not issued for an agent.
  */
 export async function readAgents(
-  source: AgentsSource, spaces: readonly Space[],
+  source: AgentsSource, given: readonly Space[] | Promise<readonly Space[]>,
   options: { readonly issuedBy?: string; readonly people?: ReadonlySet<string>; readonly isRefused: (error: unknown) => boolean },
 ): Promise<AgentsRead> {
   const problems: AgentsProblem[] = []
   const report = (error: unknown) => { if (typeof console !== "undefined") console.error("[mirabase console] connected agents:", error) }
-  const { items: keys, truncated: keysCut } = await source.keys()
+  // Asked for together: only the members need the answer of another read, the Spaces.
+  const principalsRead = source.principals().then((page) => ({ page }), (error: unknown) => ({ error }))
+  const keysRead = source.keys().then((page) => ({ page }), (error: unknown) => ({ error }))
+  const spaces = await given
+  const scanned = spaces.slice(0, SPACE_SCAN_LIMIT)
+  const membersRead = scanned.map((space) => source.members(space.id).then((page) => ({ page }), (error: unknown) => ({ error })))
+  const keyed = await keysRead
+  if ("error" in keyed) throw keyed.error
+  const { items: keys, truncated: keysCut } = keyed.page
   let principals: readonly Principal[] | undefined
   let principalsCut = false
-  try {
-    const page = await source.principals()
-    principals = page.items
-    principalsCut = page.truncated
-  } catch (error) {
+  const found = await principalsRead
+  if ("page" in found) {
+    principals = found.page.items
+    principalsCut = found.page.truncated
+  } else if (!options.isRefused(found.error)) {
     // A refusal is the expected answer for a console session; anything else is worth saying.
-    if (!options.isRefused(error)) {
-      report(error)
-      problems.push({ part: "principals" })
-    }
+    report(found.error)
+    problems.push({ part: "principals" })
   }
-  const scanned = spaces.slice(0, SPACE_SCAN_LIMIT)
   const members = new Map<string, readonly SpaceMember[]>()
   const failed: string[] = []
-  await Promise.all(scanned.map(async (space) => {
-    try {
-      const page = await source.members(space.id)
-      // A list that was cut off does not show who is not a member, so it counts as not read.
-      if (page.truncated) throw new Error(`the members of Space ${space.id} were not read to the end`)
-      members.set(space.id, page.items)
-    } catch (error) {
-      report(error)
-      failed.push(space.name)
+  for (const [index, read] of (await Promise.all(membersRead)).entries()) {
+    const space = scanned[index]
+    if (space === undefined) continue
+    if ("page" in read && !read.page.truncated) {
+      members.set(space.id, read.page.items)
+      continue
     }
-  }))
+    // A list that was cut off does not show who is not a member, so it counts as not read.
+    report("error" in read ? read.error : new Error(`the members of Space ${space.id} were not read to the end`))
+    failed.push(space.name)
+  }
   if (failed.length > 0) problems.push({ part: "members", spaces: scanned.filter((space) => failed.includes(space.name)).map((space) => space.name) })
 
   // Keys that still work go first: past the limit it is revoked keys that lose their client.
@@ -608,7 +617,7 @@ export function keysLimitSpaces(agent: Agent): boolean {
 }
 
 /**
- * The starting point of a new key for the agent in the Keys page's own form, taken from the newest live key (with
+ * The starting point of a new key for the agent in the form of the Agents page (`pages/agents/NewKey.tsx`), taken from the newest live key (with
  * several live keys, that is the one the hints call "the current key"): its name, capabilities, metadata scope and
  * expiry. The form can only narrow from here: it keeps the metadata scope as it is and caps the expiry at the old key's.
  *
@@ -768,34 +777,6 @@ export function olderConnections(connections: readonly McpConnection[]): Readonl
   return older
 }
 
-/** At most this many boxes in the diagram of MCP connections; the table lists every connection. */
-export const GRAPH_BOX_LIMIT = 12
-
-/**
- * Boxes for the diagram: connections that would draw the same box (same agent name, person, access and Spaces) become
- * one box named "Cursor ×3", identified by its first connection. `members` maps every connection id to its box's id,
- * so a connection selected in the table outlines its box. `boxes` holds at most `limit` boxes; `hidden` says how many
- * were left out.
- */
-export function groupBoxes<T extends { readonly id: string }>(
-  items: readonly T[], keyOf: (item: T) => string, limit = GRAPH_BOX_LIMIT,
-): { readonly boxes: readonly { readonly first: T; readonly count: number }[]; readonly members: ReadonlyMap<string, string>; readonly hidden: number } {
-  const order: string[] = []
-  const groups = new Map<string, T[]>()
-  for (const item of items) {
-    const key = keyOf(item)
-    if (!groups.has(key)) order.push(key)
-    groups.set(key, [...(groups.get(key) ?? []), item])
-  }
-  const members = new Map<string, string>()
-  const all = order.map((key) => {
-    const group = groups.get(key)!
-    for (const item of group) members.set(item.id, group[0]!.id)
-    return { first: group[0]!, count: group.length }
-  })
-  return { boxes: all.slice(0, limit), members, hidden: Math.max(0, all.length - limit) }
-}
-
 // ---- Every connected agent, whatever connects it ----
 
 /** How an agent signs in: an MCP sign-in connection (OAuth) or its own API key. */
@@ -805,7 +786,7 @@ export type AgentKind = "oauth" | "key"
 export type AgentAccess = "read_write" | "review" | "read_only" | "revoked" | "expired"
 
 /**
- * One connected agent on the Connected agents page: an MCP sign-in connection or an agent that uses API keys, in one
+ * One connected agent on the Agents page: an MCP sign-in connection or an agent that uses API keys, in one
  * shape, so both are drawn in one diagram and listed in one table.
  *
  * - `spaces` is what it was granted: `"all"` (every Space, including new ones) or the ids of the Spaces it reaches.
@@ -972,14 +953,4 @@ export function groupBySpace(
     if (here.length > 0) groups.push({ id: kind, kind, agents: here })
   }
   return { groups, empty }
-}
-
-/** How many active MCP connections can write, and how many cannot because write access was not granted. */
-export function writeSummary(agents: readonly ConnectedAgent[]): { readonly total: number; readonly writable: number; readonly notGranted: number } {
-  const connections = agents.filter((agent) => agent.kind === "oauth" && agent.status === "active")
-  return {
-    total: connections.length,
-    writable: connections.filter((agent) => agent.access === "read_write" || agent.access === "review").length,
-    notGranted: connections.filter((agent) => agent.reason === "not_granted").length,
-  }
 }

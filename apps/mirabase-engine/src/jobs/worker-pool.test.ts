@@ -643,6 +643,38 @@ describe("startWorkerPool", () => {
     }
   })
 
+  test("a vacuum report that cannot be read is logged with its reason and the round is tried again", async () => {
+    const engine = await makeEngine({ MIRABASE_LEXICAL_INDEX: "on" })
+    let settleCalls = 0
+    const spy = vi.spyOn(log, "error").mockImplementation(() => {})
+    try {
+      const pool = startWorkerPool(engine, {
+        count: 1,
+        pollMs: 5,
+        cleanupIntervalMs: 10,
+        lexemeVacuumMinGapMs: 20,
+        lexemeVacuumCapability: () => Promise.resolve(undefined),
+        reclaim: () => Promise.resolve({ requeued: 0, failed: 0 }),
+        rekeyLexemes: () => Promise.resolve({ entries: 0, chunks: 0, failed: 0 }),
+        lexicalHealth: () => Promise.resolve({ pendingEntries: 0, distrusted: undefined, oldestMarkAgeSeconds: 0 }),
+        settleLexemeRemovals: () => {
+          settleCalls += 1
+          return Promise.resolve({ marks: 2, cleared: 0, vacuumMs: 1, kept: "unreadable_report", reportProblem: "no_table_section" })
+        },
+      })
+      const deadline = Date.now() + 3_000
+      while (settleCalls < 3 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5))
+      await pool.stop()
+      expect(settleCalls).toBeGreaterThanOrEqual(3)
+      const logged = spy.mock.calls.filter(([event]) => event === "worker.lexeme_vacuum_report_unreadable")
+      expect(logged.length).toBeGreaterThanOrEqual(2)
+      expect(logged[0]?.[1]).toEqual({ marks: 2, reason: "no_table_section", next_gap_ms: 20 })
+    } finally {
+      spy.mockRestore()
+      await engine.db.close()
+    }
+  })
+
   test("with the switch off (default) no side table vacuum, rekey or health query runs, and other cleanup continues", async () => {
     const engine = await makeEngine()
     let settleCalls = 0

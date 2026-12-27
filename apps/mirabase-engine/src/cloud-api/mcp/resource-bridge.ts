@@ -7,6 +7,7 @@ import { runWithUnusedTagDeletion } from "../internal-tag-deletion.js"
 import type { CloudHonoEnv } from "../http.js"
 import { currentContext } from "../../observability/context.js"
 import type { AgentGuideEdition, LibraryCounts } from "./agent-guide.js"
+import type { SavedSpace } from "./saved-space.js"
 import { rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse } from "./protocol.js"
 
 const ResourceErrorSchema = z.object({
@@ -35,6 +36,11 @@ export type CloudMcpResourceContext = {
    * library from a miss. Set by the developer API's MCP routes, absent where nothing reads it.
    */
   readonly libraryCounts?: ((auth: AuthContext, spaceIds?: readonly string[]) => Promise<LibraryCountsResult>) | undefined
+  /**
+   * The Space a reference stands for (an id, `default` or `ext:<external_id>`), for the receipt of a save. `undefined` when
+   * it cannot be told: the save is done by then, so a receipt never fails for want of a name. Set with `libraryCounts`.
+   */
+  readonly spaceOf?: ((auth: AuthContext, ref: string) => Promise<SavedSpace | undefined>) | undefined
 }
 
 export type LibraryCountsResult = { readonly total: LibraryCounts; readonly bySpace: ReadonlyMap<string, LibraryCounts> }

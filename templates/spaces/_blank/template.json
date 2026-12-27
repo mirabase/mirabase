@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "name": "blank",
+  "title": "Blank template",
+  "summary": "A small, complete template to copy: three files, one agent, two questions.",
+  "language": "en",
+  "author": { "name": "Mirabase", "url": "https://github.com/mirabase" },
+  "agents": [
+    {
+      "name": "helper",
+      "clients": ["claude-code", "codex", "cursor"],
+      "access": "review",
+      "instructions": "instructions.md",
+      "prompt": "Which day did we choose for the newsletter, and why? Name the file you read it in."
+    }
+  ],
+  "questions": [
+    {
+      "ask": "Which day does the newsletter go out, and why?",
+      "file": "/decisions/0001-send-on-tuesday.md",
+      "answer": "The newsletter goes out on Tuesday at 08:00, because readers answer most on that day."
+    },
+    {
+      "ask": "What is still open for the next issue?",
+      "file": "/progress.md",
+      "answer": "The interview for the June issue has no date yet."
+    }
+  ]
+}

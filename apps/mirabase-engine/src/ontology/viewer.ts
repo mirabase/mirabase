@@ -1,3 +1,4 @@
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import type { Queryable } from "../db/db-contract.js"
 import type { AuthContext } from "../access/auth/index.js"
 import { selectVisibleSpaceIds } from "../access/tenant-scope.js"
@@ -77,7 +78,7 @@ export function usableClaimSql(params: unknown[], viewer: Viewer, alias: string,
       AND EXISTS (
         SELECT 1 FROM knowledge_claim_evidence us_ev
           JOIN entries us_e ON us_e.tenant = us_ev.tenant AND us_e.id = ${alias}.entry_id
-         WHERE us_ev.tenant = ${alias}.tenant AND us_ev.claim_id = ${alias}.id
+         WHERE us_ev.tenant = ${alias}.tenant AND us_ev.claim_id = ${alias}.id AND NOT ${replacedTextSql("us_e")}
          GROUP BY us_ev.set_no
         HAVING bool_and(us_ev.entry_id = us_e.id AND us_ev.version_id IS NOT DISTINCT FROM us_e.current_version_id))`
 }

@@ -732,14 +732,26 @@ class Spaces(Resource):
     ) -> types.Space:
         return self._ops.spaces_update(space_id=space_id, body=body, options=options)
 
-    def delete(self, space_id: str, *, options: RequestOptions | None = None) -> types.SpaceDeletion:
+    def delete(
+        self, space_id: str, *, confirm_name: str | None = None, options: RequestOptions | None = None
+    ) -> types.SpaceDeletion:
         """Delete a Space and everything in it. It cannot be undone.
 
         The Space is gone at once and its content is erased in the background; ``entries`` says how many
         Entries it held. Owner only, never the default Space, and not while a job runs in the Space
-        (409 ``job_in_flight``).
+        (409 ``job_in_flight``). A management key can too, and must repeat the Space's name in ``confirm_name``.
         """
-        return self._ops.spaces_delete(space_id=space_id, options=options)
+        return self._ops.spaces_delete(space_id=space_id, confirm_name=confirm_name, options=options)
+
+    def transfer(
+        self, space_id: str, to_principal_id: str, *, options: RequestOptions | None = None
+    ) -> types.SpaceTransfer:
+        """Give a Space to another person of the account.
+
+        The previous owner leaves it: add them again with ``members.set`` if they still need it. For the Space's
+        owner, the account Owner, or a management key.
+        """
+        return self._ops.spaces_transfer(space_id=space_id, body={"actor_id": to_principal_id}, options=options)
 
 
 class Keys(Resource):
@@ -755,6 +767,16 @@ class Keys(Resource):
 
     def get(self, key_id: str, *, options: RequestOptions | None = None) -> types.ApiKey:
         return self._ops.api_keys_read(key_id=key_id, options=options)
+
+    def narrow(
+        self, key_id: str, body: types.NarrowApiKeyRequest, *, options: RequestOptions | None = None
+    ) -> types.ApiKey:
+        """Take access away from a live key without replacing its token, or rename it.
+
+        Fewer capabilities, fewer Spaces, an earlier expiry. More access than it has is refused
+        (403 ``api_key_only_narrows``).
+        """
+        return self._ops.api_keys_narrow(key_id=key_id, body=body, options=options)
 
     def revoke(self, key_id: str, *, options: RequestOptions | None = None) -> types.ApiKey:
         """Repeating it returns the same revoked key."""
@@ -773,6 +795,29 @@ class Keys(Resource):
         return self._ops.api_keys_reveal(key_id=key_id, options=options)
 
 
+class ManagementKeys(Resource):
+    """Management keys (``mb_manage_...``): they create Spaces and set who can use them, and cannot read or write
+    content. Only the account Owner, signed in as a person, creates one."""
+
+    def list(self, *, options: RequestOptions | None = None) -> types.ManagementKeyList:
+        """Live ones first. Never a token."""
+        return self._ops.management_keys_list(options=options)
+
+    def create(
+        self, body: types.CreateManagementKeyRequest, *, options: RequestOptions | None = None
+    ) -> types.IssuedManagementKey:
+        """The ``token`` appears once and cannot be shown again. An idempotent replay leaves it out."""
+        return self._ops.management_keys_create(body=body, options=options)
+
+    def revoke(
+        self, key_id: str, *, revoke_issued_keys: bool | None = None, options: RequestOptions | None = None
+    ) -> types.RevokedManagementKey:
+        """The keys it issued keep working, unless ``revoke_issued_keys`` is true. Repeating it is safe."""
+        return self._ops.management_keys_revoke(
+            key_id=key_id, revoke_issued_keys=revoke_issued_keys, options=_repeatable(options)
+        )
+
+
 class Principals(Resource):
     @lazy
     def list(self, *, limit: int | None = None, options: RequestOptions | None = None) -> Paginator[types.Principal]:
@@ -785,6 +830,13 @@ class Principals(Resource):
 
     def get(self, principal_id: str, *, options: RequestOptions | None = None) -> types.Principal:
         return self._ops.principals_read(principal_id=principal_id, options=options)
+
+    def remove(self, principal_id: str, *, options: RequestOptions | None = None) -> types.RemovedPrincipal:
+        """Remove an Agent or end user: revoke its keys and take it out of every Space.
+
+        What it wrote stays, and so do the Spaces it owns. A person is refused. Repeating it is safe.
+        """
+        return self._ops.principals_remove(principal_id=principal_id, options=options)
 
     def update(
         self, principal_id: str, capabilities: list[types.Capability], *, options: RequestOptions | None = None

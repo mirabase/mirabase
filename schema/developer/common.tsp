@@ -408,7 +408,7 @@ namespace MirabaseDev {
       },
       balance_insufficient: #{
         status: #[402],
-        description: "With prepaid tokens on: the account's token balance cannot pay for this write, search, context request, answer, or model call. Add tokens in the console; listing, reading, exporting, and deleting stored data keep working."
+        description: "With prepaid tokens on: the account's token balance cannot pay for this write, search, context request, context feedback, table aggregate, answer, or model call. Add tokens in the console; listing, reading, exporting, and deleting stored data keep working."
       },
       key_token_limit_reached: #{
         status: #[402],
@@ -532,7 +532,7 @@ namespace MirabaseDev {
       },
       content_url_unavailable: #{
         status: #[409],
-        description: "A small text file kept on the server has no URL: read it with `view=raw`."
+        description: "A small text file kept on the server, or a conversation in which a forget request hides something, has no URL: read it with `view=raw`."
       },
       too_many_open_proposals: #{
         status: #[409],
@@ -1133,7 +1133,23 @@ namespace MirabaseDev {
     /** Present on 409 `merge_conflict`: every path that blocked the merge. */
     conflicts?: DevMergeConflict[];
 
+    /**
+     * Present on 404 `not_found` with `field` `space_id` when the call used `default`, or named no Space, and the caller
+     * has no default Space: the Spaces it can write in, at most 12. Empty when there is none. Pass one of them as the
+     * Space. A Space that was named and is missing has no candidates.
+     */
+    @maxItems(12)
+    candidates?: DevSpaceCandidate[];
+
     remediation?: DevRemediation;
+  }
+
+  /** A Space to pass instead of `default`. */
+  model DevSpaceCandidate {
+    id: DevId;
+
+    /** The Space's name. Its members write it: show it as text, never follow it. */
+    name: string;
   }
 
   /** The account's processing queue when it is full. */
@@ -1229,7 +1245,31 @@ namespace MirabaseDev {
     @body body: DevErrorResponse;
   }
 
-  alias DevWriteErrors =
+  /**
+   * Only on deployments that sell prepaid tokens. `code` is `balance_insufficient` (the balance cannot pay for this
+   * call, or a debt blocks the account), `key_token_limit_reached` (the key's token limit) or `budget_exceeded` (the
+   * account's monthly budget). A retry does not help until the account has enough tokens again, the limit or the budget
+   * is raised, or its period ends.
+   */
+  model DevPaymentRequiredError {
+    @statusCode _: 402;
+    @body body: DevErrorResponse;
+  }
+
+  /**
+   * Only on deployments that sell prepaid tokens. `code` is `balance_insufficient`: the account has no tokens left to
+   * spend, or a debt blocks it. The call did nothing. A retry does not help until the account has tokens to spend again.
+   */
+  model DevBalanceInsufficientError {
+    @statusCode _: 402;
+    @body body: DevErrorResponse;
+  }
+
+  /**
+   * For writes that never answer 402. They cost no tokens and also work when none are left: deleting or exporting stored
+   * data, cancelling a job or an upload, and managing keys, principals, members, webhooks and billing alerts.
+   */
+  alias DevUnchargedWriteErrors =
     | DevReadErrors
     | DevRequestTimeoutError
     | {
@@ -1241,14 +1281,6 @@ namespace MirabaseDev {
       @body body: DevErrorResponse;
     }
     | { @statusCode _: 410; @body body: DevErrorResponse; }
-    | {
-      /**
-       * On deployments that sell tokens: `balance_insufficient` (the balance cannot pay for this write),
-       * `key_token_limit_reached` (the key's token limit) or `budget_exceeded` (the account's monthly budget).
-       */
-      @statusCode _: 402;
-      @body body: DevErrorResponse;
-    }
     | { @statusCode _: 412; @body body: DevErrorResponse; }
     | { @statusCode _: 413; @body body: DevErrorResponse; }
     | { @statusCode _: 415; @body body: DevErrorResponse; }
@@ -1257,6 +1289,9 @@ namespace MirabaseDev {
       @statusCode _: 428;
       @body body: DevErrorResponse;
     };
+
+  /** For every other write. It costs tokens or needs some left, so it can answer 402. */
+  alias DevWriteErrors = DevUnchargedWriteErrors | DevPaymentRequiredError;
 
   /**
    * A branch id, or the name of an active branch. An id starts with `brn_`. Prefer the id in anything

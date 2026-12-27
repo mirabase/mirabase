@@ -30,3 +30,13 @@ export function distillWindowRepliesKey(entryId: string): string {
 export function consolidationCacheTenantMarker(tenant: string): string {
   return `@${hashBytes(`meta-cache-tenant\0${tenant}`).slice(0, 16)}`
 }
+
+/**
+ * Time of a tenant's last failed index reconciliation (`search-projection/reconcile-schedule.ts`). The key spells out the
+ * tenant id because the sweep joins on it in SQL; tenant deletion removes it.
+ */
+export const PROJECTION_RECONCILE_FAILED_PREFIX = "search-projection:reconcile-failed:"
+
+export function projectionReconcileFailureKey(tenant: string): string {
+  return `${PROJECTION_RECONCILE_FAILED_PREFIX}${tenant}`
+}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/journal"
 )
@@ -135,6 +136,106 @@ func TestRenameKeepsQueuedPutWhenJournalIsFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending("/a.txt")
+}
+
+// A rename that cannot be written to the journal puts everything back, in every direction between the branch and the local
+// store.
+func TestRenameThatFailsMovesNothing(t *testing.T) {
+	ctx := context.Background()
+	w, err := Open(Config{Meta: &Meta{Space: "s", Branch: "b", Mode: "mount"}, StateDir: t.TempDir(), LocalIgnored: true, RevalidateTTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.lastSync.Store(time.Now().UnixNano()) // There is no server to ask.
+	save := func(p, text string) {
+		t.Helper()
+		f, err := w.Create(ctx, p, 0o644, os.O_WRONLY|os.O_CREATE)
+		if err != nil {
+			t.Fatal(p, err)
+		}
+		if _, err := f.WriteAt(ctx, []byte(text), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(p string) string {
+		f, err := w.Open(ctx, p, os.O_RDONLY)
+		if err != nil {
+			return err.Error()
+		}
+		defer f.Close()
+		b := make([]byte, 100)
+		n, _ := f.ReadAt(ctx, b, 0)
+		return string(b[:n])
+	}
+	for _, from := range []string{"/from", "/from.tmp"} {
+		for _, to := range []string{"/to", "/to.tmp"} {
+			if from == "/from.tmp" && to == "/to.tmp" {
+				continue // One rename of the file system.
+			}
+			for _, there := range []bool{false, true} {
+				must := func(err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(from, to, err)
+					}
+				}
+				must(w.Mkdir(from))
+				must(w.Mkdir(from + "/sub"))
+				paths := []string{"/a.md", "/.env", "/sub/b.md", "/sub/.env"}
+				for _, p := range paths {
+					save(from+p, p)
+				}
+				save(from+"-f"+filepath.Ext(from), "new")
+				if there {
+					must(w.Mkdir(to))
+					save(to+"-f"+filepath.Ext(to), "old")
+				}
+				// The journal takes no record.
+				must(w.j.Close())
+				if err := w.Rename(ctx, from, to, false); err == nil {
+					t.Fatalf("%s to %s: no error", from, to)
+				}
+				if err := w.Rename(ctx, from+"-f"+filepath.Ext(from), to+"-f"+filepath.Ext(to), false); err == nil {
+					t.Fatalf("file %s to %s: no error", from, to)
+				}
+				w.j, _, err = journal.Open(w.journalDir())
+				must(err)
+				for _, p := range paths {
+					if got := read(from + p); got != p {
+						t.Errorf("%s to %s (there: %v): %s = %q", from, to, there, p, got)
+					}
+				}
+				if got := read(from + "-f" + filepath.Ext(from)); got != "new" {
+					t.Errorf("%s to %s: file = %q", from, to, got)
+				}
+				ents, _ := w.ReadDir(to)
+				if _, err := w.Stat(ctx, to); (err == nil) != there || len(ents) != 0 {
+					t.Errorf("%s to %s (there: %v): the target has %v, %v", from, to, there, ents, err)
+				}
+				if there {
+					if got := read(to + "-f" + filepath.Ext(to)); got != "old" {
+						t.Errorf("%s to %s: file there = %q", from, to, got)
+					}
+				}
+				// Nothing is in the way of another try.
+				must(w.Rename(ctx, from, to, false))
+				must(w.Rename(ctx, from+"-f"+filepath.Ext(from), to+"-f"+filepath.Ext(to), false))
+				for _, p := range paths {
+					if got := read(to + p); got != p {
+						t.Errorf("%s to %s, again: %s = %q", from, to, p, got)
+					}
+					must(w.Unlink(to + p))
+				}
+				must(w.Rmdir(to + "/sub"))
+				must(w.Rmdir(to))
+				must(w.Unlink(to + "-f" + filepath.Ext(to)))
+			}
+		}
+	}
 }
 
 // limitFileSize makes writes past size fail with EFBIG, as a full disk fails them with ENOSPC.

@@ -17,6 +17,7 @@ import { SOURCE_QUOTE_WHITESPACE } from "@mirabase/evidence"
 
 import type { ChunkHit } from "../chunk-hit.js"
 import { contextPassages } from "../context-passages.js"
+import { contextSourceIndex } from "../context-source-index.js"
 import { focusTerms } from "../passage-focus.js"
 import type { RoutedFactMemory } from "./assemble.js"
 
@@ -94,6 +95,125 @@ function bodyOf(text: string): string {
   return text.split("\n").filter((line) => !/^\s*#/u.test(line)).join("\n")
 }
 
+/** A question term that names a thing by its number (`hy-2025-011`, `v2.1`): Latin letters, digits and joiners, with a digit. */
+const IDENTIFIER_TERM = /^(?=.*\d)[a-z0-9_.-]+$/u
+/** A labelled field: a short key, a colon, one value (`- 合同编号：HY-2025-011`, `Contract No.: HY-2025-011`). */
+const FIELD_LINE = /^[^:]{1,40}:\s*(\S+)$/u
+/** The same field as a row of a two-column table (`| 合同编号 | HY-2025-011 |`). */
+const FIELD_ROW = /^\|[^|]{1,40}\|\s*([^\s|]+)\s*\|$/u
+
+/** The value of a line that is one labelled field, without Markdown marks and the punctuation that ends a sentence. */
+function fieldValue(line: string): string | undefined {
+  const plain = line.normalize("NFKC").replace(/[*`]/gu, "").trim()
+  return (FIELD_LINE.exec(plain) ?? FIELD_ROW.exec(plain))?.[1]?.replace(/[.,;。、]+$/u, "").toLowerCase()
+}
+
+/**
+ * Whether the quote states only which document it is from: every question term in it is an identifier or is already in
+ * the item's label. A field whose value is an identifier the question itself gives is not counted at all:
+ * "合同编号：HY-2025-011" for "HY-2025-011合同金额是多少" repeats the number the question gave and says nothing about the
+ * amount, which the passage states as 合同总价.
+ */
+function namesOnly(terms: readonly string[], quote: string, label: ReadonlySet<string>): boolean {
+  const identifiers = new Set(terms.filter((term) => IDENTIFIER_TERM.test(term)))
+  if (matched(terms, quote).size === 0) return false
+  const said = quote.split(/\n+/u).filter((line) => {
+    const value = fieldValue(line)
+    return value === undefined || !identifiers.has(value)
+  }).join("\n")
+  return [...matched(terms, said)].every((term) => label.has(term) || identifiers.has(term))
+}
+
+const CURRENCY = "(?:EUR|USD|RMB|CNY|GBP|JPY|HKD|CHF|KRW|SGD|TWD|AUD|CAD|INR)"
+const CURRENCY_WORD = "(?:元|欧元|美元|人民币|英镑|日元|港元|港币|新台币|韩元|瑞士法郎|新加坡元|澳元|加元|卢比)"
+/** A sum with a currency, a figure in 万/亿, or a figure right after a word for a sum (`合同总价：860,000`). */
+const AMOUNT = new RegExp([
+  `[¥￥$€£₩₹]\\s*\\d`,
+  `\\b${CURRENCY}\\s*\\d`,
+  `${CURRENCY_WORD}\\s*\\d`,
+  `\\d[\\d,.]{0,30}\\s{0,3}(?:[万亿]|${CURRENCY_WORD}|(?:\\b(?:thousand|million|billion)\\s+)?\\b(?:${CURRENCY}|dollars?|euros?|pounds?|francs?|yen|yuan)\\b)`,
+  `[零壹贰叁肆伍陆柒捌玖拾佰仟〇一二三四五六七八九十百千万亿]{1,20}${CURRENCY_WORD}`,
+  "(?:金额|总价|总额|价款|价格|单价|费用|\\b(?:amount|price|cost|fee|total)\\b)[^\\d\\n]{0,8}\\d",
+].join("|"), "iu")
+
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+/** Where a numeric date may begin and end: not inside a word, a number with letters or a longer figure. A range or a time may follow. */
+const NUMBER_START = "(?<![\\w./]|[a-z][\\w.-]{0,20}-)"
+const DATE_END = "(?=t\\d|(?!\\w|-[a-z]|[./]\\d))"
+const DATE = new RegExp([
+  "\\d{4}\\s*年",
+  // Not inside a longer number: `HY-2025-11` is a contract and `2025.11.3-rc` a release, neither is a date.
+  `${NUMBER_START}\\d{4}[-/.]\\d{1,2}(?:[-/.]\\d{1,2})?${DATE_END}`,
+  // With the year last, whichever of day and month comes first: `03/14/2026`, `14.03.2026`.
+  `${NUMBER_START}\\d{1,2}([-/.])\\d{1,2}\\1\\d{4}${DATE_END}`,
+  "\\d{1,2}\\s*月\\s*\\d{1,2}\\s*[日号]",
+  `\\b${MONTH}\\.?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?|\\d{4})\\b`,
+  `\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b`,
+].join("|"), "iu")
+
+/** Calendar dates in Chinese, taken out before looking for a duration: `2025年3月1日` holds no 年, 月 or 日 of length. */
+const CJK_DATE = /\d{4}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?|\d{1,2}\s*月\s*\d{1,2}\s*[日号]/gu
+const DURATION = /(?:\d+|[一二三四五六七八九十两半]+)\s*(?:个?月|个?工作日|个?自然日|个?小时|年|天|日|周|分钟)|\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|thirty|sixty|ninety)(?:\s*\([a-z0-9-]{1,20}\))?[\s-]*(?:years?|months?|weeks?|(?:(?:business|working|calendar)[\s-]+)?days?|hours?|minutes?)\b/iu
+
+const statesAmount = (text: string): boolean => AMOUNT.test(text)
+const statesDate = (text: string): boolean => DATE.test(text)
+const statesDuration = (text: string): boolean => DURATION.test(text.replace(CJK_DATE, " "))
+
+/** What kind of value a question asks for, and whether a text has one. A term may be given as a length or by its end. */
+const ASKED_VALUES: readonly { readonly asks: RegExp; readonly states: (text: string) => boolean }[] = [
+  {
+    asks: /金额|总价|总额|价款|价格|单价|合同额|报价|预算|租金|定金|押金|违约金|费用|多少钱|多少元|人民币|\b(?:amounts?|prices?|costs?|fees?|budget|deposit|rent|salary|(?:contract|order|total) value|how much)\b/iu,
+    states: statesAmount,
+  },
+  {
+    // "When" asks for a date at the start of a clause or after a verb of asking, not in "what to do when it fails".
+    asks: /什么时候|何时|哪天|哪一天|哪年|几号|几月|日期|\b(?:what date|which (?:day|date|year)|dates?|deadline)\b|(?:^|[,;:.?!]\s*|\b(?:and|or|know|me|say|says|since|until|till|by|from)\s+)when\b/iu,
+    states: statesDate,
+  },
+  {
+    asks: /多长时间|多久|多长|几年|几个月|几天|多少天|多少个?(?:工作日|月)|质保期|保修期|\b(?:how long|how many (?:(?:business|working|calendar) )?(?:days|weeks|months|years|hours|minutes)|duration|(?:warranty|notice|trial|probation|grace) period)\b/iu,
+    states: statesDuration,
+  },
+  {
+    asks: /期限|有效期|合同期|租期|账期|\b(?:validity|(?:contract|lease|loan|payment|initial|renewal) (?:term|period))\b/iu,
+    states: (text) => statesDuration(text) || statesDate(text),
+  },
+]
+
+/**
+ * Whether the question asks for an amount, a date or a term that the passage states and the quote does not. The passage
+ * may use another word for it (合同总价 for 金额), so the question's terms alone cannot tell. Only the kind of value is
+ * compared: a quote with another amount than the one asked for (the deposit for the total) still counts as having one.
+ */
+function dropsAskedValue(task: string, body: string, quote: string): boolean {
+  const asked = task.normalize("NFKC"), passage = body.normalize("NFKC"), said = quote.normalize("NFKC")
+  return ASKED_VALUES.some(({ asks, states }) => asks.test(asked) && states(passage) && !states(said))
+}
+
+/** A question for a reason. Not "what is the reason code": only the noun with what it explains. */
+const ASKS_WHY = /\b(?:why|how come|reasons? (?:for|why|that|behind))\b|为什么|为何|为啥|原因/iu
+
+/**
+ * Whether the question asks for a reason and the quote leaves out a sentence that says more than the label. A reason
+ * mostly stands beside the sentence that names the thing, in other words: "A small machine by the door, two kinds of
+ * coffee." matches "Why is there no coffee machine?" best, and the answer is the next paragraph ("Dropped on 9 April:
+ * the machine needs the north wall"). No pattern tells a reason from another sentence, so the passage stays.
+ */
+function mayDropReason(task: string, sentences: readonly string[], inQuote: string, label: string): boolean {
+  return ASKS_WHY.test(task.normalize("NFKC")) && sentences.some((sentence) => !inQuote.includes(sentence) && !restatesLabel(sentence, label))
+}
+
+/**
+ * Whether the quote is one or more rows of a table with several columns and states a question term the label does not. Such
+ * a row is a record of its own: a date or an amount elsewhere in the passage belongs to another record or to the document
+ * (its effective date), not to the row. A two-column table is a list of fields of one thing, so its rows do not count.
+ */
+function isOwnRecord(quote: string, quoted: ReadonlySet<string>, label: ReadonlySet<string>): boolean {
+  const lines = quote.split("\n").map((line) => line.trim()).filter((line) => line !== "" && line !== "…")
+  return lines.length > 0 && lines.every((line) => line.startsWith("|") && line.endsWith("|") && line.split("|").length >= 5)
+    && [...quoted].some((term) => !label.has(term))
+}
+
 /** Sentences and lines of a text (a list item or table row is one), whitespace collapsed. */
 function sentencesOf(text: string): readonly string[] {
   return text.split(/\n+/u).flatMap((line) => line.split(/(?<=[.!?。！？；;])\s*/u))
@@ -113,7 +233,7 @@ function restatesLabel(sentence: string, label: string): boolean {
 }
 
 /**
- * Whether the fact covers what the passage contributes to the task. Three tests, all on the verbatim text:
+ * Whether the fact covers what the passage contributes to the task. All tests are on the verbatim text:
  * - every task term the passage's body states is in the quote's sentences or the item's title or path;
  * - every sentence of the body that matches the task best (by task terms) is inside the quote: when two sentences
  *   tie ("备用集群是 atlas-dr-2" and "备用集群也无法恢复时……" for "备用集群是哪个"), a quote holding one of them is no
@@ -121,6 +241,10 @@ function restatesLabel(sentence: string, label: string): boolean {
  * - no sentence of the body outside the quote states a task term the quote does not, unless the sentence only restates
  *   the label (the label never stands in for a sentence that says something about what it names; 2026-12-04, the docs
  *   quickstart's two-line file lost its launch date this way);
+ * - the quote says more than which document it is from (`namesOnly`);
+ * - when the task asks for an amount, a date or a term and the body states one, the quote does too (`dropsAskedValue`),
+ *   unless the quote is a row of a table with several columns that names what is asked about (`isOwnRecord`);
+ * - when the task asks why, the quote leaves out nothing but lines that restate the label (`mayDropReason`);
  * - the quote matches the task by at least one term, or the fact was itself found by the task (its projection was the
  *   hit).
  * Otherwise replacing the passage could drop the part of it that answers the task.
@@ -141,12 +265,16 @@ export function factCoversPassage(input: {
   const body = bodyOf(input.passage)
   const needed = matched(terms, body)
   const quoted = matched(terms, input.quoted)
-  const covered = new Set([...quoted, ...matched(terms, input.label)])
+  const label = matched(terms, input.label)
+  const covered = new Set([...quoted, ...label])
   if (![...needed].every((term) => covered.has(term))) return false
+  if (namesOnly(terms, input.quoted, label)) return false
+  if (!isOwnRecord(input.quoted, quoted, label) && dropsAskedValue(input.task, body, input.quoted)) return false
   const sentences = sentencesOf(body)
   const scores = sentences.map((sentence) => matched(terms, sentence).size)
   const best = Math.max(0, ...scores)
   const inQuote = input.quoted.replace(/\s+/gu, " ")
+  if (mayDropReason(input.task, sentences, inQuote, input.label)) return false
   // A sentence left out of the quote that states a task term the quote does not state answers part of the task ("The
   // launch is on March 14." beside a quote "Tina owns the checklist." for "When is the launch, and who owns the
   // checklist?"). The label does not excuse it: that the path names the launch says nothing about its date. Only a line
@@ -155,6 +283,53 @@ export function factCoversPassage(input: {
       && [...matched(terms, sentence)].some((term) => !quoted.has(term)))) return false
   if (best > 0 && sentences.some((sentence, index) => scores[index] === best && !inQuote.includes(sentence))) return false
   return quoted.size > 0 || input.projected
+}
+
+const SENTENCE_END = /[.!?。！？…][\p{Pe}\p{Pf}"'*_`]*$/u
+/** A line that is a block of its own: a heading, a table row, a fence or a rule. */
+const OWN_BLOCK = /^\s*(?:#{1,6}\s|\||```|~~~|(?:[-*_=]\s*){3,}$)/u
+/** A line that begins a list item or a quotation. */
+const ITEM_START = /^\s*(?:[-*+]\s|\d+[.)]\s|>)/u
+/** A line that is a labelled field (`Owner: Tina`). */
+const FIELD_START = /^\s*[^:：]{1,40}(?::\s|：)/u
+
+/** Whether the line break between two lines only wraps a sentence, as in a text wrapped at a column. */
+function wrapsSentence(line: string, next: string): boolean {
+  if (line.trim() === "" || next.trim() === "" || SENTENCE_END.test(line.trimEnd())) return false
+  // Two spaces or a backslash at the end are a line break the writer wants (Markdown).
+  if (/(?: {2}|\\)\r?$/u.test(line)) return false
+  return !OWN_BLOCK.test(line) && !OWN_BLOCK.test(next) && !ITEM_START.test(next) && !(FIELD_START.test(line) && FIELD_START.test(next))
+}
+
+/**
+ * The narrowed hit, extended over line breaks that only wrap a sentence, but never past the passage it replaces. The
+ * sentence index ends a sentence at every line break, so a quote that ends in one line of a wrapped text would
+ * otherwise show half a sentence ("… could not be saved in one" without "transaction.").
+ */
+function overWrappedLines(narrowed: ChunkHit, whole: ChunkHit): ChunkHit {
+  const content = narrowed.context?.content
+  const passage = contextPassages([narrowed])[0]
+  const limit = contextPassages([whole])[0]
+  if (content === undefined || narrowed.locator == null || passage?.start === undefined || passage.end === undefined) return narrowed
+  const from = limit?.start ?? passage.start, to = limit?.end ?? passage.end
+  // Lines of a code block are not sentences.
+  if ((content.slice(0, passage.start).match(/^[ \t]*(?:```|~~~)/gmu)?.length ?? 0) % 2 === 1) return narrowed
+  const sentences = contextSourceIndex(narrowed.context!).sentences.filter((part) => part.end > part.start && part.start >= from && part.end <= to)
+  const continues = (left: { readonly end: number } | undefined, right: { readonly start: number } | undefined): boolean => {
+    if (left === undefined || right === undefined || content.slice(left.end, right.start).split("\n").length !== 2) return false
+    const lineEnd = content.indexOf("\n", right.start)
+    return wrapsSentence(content.slice(content.lastIndexOf("\n", left.end - 1) + 1, content.indexOf("\n", left.end)),
+      content.slice(content.lastIndexOf("\n", right.start) + 1, lineEnd < 0 ? content.length : lineEnd))
+  }
+  let first = sentences.findIndex((part) => part.start === passage.start)
+  let last = sentences.findIndex((part) => part.end === passage.end)
+  if (first < 0 || last < 0) return narrowed
+  while (continues(sentences[first - 1], sentences[first])) first -= 1
+  while (continues(sentences[last], sentences[last + 1])) last += 1
+  const start = sentences[first]!.start, end = sentences[last]!.end
+  if (start === passage.start && end === passage.end) return narrowed
+  return { ...narrowed, text: content.slice(start, end),
+    locator: { ...narrowed.locator, charStart: Buffer.byteLength(content.slice(0, start)), charEnd: Buffer.byteLength(content.slice(0, end)) } }
 }
 
 /**
@@ -188,7 +363,7 @@ export function knowledgeHits(input: {
     const end = Math.max(...located.map((range) => range.end))
     const content = hit.context?.content
     if (content === undefined) return hit
-    const narrowed: ChunkHit = { ...hit, text: Buffer.from(content).subarray(start, end).toString("utf8"), locator: { ...hit.locator, charStart: start, charEnd: end } }
+    const narrowed = overWrappedLines({ ...hit, text: Buffer.from(content).subarray(start, end).toString("utf8"), locator: { ...hit.locator, charStart: start, charEnd: end } }, hit)
     const quoted = contextPassages([narrowed])[0]?.text ?? narrowed.text
     const projected = hit.projection?.kind === "fact" && hit.projection.fact_id === memory.id
     if (!factCoversPassage({ task: input.task, passage, quoted, label: input.label(hit), projected })) return hit

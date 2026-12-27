@@ -170,13 +170,14 @@ container_network_verdict() {
 
 # compose_running_projects <compose file name> [checkout directory]: the projects, one per line, sorted and unique.
 # With a directory, only the projects started from it (the self-host stack keeps its key in that checkout's .self-host/);
-# the directory is compared as given and with its symbolic links resolved, as Compose may record either.
+# the directory is compared as given and with its symbolic links resolved, as Compose may record either. Nothing when
+# Docker does not answer: a failure here would end the caller (`set -e`) before it can say so.
 compose_running_projects() {
   local file=$1 dir=${2:-} real=""
   [ -z "$dir" ] || real=$(cd "$dir" 2>/dev/null && pwd -P) || real=""
-  docker ps --filter label=com.docker.compose.service=engine \
+  { docker ps --filter label=com.docker.compose.service=engine \
     --format '{{.Label "com.docker.compose.project"}}	{{.Label "com.docker.compose.project.config_files"}}	{{.Label "com.docker.compose.project.working_dir"}}' \
-    2>/dev/null </dev/null \
+    2>/dev/null </dev/null || true; } \
     | awk -F '\t' -v file="$file" -v dir="$dir" -v real="$real" '
         $1 == "" { next }
         dir != "" && $3 != dir && $3 != real { next }

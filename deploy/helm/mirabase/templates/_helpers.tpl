@@ -52,10 +52,41 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 
+{{/*
+The key that encrypts the signing secrets of webhooks, without which webhooks are off; empty when the chart adds none.
+It is derived from MIRABASE_OBJECT_STORE_KEY_SECRET, which an install keeps for the life of its data, so every render
+gives the same key and nothing has to be stored to keep it. 43 characters: the length of 32 bytes in base64. None is
+added when the operator names MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY, even with an empty value (webhooks stay off), or
+when the runtime Secret cannot be read, as in a render without a cluster (`helm template`, Argo CD).
+*/}}
+{{- define "mirabase.webhookKey" -}}
+{{- $name := "MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY" -}}
+{{- $source := "" -}}
+{{- $named := hasKey .Values.config $name -}}
+{{- range .Values.extraEnv }}{{- if eq (toString .name) $name }}{{- $named = true }}{{- end }}{{- end -}}
+{{- if .Values.secret.existingSecret -}}
+{{- $data := (lookup "v1" "Secret" .Release.Namespace .Values.secret.existingSecret).data | default dict -}}
+{{- if hasKey $data $name }}{{- $named = true }}{{- end -}}
+{{- $source = get $data "MIRABASE_OBJECT_STORE_KEY_SECRET" | b64dec -}}
+{{- else -}}
+{{- $values := .Values.secret.values | default dict -}}
+{{- if hasKey $values $name }}{{- $named = true }}{{- end -}}
+{{- $source = get $values "MIRABASE_OBJECT_STORE_KEY_SECRET" | toString -}}
+{{- end -}}
+{{- if and $source (not $named) -}}
+{{- printf "mirabase webhook signing secrets v1:%s" $source | sha256sum | trunc 43 -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Environment of the API and worker containers: configuration and the runtime Secret, never the migration Secret. */}}
 {{- define "mirabase.envFrom" -}}
 - configMapRef:
     name: {{ include "mirabase.fullname" . }}-config
+{{- if include "mirabase.webhookKey" . }}
+# Before the runtime Secret: of two sources with the same key, the later one wins.
+- secretRef:
+    name: {{ include "mirabase.fullname" . }}-webhook-key
+{{- end }}
 - secretRef:
     name: {{ include "mirabase.secretName" . }}
 {{- end -}}
@@ -65,6 +96,9 @@ app.kubernetes.io/component: {{ .component }}
 checksum/config: {{ include (print .Template.BasePath "/configmap.yaml") . | sha256sum }}
 {{- if not .Values.secret.existingSecret }}
 checksum/secret: {{ include (print .Template.BasePath "/secret.yaml") . | sha256sum }}
+{{- end }}
+{{- with include "mirabase.webhookKey" . }}
+checksum/webhook-key: {{ sha256sum . }}
 {{- end }}
 {{- end -}}
 

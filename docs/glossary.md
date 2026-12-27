@@ -1,4 +1,4 @@
-# Glossary
+# Mirabase glossary
 
 The terms used in the API, the SDKs, MCP and these docs. API names are in `code`.
 
@@ -23,14 +23,14 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Dense search | Search that compares embeddings, so it finds passages with similar meaning even when the words differ. |
 | Diff | The difference between two versions of a file, or between a branch and main. |
 | Distillation | The background step that extracts memories from files and conversations. Needs an LLM. |
-| Dreaming | Optional memory consolidation that proposes merges and corrections for review. `MIRABASE_MEMORY_DREAMING`, on in a self-hosted install as on Mirabase Cloud; it makes no model call unless `MIRABASE_MEMORY_DREAM_D4` is also on. |
+| Dreaming | Optional consolidation of memories extracted from files and conversations: it checks their quotes and reports unused ones. `MIRABASE_MEMORY_DREAMING`, on in a self-hosted install as on Mirabase Cloud. Only its model-judged stage (`MIRABASE_MEMORY_DREAM_D4`, off by default) calls a model and proposes merges and corrections for review. |
 | Embedding | A list of numbers that represents the meaning of a passage. Computed by an embedding model. |
 | Entry | The record behind every file, text, URL or conversation you store. It has versions and processing state. A file is an entry with a path. |
 | Erase | Removing a memory's text for good (`DELETE /v2/memories/{memory_id}?mode=erase`). Nothing restores it. |
 | ETag | The id of the version you read, in quotes. Send it back as `If-Match` to make a write conditional. |
 | External id (`ext:`) | A caller-supplied identifier for a Space, written as `ext:<external_id>` and accepted wherever a Space id is used; it lets one call find or create the same Space for an end user without a mapping table. See [Concepts](concepts.md#space-per-user). |
 | File card | `GET /v2/spaces/{space_id}/files/card`. What a file holds without reading it: summary, outline with read offsets, memories distilled from it, table columns and the files it was copied or derived from. |
-| Forget | Hiding a memory from every read (`DELETE /v2/memories/{memory_id}`). It can be restored for 30 days by default, then it is erased. |
+| Forget | Hiding a memory from every read (`DELETE /v2/memories/{memory_id}`). It can be restored for 30 days by default, then it is erased. A forgotten account memory is erased at once. |
 | Idempotency key | The `Idempotency-Key` header. On operations that accept it, a retry within 24 hours with the same key, credentials and input replays the first result instead of writing twice. See [REST API](api.md#concurrency-and-retries). |
 | Ingest | `POST /v2/spaces/{space_id}/ingest`. Stores a text, a URL or a conversation as an entry. |
 | Job | Background work on an entry, such as parsing, indexing or distillation. `GET /v2/jobs/{job_id}` reports its state. |
@@ -49,7 +49,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Principal | Who acts: a person, an agent or an end user. Every version and memory change records its principal. |
 | Proposal | A change that waits for a reviewer before it lands on main. |
 | Provenance | Where a memory or a version came from: the source text, the principal and the time. |
-| Purge | Permanent deletion of an entry from the trash. It cannot be undone. Memories that only this entry supported are deleted with it. |
+| Purge | Permanent deletion of an entry from the trash. It cannot be undone. Memories that only this entry supported are deleted with it, and so are the file and any identical copies on the Space's branches. |
 | Rerank | A second scoring pass on retrieved passages by a reranking model. Optional. |
 | Revert | Writing an earlier version's content as a new version. History is kept. |
 | Root key | One principal's key: the tenant's first `tenant_admin` (the Owner). It is created when the tenant is opened: by `bootstrap`, by the starter for tenant `local`, or kept in `.self-host/root-key.json` on the one-machine stack. It can do everything, including issuing keys, so never give it to an agent. |

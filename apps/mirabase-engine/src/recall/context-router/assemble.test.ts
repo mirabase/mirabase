@@ -949,6 +949,74 @@ describe("full evidence for independent task needs", () => {
     expect(assemble({ ...input, coverageNeeds })).toEqual(result)
   })
 
+  test("fast can trade a repeated recent task hit for missing evidence while keeping standing instructions", () => {
+    const recent = hits.map((candidate) => ({ ...candidate, ftsMatch: true }))
+    const pinnedChunkIds = new Set(recent.map((candidate) => candidate.chunk_id))
+    const changes = new Map(recent.map((candidate) => [candidate.entry_id, { op: "update", at: "2026-11-06T00:00:00Z" }] as const))
+    const selectedBy = new Map(recent.map((candidate) => [candidate.chunk_id, "task"]))
+    selectedBy.set("chk-extra-0", "standing")
+    const input = {
+      task, plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 500 }),
+      hits: recent, changes, selectedBy, pinnedChunkIds, rerankApplied: false,
+    }
+    const result = assemble({ ...input, coverageNeeds })
+    expect([gold(assemble(input)), gold(result)]).toEqual([1, 3])
+    expect(result.items.some((item) => item.entry_id === "ent-extra-0" && item.detail === "full")).toBe(true)
+    expect(result.tokens_used).toBeLessThanOrEqual(500)
+    // The trade needs the fast tier, another purpose than an audit, and a hit that the task itself found.
+    const kept = [
+      { ...input, plan: plan({ task, tier: "standard", metering: "compact", budgetTokens: 500 }) },
+      { ...input, plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 500, purpose: "audit" }) },
+      { ...input, selectedBy: new Map(recent.map((candidate) => [candidate.chunk_id, "changes"])) },
+    ]
+    for (const other of kept) expect(assemble({ ...other, coverageNeeds })).toEqual(assemble(other))
+  })
+
+  test("a recent file that the task names keeps the slot it has in knowledge", () => {
+    const named = hit("named", "Login failure handbook for the desk.", { score: 0.955 })
+    const recent = [login, ...related.slice(0, 2), named, ...related.slice(2), cookie, rollback].map((candidate) => ({ ...candidate, ftsMatch: true }))
+    const input = {
+      task, hits: recent, rerankApplied: false, namedEntryIds: new Set([named.entry_id]), coverageNeeds,
+      // Too little room for the file in `files`: it takes a slot in knowledge.
+      plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 500, weights: { files: 0.02, knowledge: 1, memory: 0, agent_profile: 0, skills: 0, changes: 0 } }),
+      pinnedChunkIds: new Set(recent.map((candidate) => candidate.chunk_id)), selectedBy: new Map(recent.map((candidate) => [candidate.chunk_id, "task"])),
+      changes: new Map(recent.map((candidate) => [candidate.entry_id, { op: "update", at: "2026-11-06T00:00:00Z" }] as const)),
+    }
+    const full = assemble(input).items.filter((item) => item.detail === "full")
+    expect(full.map((item) => [item.source, item.entry_id])).toEqual([login, named, cookie, rollback].map((candidate) => ["knowledge", candidate.entry_id]))
+  })
+
+  test("on fast a hit that answers no question yields its slot, on the other tiers the lowest score does", () => {
+    const again = hit("again", "The login failure came back after the key was replaced.", { score: 0.95 })
+    const news = hit("news", "The gateway got a new monitor.", { score: 0.9 })
+    const late = hit("late", "A login failure also follows from a clock that runs late.", { score: 0.85 })
+    const full = (tier: "fast" | "standard", found: readonly ChunkHit[]) => assemble({
+      task, plan: plan({ task, tier, metering: "compact", budgetTokens: 1_000 }), hits: found.map((candidate) => ({ ...candidate, ftsMatch: true })), rerankApplied: tier !== "fast",
+      coverageNeeds: [{ query: "login failure", hits: [login, again, late] }, { query: "cookie expiry", hits: [cookie] }],
+    }).items.filter((item) => item.detail === "full").map((item) => item.entry_id)
+    expect(full("fast", [login, again, news, late, cookie])).toEqual([login, again, late, cookie].map((candidate) => candidate.entry_id))
+    expect(full("standard", [login, news, late, cookie])).toEqual([login, news, cookie].map((candidate) => candidate.entry_id))
+  })
+
+  test.each(["fast", "standard", "deep"] as const)("on %s the trial does not cut a chunk out of a passage it is joined to", (tier) => {
+    const answer = "We usually acknowledge a report within a few working days. "
+    const content = `${answer}A login failure is fixed in the next patch release.`
+    const part = (id: string, charStart: number, charEnd: number, score: number): ChunkHit => ({
+      ...hit(id, content.slice(charStart, charEnd), { score, ftsMatch: true, locator: { modality: null, dom: null, region: null, page: null, startMs: null, endMs: null, charStart, charEnd } }),
+      entry_id: "ent-policy", version_id: "ver-policy",
+      context: { content, meta: {}, currentVersionId: "ver-policy", supersededBy: null, canonicalUrl: null, folderIds: [], grantId: null },
+    })
+    const leader = part("policy-2", answer.length, content.length, 0.99)
+    const result = assemble({
+      task, plan: plan({ task, tier, metering: "compact", budgetTokens: 2500 }), rerankApplied: tier !== "fast",
+      hits: [leader, ...related.slice(0, 6), part("policy-1", 0, answer.length, 0.62), cookie].map((candidate) => ({ ...candidate, ftsMatch: true })),
+      coverageNeeds: [{ query: "login failure", hits: [leader] }, { query: "cookie expiry", hits: [cookie] }],
+    })
+    const full = result.items.filter((item) => item.detail === "full").map((item) => item.text).join("\n")
+    expect(full).toContain(cookie.text)
+    expect(full).toContain(answer.trim())
+  })
+
   test("a fixed fresh-buffer item consumes a full slot without taking part in the ranking", () => {
     const fresh: FreshTextHit = {
       entryId: "ent-new", versionId: "ver-new", spaceId: "col-a", sourceType: "file", title: "new.md", text: "Latest status.",
@@ -977,5 +1045,27 @@ describe("full evidence for independent task needs", () => {
     expect(baseline.items.find((item) => item.text === proof.text)?.detail).toBe("full")
     expect(gold(assemble({ ...crowded, coverageNeeds }))).toBe(3)
     expect(assemble({ ...crowded, coverageNeeds: [...coverageNeeds, { query: "partner deadline", hits: [] }] })).toEqual(baseline)
+  })
+})
+
+describe("names of the Spaces read", () => {
+  const spaceNames = new Map([["col-a", "Mirabase 设计"], ["col-b", "Mirabase 文案"]])
+  const hits = [hit("a", "按钮用绿色。"), hit("b", "标题不超过十二个字。", { space_id: "col-b" })]
+  const memoryView = { sections: [SECTION], etag: "etag-1", unchanged: false }
+
+  test("every item carries its own Space's name, and no name without the map", () => {
+    const named = assemble({ hits, plan: { ...plan({ allowedSpaces: ["col-a", "col-b"] }), spaceNames } })
+    expect(named.items.map((item) => [item.space_id, item.space_name])).toEqual([["col-a", "Mirabase 设计"], ["col-b", "Mirabase 文案"]])
+    expect(() => bodyOf(named)).not.toThrow()
+    expect(named.tokens_used).toBe(wholeCount(named))
+    expect(assemble({ hits }).items.every((item) => !("space_name" in item))).toBe(true)
+  })
+
+  test("the compact text is metered with the name a memory line shows, and passages show none", () => {
+    const result = assemble({ hits, memoryView, plan: { ...plan({ metering: "compact", budgetTokens: 2_000 }), spaceNames } })
+    const text = renderCompactContext(result, spaceNames)
+    expect(text.match(/in "Mirabase/gu)).toHaveLength(1)
+    expect(result.tokens_used).toBe(countContextTokens(text))
+    expect(result.tokens_used).toBeLessThanOrEqual(2_000)
   })
 })

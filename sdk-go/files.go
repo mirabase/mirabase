@@ -183,6 +183,108 @@ func (s *FilesService) ReadText(ctx context.Context, path string, params *FileRe
 	return content.Text, nil
 }
 
+// TextWindowParams pick one window of a file's extracted text. FileReadParams picks the file's version as for
+// ReadText.
+type TextWindowParams struct {
+	FileReadParams
+	// Offset is where the window starts, in characters (Unicode code points): 0, a previous TextWindow.NextOffset,
+	// or a heading's Offset. It is always sent, so the reply always says where the window sits.
+	Offset int
+	// MaxChars is the most characters the window holds, 1 to 100,000; 0 leaves it to the service (16,000). A window
+	// that does not reach the end stops at a line break where it can, so it may hold fewer.
+	MaxChars int
+}
+
+// TextWindow is one window of a file's extracted text and where it sits in the whole text. Offsets and counts are
+// in characters (Unicode code points), not bytes.
+type TextWindow struct {
+	Text string
+	// VersionID is the version the window was cut from. Pass it as Version when reading on, so a file changed
+	// halfway through cannot mix two versions.
+	VersionID string
+	// Offset is where Text starts in the whole text; an Offset past the end is brought back to the end.
+	Offset        int
+	ReturnedChars int
+	TotalChars    int
+	// Truncated is true when more text follows this window, and NextOffset is then where the next one starts.
+	Truncated  bool
+	NextOffset int
+	// Outline lists the headings of the whole text (at most 60) when the window is not the whole text.
+	Outline []TextHeading
+
+	Meta ResponseMeta
+}
+
+// TextHeading is one heading of the text a window was cut from.
+type TextHeading struct {
+	// Level is the ATX heading level, 1 to 6.
+	Level int    `json:"level"`
+	Title string `json:"title"`
+	// Offset is where the heading line starts, usable as TextWindowParams.Offset.
+	Offset int `json:"offset"`
+}
+
+// ReadTextWindow returns one window of a file's extracted text, for a text too long to read in one piece. A
+// negative Offset or MaxChars is refused before anything is sent. To read the whole text, follow NextOffset while
+// Truncated is true, on the version of the first window:
+//
+//	p := &mirabase.TextWindowParams{MaxChars: 16000}
+//	for {
+//		w, err := mb.Files.ReadTextWindow(ctx, "/report.pdf", p)
+//		if err != nil {
+//			return err
+//		}
+//		use(w.Text)
+//		if !w.Truncated {
+//			break
+//		}
+//		p.Version, p.Offset = w.VersionID, w.NextOffset
+//	}
+func (s *FilesService) ReadTextWindow(ctx context.Context, path string, params *TextWindowParams, opts ...RequestOption) (*TextWindow, error) {
+	p := TextWindowParams{}
+	if params != nil {
+		p = *params
+	}
+	if p.Offset < 0 || p.MaxChars < 0 {
+		return nil, configError("invalid_text_window", "Offset and MaxChars must not be negative.", "fix_request")
+	}
+	q := p.FileReadParams.query(path)
+	q["view"] = "text"
+	// strconv, not itoa: itoa turns 0 into "", which would leave offset out, and the reply then has no window.
+	q["offset"] = strconv.Itoa(p.Offset)
+	if p.MaxChars > 0 {
+		q["max_chars"] = strconv.Itoa(p.MaxChars)
+	}
+	res, err := s.get(ctx, opFilesRead, p.Space, q, nil, false, opts)
+	if err != nil {
+		return nil, err
+	}
+	var content struct {
+		VersionID string `json:"version_id"`
+		Text      string `json:"text"`
+		Window    *struct {
+			Offset        int           `json:"offset"`
+			ReturnedChars int           `json:"returned_chars"`
+			TotalChars    int           `json:"total_chars"`
+			Truncated     bool          `json:"truncated"`
+			NextOffset    int           `json:"next_offset"`
+			Outline       []TextHeading `json:"outline"`
+		} `json:"content_window"`
+	}
+	if err := json.Unmarshal(res.body, &content); err != nil {
+		return nil, &Error{Status: res.status, Code: "invalid_response", Message: "The text window could not be decoded: " + err.Error(), Operation: opFilesRead.id}
+	}
+	if content.Window == nil {
+		// Without it Truncated would read false, and a loop would stop as if the text had ended.
+		return nil, &Error{Status: res.status, Code: "invalid_response", Message: "The text view has no content_window.", Operation: opFilesRead.id}
+	}
+	w := content.Window
+	return &TextWindow{
+		Text: content.Text, VersionID: content.VersionID, Offset: w.Offset, ReturnedChars: w.ReturnedChars,
+		TotalChars: w.TotalChars, Truncated: w.Truncated, NextOffset: w.NextOffset, Outline: w.Outline, Meta: res.meta,
+	}, nil
+}
+
 // Stat returns a file's version, Entry and indexing state without its body.
 func (s *FilesService) Stat(ctx context.Context, path string, params *FileReadParams, opts ...RequestOption) (*FileStat, error) {
 	q := params.query(path)
@@ -285,6 +387,7 @@ type uploadParts struct {
 		PartNumber int    `json:"part_number"`
 		URL        string `json:"url"`
 	} `json:"data"`
+	Received        []completedPart   `json:"received"`
 	RequiredHeaders map[string]string `json:"required_headers"`
 }
 
@@ -330,18 +433,22 @@ func (s *FilesService) Upload(ctx context.Context, path string, r io.ReaderAt, s
 		return nil, err
 	}
 	ids := map[string]string{"upload_id": created.ID}
-	result, err := s.sendParts(ctx, created, ids, r, size, p)
+	// The call's own limits apply to every request of the upload. Its headers and its Idempotency-Key belong to the
+	// first one alone.
+	call := newRequestConfig(opts)
+	step := []RequestOption{func(c *requestConfig) { c.timeout, c.maxRetries = call.timeout, call.maxRetries }}
+	result, err := s.sendParts(ctx, created, ids, r, size, p, step)
 	if err != nil {
 		// Leaving the session open only costs storage until it expires, so a failed abort is not the news.
 		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		_, _ = s.c.t.do(abortCtx, &request{op: opUploadsAbort, pathParams: ids, repeatable: true}, nil, false)
+		_, _ = s.c.t.do(abortCtx, &request{op: opUploadsAbort, pathParams: ids, repeatable: true}, step, false)
 		cancel()
 		return nil, err
 	}
 	return result, nil
 }
 
-func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string]string, r io.ReaderAt, size int64, p FileWriteParams) (*FileWrite, error) {
+func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string]string, r io.ReaderAt, size int64, p FileWriteParams, step []RequestOption) (*FileWrite, error) {
 	if up.PartSize <= 0 {
 		return nil, &Error{Code: "invalid_response", Message: "The upload session has no part size.", Operation: opUploadsCreate.id}
 	}
@@ -361,7 +468,7 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 			numbers = append(numbers, n)
 		}
 		targets := &uploadParts{}
-		if _, err := s.c.t.call(ctx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": numbers}, targets, nil); err != nil {
+		if _, err := s.c.t.call(ctx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": numbers}, targets, step); err != nil {
 			return nil, err
 		}
 		work := make(chan int, len(targets.Data))
@@ -403,17 +510,24 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 						cancel()
 						return
 					}
-					etag, err := s.putPart(partCtx, urls[n], body, targets.RequiredHeaders)
+					etag, err := s.putPart(partCtx, urls[n], body, targets.RequiredHeaders, step)
 					var apiErr *Error
 					if err != nil && errors.As(err, &apiErr) && apiErr.Status == 403 {
 						// URLs last five minutes, and a slow link can outlive them while waiting its turn.
 						fresh := &uploadParts{}
-						if _, ferr := s.c.t.call(partCtx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": []int{n}}, fresh, nil); ferr == nil && len(fresh.Data) > 0 {
+						if _, ferr := s.c.t.call(partCtx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": []int{n}}, fresh, step); ferr == nil && len(fresh.Data) > 0 {
 							headers := fresh.RequiredHeaders
 							if headers == nil {
 								headers = targets.RequiredHeaders
 							}
-							etag, err = s.putPart(partCtx, fresh.Data[0].URL, body, headers)
+							etag, err = s.putPart(partCtx, fresh.Data[0].URL, body, headers, step)
+						} else if ferr == nil {
+							for _, p := range fresh.Received {
+								if p.PartNumber == n {
+									// The part had arrived, and only the answer to it was lost.
+									etag, err = p.ETag, nil
+								}
+							}
 						}
 					}
 					if err != nil {
@@ -468,7 +582,7 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 		cr.header.Set("If-None-Match", "*")
 	}
 	out := &FileWrite{}
-	meta, err := s.c.t.call(ctx, cr, complete, out, nil)
+	meta, err := s.c.t.call(ctx, cr, complete, out, step)
 	if err != nil {
 		return nil, err
 	}
@@ -477,15 +591,16 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 }
 
 // putPart sends one part to a presigned object-store URL: no API key, only the headers it was signed with.
-func (s *FilesService) putPart(ctx context.Context, target string, body []byte, headers map[string]string) (string, error) {
+func (s *FilesService) putPart(ctx context.Context, target string, body []byte, headers map[string]string, step []RequestOption) (string, error) {
 	t := s.c.t
+	timeout, maxRetries := t.limits(newRequestConfig(step), len(body))
 	for count := 0; ; count++ {
-		etag, err := s.putPartOnce(ctx, target, body, headers)
+		etag, err := s.putPartOnce(ctx, target, body, headers, timeout)
 		if err == nil {
 			return etag, nil
 		}
 		var apiErr *Error
-		if !errors.As(err, &apiErr) || count >= t.maxRetries || !(apiErr.Status == 0 || apiErr.Status >= 500 || apiErr.Status == 429) {
+		if !errors.As(err, &apiErr) || count >= maxRetries || !(apiErr.Status == 0 || apiErr.Status >= 500 || apiErr.Status == 429) {
 			return "", err
 		}
 		if err := t.sleep(ctx, t.backoff(count)); err != nil {
@@ -494,9 +609,9 @@ func (s *FilesService) putPart(ctx context.Context, target string, body []byte, 
 	}
 }
 
-func (s *FilesService) putPartOnce(ctx context.Context, target string, body []byte, headers map[string]string) (string, error) {
+func (s *FilesService) putPartOnce(ctx context.Context, target string, body []byte, headers map[string]string, timeout time.Duration) (string, error) {
 	t := s.c.t
-	attemptCtx, cancel := context.WithTimeout(ctx, t.timeout)
+	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(attemptCtx, http.MethodPut, target, bytes.NewReader(body))
 	if err != nil {
@@ -510,7 +625,7 @@ func (s *FilesService) putPartOnce(ctx context.Context, target string, body []by
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", connectionFailure(target, opUploadPart, attemptCtx.Err() != nil, t.timeout, err)
+		return "", connectionFailure(target, opUploadPart, attemptCtx.Err() != nil, timeout, err)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 	resp.Body.Close()

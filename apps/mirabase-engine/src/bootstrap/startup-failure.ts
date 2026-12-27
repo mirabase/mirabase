@@ -8,7 +8,7 @@
  * connection string or a key could still be quoted in one, so URL credentials and key-shaped strings are masked.
  */
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/giu
-const KEY_SHAPES = /\b(?:mb_live|sk|whsec|jina)[-_][A-Za-z0-9_-]{12,}/gu
+const KEY_SHAPES = /\b(?:mb_live|mb_manage|mb_test|mbat|mbrt|sk|whsec|jina)[-_][A-Za-z0-9_-]{12,}/gu
 
 export function startupFailureText(error: unknown): string {
   const text = error instanceof Error ? `${error.name === "Error" ? "" : `${error.name}: `}${error.message}` : String(error)

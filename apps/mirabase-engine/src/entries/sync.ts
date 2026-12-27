@@ -1,3 +1,4 @@
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import type { Engine } from "../engine.js"
 import { legacyDefaultSpacePredicate } from "../db/space-truth.js"
 import { CLASSIFICATION_KEY_PREFIX } from "../organization/classification.js"
@@ -175,7 +176,8 @@ export async function syncChangesAsRawEvents(
   engine: Engine,
   since?: string,
 ): Promise<EvoSyncEvent[]> {
-  // Status comes from the latest version and content from the current version, falling back to latest. Unpublished and
+  // Status comes from the latest version and content from the current version, falling back to latest; a current version
+  // whose text a failed newer write replaced does not count (`db/replaced-text-sql.ts`). Unpublished and
   // failed entries are listed too; otherwise a failed capture would never appear on the client.
   //
   // A change to the entry or to any of its versions counts as changed: `entries.updated_at` alone does not reflect
@@ -198,7 +200,7 @@ export async function syncChangesAsRawEvents(
             tag.confidence AS tag_confidence
        FROM entries e
        JOIN versions vl ON vl.id = e.latest_version_id
-       LEFT JOIN versions vc ON vc.id = e.current_version_id
+       LEFT JOIN versions vc ON vc.id = e.current_version_id AND NOT ${replacedTextSql("e")}
        LEFT JOIN documents d ON d.version_id = COALESCE(vc.id, vl.id)
        LEFT JOIN captures cap ON cap.version_id = COALESCE(vc.id, vl.id)
        JOIN collections space ON space.tenant = e.tenant AND space.id = e.collection_id

@@ -22,9 +22,10 @@ what is connected, files with their versions, memories with their sources, what 
 keys (and a form that issues a key for one agent, limited to one Space), the processing queue and the request logs.
 It is the console of Mirabase Cloud without the account pages.
 
-It listens on this machine only and has no sign-in, so --addr takes a loopback address and nothing else. The key from
-MIRABASE_API_KEY stays in this process's memory: it is sent to the server, never to the browser, and never written to
-disk. Stop it with Ctrl-C.
+It listens on this machine only, so --addr takes a loopback address and nothing else. There is no sign-in: the command
+prints a link that works once, and the browser that opens it can use the console, in every tab, until the command
+stops. For another browser, start the command again. The key from MIRABASE_API_KEY stays in this process's memory: it is
+sent to the server, never to the browser, and never written to disk. Stop it with Ctrl-C.
 
 In a self-hosted checkout (this directory or one above it holds .self-host/root-key.json, written by
 ./scripts/self-host.sh up) no variable is needed: without MIRABASE_API_KEY the console uses that root key, with the
@@ -76,16 +77,18 @@ func cmdWeb(ctx context.Context, args []string) error {
 		return err
 	}
 	dashboardURL := "http://" + ln.Addr().String()
+	openURL := dashboardURL + srv.OpenPath()
 	console := web.HasConsole() && !*classic
 	if console {
-		fmt.Printf("Mirabase console: %s (this machine only; stop it with Ctrl-C)\n", dashboardURL)
+		fmt.Printf("Mirabase console: %s (this machine only; stop it with Ctrl-C)\n", openURL)
 	} else {
-		fmt.Printf("Mirabase dashboard: %s (this machine only; stop it with Ctrl-C)\n", dashboardURL)
+		fmt.Printf("Mirabase dashboard: %s (this machine only; stop it with Ctrl-C)\n", openURL)
 		if !*classic {
 			fmt.Println("This binary was built without the console, so it opens the classic dashboard. The released CLI (npm, Homebrew, a release archive) has the console.")
 			fmt.Println("To build it in from a checkout (Node.js 24 and npm): cd clients/mirabase-cli && node scripts/build-console.mjs && go build -o bin/mirabase ./cmd/mirabase")
 		}
 	}
+	fmt.Printf("The link works once. The browser that opens it then has every page at %s until mirabase web stops.\n", dashboardURL)
 	switch {
 	case client.HasKey():
 	case console:
@@ -113,8 +116,8 @@ func cmdWeb(ctx context.Context, args []string) error {
 	}()
 	// The listener is already accepting connections, so the page loads on the first try.
 	if *openBrowser {
-		if err := openURLInBrowser(dashboardURL); err != nil {
-			fmt.Printf("The browser could not be opened (%v); open the address above yourself.\n", err)
+		if err := openURLInBrowser(openURL); err != nil {
+			fmt.Printf("The browser could not be opened (%v); open the link above yourself.\n", err)
 		}
 	}
 

@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { ConfirmPanel, NoticeBar, useCapabilities, type Notice } from "../actions.tsx"
 import { managesTeam, type Api, type Session, type Space } from "../api.ts"
 import { permissionsFor } from "../deletion.ts"
-import { localeOf, lookup, useI18n } from "../i18n.ts"
+import { lookup, useI18n } from "../i18n.ts"
 import { NextLink } from "../modules/kit/AppLink.tsx"
 import { navigateTo } from "../nav.ts"
 import { formatBytes } from "../snippets.ts"
 import { useSpaceFigures } from "../space-figures.ts"
 import { loadSpaces, setCurrentSpace } from "../space-store.ts"
+import { tallyText } from "../tally.ts"
 import { SpaceAccess } from "./SpaceAccess.tsx"
 import { NAME_MARK, Named } from "./KeyScope.tsx"
 import { ActionsHeader, CopyButton, ErrorNote, formatDate, formatTimestamp, ListFooter, PageHeader, PagePending, Skeleton, StateBlock, useErrorText, usePagedList } from "../ui.tsx"
@@ -92,7 +93,7 @@ export function Spaces({ api, session }: {
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const load = useCallback((cursor?: string) => api.listSpaces(cursor), [api])
-  const list = usePagedList(load)
+  const list = usePagedList(load, "spaces-list")
   /** The open form: a new Space, or the details of one. */
   const [form, setForm] = useState<{ readonly space: Space | undefined; readonly trigger: HTMLElement | null } | undefined>(undefined)
   const capabilities = useCapabilities(api)
@@ -114,8 +115,8 @@ export function Spaces({ api, session }: {
   // What each Space holds: its files and its storage, read once per list (`space-figures.ts`).
   const spaceIds = useMemo(() => spaces.map((space) => space.id), [spaces])
   const figures = useSpaceFigures(api, spaceIds)
-  const figure = (value: number | undefined, format: (n: number) => string) => figures === undefined
-    ? <Skeleton width={48} height={14} />
+  const figure = <T,>(value: T | undefined, format: (value: T) => string) => figures === undefined
+    ? <span className="space-figure-wait"><Skeleton width={48} height={14} /></span>
     : value === undefined ? <span className="muted" title={t("spaces.figureUnknown")}>—</span> : format(value)
 
   /** The other pages' Space picker (`space-store.ts`) keeps a copy: read it again after every change. */
@@ -208,7 +209,6 @@ export function Spaces({ api, session }: {
           onConfirm={() => remove(deleting.space)}
         >
           <p>{t("spaces.deleteBody")}</p>
-          <p><strong>{t("trash.irreversible")}</strong></p>
           <ErrorNote>{deleteError}</ErrorNote>
         </ConfirmPanel>
       )}
@@ -226,7 +226,7 @@ export function Spaces({ api, session }: {
       {list.items.length === 0 && !list.loading && list.error === "" && !list.hasMore && (
         member
           ? <StateBlock title={t("spaces.empty.memberTitle")}>{t("spaces.empty.memberBody")}</StateBlock>
-          : <StateBlock title={t("spaces.empty.title")}>{t("spaces.empty.body")}</StateBlock>
+          : <StateBlock title={t("spaces.empty.title")} />
       )}
       {spaces.length > 0 && (
         <div className="table-wrap table-cards space-table">
@@ -253,14 +253,15 @@ export function Spaces({ api, session }: {
                       {space.description !== undefined && <div className="muted small prose">{space.description}</div>}
                     </td>
                     <td className="cell-badge">{lookup(language, `spaces.role.${space.access_role}`, space.access_role)}</td>
-                    <td className="num nowrap" data-label={t("spaces.files")}>{figure(figures?.get(space.id)?.files, (n) => n.toLocaleString(localeOf(language)))}</td>
+                    <td className="num nowrap" data-label={t("spaces.files")}>{figure(figures?.get(space.id)?.files, (tally) => tallyText(tally, language))}</td>
                     <td className="num nowrap" data-label={t("spaces.storage")}>{figure(figures?.get(space.id)?.storageBytes, (n) => formatBytes(n, language))}</td>
                     <td className="nowrap" data-label={t("common.created")}>
                       <time dateTime={space.created_at} title={formatTimestamp(space.created_at, language)}>{formatDate(space.created_at, language)}</time>
                     </td>
                     <td className="actions">
                       <span className="actions-row">
-                        {edits && (
+                        {/* The name belongs to the whole Space: the engine refuses it from a member limited to a folder. */}
+                        {edits && space.write_root === undefined && space.read_root === undefined && (
                           <button
                             type="button" className="button button-small button-quiet"
                             onClick={(event) => { setAccess(undefined); setForm({ space, trigger: event.currentTarget }) }}

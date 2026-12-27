@@ -262,10 +262,12 @@ export async function readBranchFeed(
     created_at: row.updated_at,
   }))
   const room = limit - data.length
-  const main = await readChanges(db, scope, { after: after.main, limit: Math.max(room, 1) })
+  const { page: main, last } = await readChanges(db, scope, { after: after.main, limit: Math.max(room, 1) })
   const position: FeedPosition = {
     branch: lastOwn === undefined ? after.branch : BigInt(lastOwn.change_seq),
-    main: room === 0 ? after.main : BigInt(main.data.at(-1)?.seq ?? after.main),
+    // The last event read, not the last one returned: a page of processing or memory events returns none of them, and a
+    // cursor left in front of it would read it again for ever.
+    main: room === 0 ? after.main : last,
   }
   if (room > 0) {
     for (const row of await visibleMainChanges(db, scope, branch.id, main)) data.push({ ...row, source: "main" })
@@ -273,6 +275,6 @@ export async function readBranchFeed(
   return {
     data,
     cursor: branchChangeCursor(scope, branch.id, position),
-    has_more: rows.length > limit || main.has_more || (room === 0 && main.data.length > 0),
+    has_more: rows.length > limit || main.has_more || (room === 0 && last > after.main),
   }
 }

@@ -30,7 +30,6 @@ function PageLoadFailed() {
       title={t("page.loadFailed")}
       action={<button type="button" className="button button-small" onClick={() => { window.location.reload() }}>{t("page.reload")}</button>}
     >
-      {t("page.loadFailedBody")}
     </StateBlock>
   )
 }

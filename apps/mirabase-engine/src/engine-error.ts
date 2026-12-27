@@ -19,7 +19,12 @@ export type QuotaKind = (typeof QUOTA_KINDS)[number]
 export type EngineErrorDetail = {
   readonly limitKind?: RateLimitKind
   readonly quotaKind?: QuotaKind
+  /** On a 404 for a missing default Space: the Spaces to choose from (the `/v2` envelope's `candidates`). */
+  readonly candidates?: readonly SpaceCandidate[]
 }
+
+/** A Space an error offers instead of the one that is missing. Only ones the caller can already see. */
+export type SpaceCandidate = { readonly id: string; readonly name: string }
 
 export class EngineError extends Error {
   readonly code: string
@@ -44,6 +49,8 @@ export class EngineError extends Error {
   readonly limitKind: RateLimitKind | undefined
   /** On a 429 `quota_exceeded`: which quota. */
   readonly quotaKind: QuotaKind | undefined
+  /** On a 404 for a missing default Space: the Spaces the caller can write in. */
+  readonly candidates: readonly SpaceCandidate[] | undefined
 
   constructor(
     code: string,
@@ -64,6 +71,7 @@ export class EngineError extends Error {
     this.currentVersionId = currentVersionId
     this.limitKind = detail?.limitKind
     this.quotaKind = detail?.quotaKind
+    this.candidates = detail?.candidates
   }
 }
 

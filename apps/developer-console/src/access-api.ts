@@ -1,5 +1,5 @@
 /**
- * The access routes of the open engine, as the Connected agents page uses them: principals, Space memberships and the
+ * The access routes of the open engine, as the Agents page uses them: principals, Space memberships and the
  * key list with the fields that tie a key to its principal. Every route here is served by a self-hosted engine; none is
  * part of the account system.
  *
@@ -7,7 +7,8 @@
  *   (403 `api_key_required`); the page then lists keys without their principals (`readAgents` in `agents-model.ts`).
  * - `GET /v2/spaces/{id}/members`, `PUT` and `DELETE /v2/spaces/{id}/members/{principal}`: `knowledge:manage` and the
  *   Space's owner for the writes.
- * - `GET /v2/api-keys`: the same list the Keys page reads, typed with `principal_id` and `created_by`.
+ * - `GET /v2/api-keys`: the list the Agents page reads, typed with `principal_id` and `created_by`.
+ * - `GET`, `POST /v2/management-keys`, `DELETE /v2/management-keys/{id}`: the account Owner only.
  * - `GET /v2/request-logs?key_id=…&limit=1`: the last request of a key, for the client it named. With `client=mcp`, the
  *   last request an agent made with it (`lastAgentRequest`).
  * - `POST /v2/principals`: a tenant admin key adds a person or an agent. The body says `grant_capabilities`, never
@@ -26,6 +27,10 @@ export type Principal = {
   readonly roles: readonly string[]
   readonly capabilities: readonly Capability[]
   readonly created_at: string
+  /** The name given to it; `null` when none was. Absent from an engine that has no names for principals. */
+  readonly display_name?: string | null
+  /** Taken out of the account; the record stays for what they wrote. Absent from an engine before the field existed. */
+  readonly removed?: boolean
 }
 
 export type MemberRole = "owner" | "editor" | "viewer"
@@ -48,6 +53,23 @@ export type AccessKey = ApiKey & {
   readonly created_by: string
   readonly issued_by_key_id?: string
 }
+
+/** A key that creates Spaces and changes who can use them, and reads and writes no content. */
+export type ManagementKey = {
+  readonly id: string
+  readonly name: string
+  readonly prefix: string
+  readonly agent_use: boolean
+  readonly expires_at?: string
+  readonly revoked_at?: string
+  readonly last_used_at?: string
+  readonly created_at: string
+  /** Live access keys it issued; they outlive it. */
+  readonly issued_keys: number
+}
+/** `token` is in the answer that creates the key and nowhere else. */
+export type IssuedManagementKey = ManagementKey & { readonly token?: string }
+export type NewManagementKey = { readonly name: string; readonly agent_use: boolean; readonly expires_at?: string }
 
 /** The part of a request log line that says which client made the request. */
 export type LastRequest = {
@@ -182,6 +204,9 @@ export function createAccessApi(api: Pick<Api, "baseUrl" | "fetch">) {
     /** Sets the principal's capability ceiling. Its keys use the new intersection from their next request. */
     setPrincipalCapabilities: (id: string, capabilities: readonly Capability[]) =>
       json<Principal>(`/v2/principals/${encodeURIComponent(id)}`, { method: "PATCH", body: { grant_capabilities: capabilities } }),
+    /** Names a principal; `null` takes the name away. */
+    setPrincipalName: (id: string, name: string | null) =>
+      json<Principal>(`/v2/principals/${encodeURIComponent(id)}`, { method: "PATCH", body: { display_name: name } }),
     keys: () => all<AccessKey>("/v2/api-keys"),
     members: (spaceId: string) => all<SpaceMember>(`/v2/spaces/${encodeURIComponent(spaceId)}/members`),
     setMember: (spaceId: string, principalId: string, change: MemberChange) =>
@@ -190,6 +215,11 @@ export function createAccessApi(api: Pick<Api, "baseUrl" | "fetch">) {
       await send(member(spaceId, principalId), { method: "DELETE" })
     },
     revokeKey: (id: string) => json<AccessKey>(`/v2/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    managementKeys: async (): Promise<readonly ManagementKey[]> => (await json<Page<ManagementKey>>("/v2/management-keys")).data,
+    createManagementKey: (input: NewManagementKey) => json<IssuedManagementKey>("/v2/management-keys", { method: "POST", body: input }),
+    /** `issuedToo` also revokes the live access keys it issued; otherwise they keep working. */
+    revokeManagementKey: (id: string, issuedToo = false) =>
+      json<ManagementKey>(`/v2/management-keys/${encodeURIComponent(id)}${issuedToo ? "?revoke_issued_keys=true" : ""}`, { method: "DELETE" }),
     /** Adds a principal with these capabilities. It has no key until one is issued for it (`POST /v2/api-keys`, `actor_id`). */
     createPrincipal: (kind: Principal["kind"], capabilities: readonly Capability[]) =>
       json<Principal>("/v2/principals", { method: "POST", body: { kind, grant_capabilities: capabilities } }),

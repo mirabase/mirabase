@@ -7,10 +7,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -341,6 +345,155 @@ func TestUploadSendsPartsWithoutTheKey(t *testing.T) {
 	}
 }
 
+// The options of a call hold for every request of its upload; its headers and its Idempotency-Key go with the first one.
+func TestUploadKeepsTheLimitsOfTheCall(t *testing.T) {
+	const parts, store, complete = "/v2/uploads/upl_3/parts", "/store/only", "/v2/uploads/upl_3/complete"
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_3","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.route("POST", parts, jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+store+`"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{"content-type":"application/octet-stream"}}`))
+	f.route("PUT", store, func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e1"`) })
+	f.route("POST", complete, jsonReply(200, writeJSON))
+	f.route("POST", "/v2/uploads/upl_3/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	for range 5 {
+		f.queue("POST", parts, apiError(503, "unavailable", ""))
+		f.queue("PUT", store, apiError(503, "slow_down", ""))
+		f.queue("POST", complete, apiError(503, "unavailable", ""))
+	}
+	c, _ := newTestClient(t, f, WithSpace("spc_1"), WithMaxRetries(0))
+	upload := func(opts ...RequestOption) error {
+		_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abc")), 3, nil, opts...)
+		return err
+	}
+	if err := upload(WithRequestMaxRetries(5), WithIdempotencyKey("mine"), WithHeader("X-First", "1")); err != nil {
+		t.Fatal(err)
+	}
+	for method, path := range map[string]string{"PUT": store, "POST": complete} {
+		if got := len(f.to(method, path)); got != 6 {
+			t.Fatalf("%s %s: %d requests, want 6", method, path, got)
+		}
+	}
+	if got := f.to("POST", parts); len(got) != 6 || got[0].Header.Get("X-First") != "" || got[0].Header.Get("Idempotency-Key") != "" {
+		t.Fatalf("%d requests, first headers %v", len(got), got[0].Header)
+	}
+	f.queue("PUT", store, apiError(503, "slow_down", ""))
+	c, _ = newTestClient(t, f, WithSpace("spc_1"))
+	if err := upload(WithRequestMaxRetries(0)); err == nil || len(f.to("PUT", store)) != 7 {
+		t.Fatalf("err %v after %d requests, want no retry", err, len(f.to("PUT", store)))
+	}
+}
+
+// late holds requests to one path back for delay. The other requests ignore their timeout, so a slow machine cannot
+// fail them.
+type late struct {
+	path  string
+	delay time.Duration
+	sent  atomic.Int32
+}
+
+func (l *late) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path != l.path {
+		return http.DefaultTransport.RoundTrip(r.WithContext(context.WithoutCancel(r.Context())))
+	}
+	l.sent.Add(1)
+	select {
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	case <-time.After(l.delay):
+		return http.DefaultTransport.RoundTrip(r)
+	}
+}
+
+// The service reads the whole file in the completion, and a part can be 16 MiB on a slow line: both need the time the
+// caller gave. The request that abandons the session after a failure keeps to it as well.
+func TestUploadUsesTheTimeoutOfTheCall(t *testing.T) {
+	const store, complete, abort = "/store/only", "/v2/uploads/upl_4/complete", "/v2/uploads/upl_4/abort"
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_4","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.route("POST", "/v2/uploads/upl_4/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+store+`?sig=abc"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{"content-type":"application/octet-stream"}}`))
+	f.route("PUT", store, func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e1"`) })
+	f.route("POST", complete, jsonReply(200, writeJSON))
+	f.route("POST", abort, func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	upload := func(l *late, client time.Duration, opts ...RequestOption) error {
+		c, _ := newTestClient(t, f, WithSpace("spc_1"), WithTimeout(client), WithHTTPClient(&http.Client{Transport: l}))
+		_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abc")), 3, nil, opts...)
+		return err
+	}
+	for path, request := range map[string]string{store: "PUT <presigned>", complete: "POST " + complete} {
+		if err := upload(&late{path: path, delay: 300 * time.Millisecond}, 100*time.Millisecond, WithRequestTimeout(30*time.Second)); err != nil {
+			t.Errorf("%s within the timeout of the call: %v", request, err)
+		}
+		err := upload(&late{path: path, delay: 10 * time.Second}, 30*time.Second, WithRequestTimeout(200*time.Millisecond), WithRequestMaxRetries(0))
+		if err == nil || !strings.Contains(err.Error(), request+" timed out after 200ms.") || strings.Contains(err.Error(), "sig=abc") {
+			t.Errorf("%s past the timeout of the call: %v", request, err)
+		}
+	}
+	f.queue("POST", complete, apiError(413, "too_large", ""))
+	l := &late{path: abort, delay: 10 * time.Second}
+	err := upload(l, 30*time.Second, WithRequestTimeout(200*time.Millisecond), WithRequestMaxRetries(1))
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != "too_large" || l.sent.Load() != 2 {
+		t.Errorf("%v after %d requests to abandon the session, want too_large after 2", err, l.sent.Load())
+	}
+}
+
+// A service that takes nothing of the request for a while, as a slow line does, on a client whose default is 200 ms.
+func TestFileBytesGetTimeForTheirSize(t *testing.T) {
+	const files, store = "/v2/spaces/spc_1/files", "/store/only"
+	size := 4 << 20
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case files, store:
+			time.Sleep(600 * time.Millisecond)
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("ETag", `"e1"`)
+			_, _ = io.WriteString(w, writeJSON)
+		case "/v2/spaces/spc_1/uploads":
+			w.WriteHeader(201)
+			fmt.Fprintf(w, `{"id":"upl_5","path":"/x","part_size":%d,"expires_at":"2026-11-22T00:00:00Z"}`, size)
+		case "/v2/uploads/upl_5/parts":
+			fmt.Fprintf(w, `{"data":[{"part_number":1,"url":"http://%s%s"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`, r.Host, store)
+		case "/v2/uploads/upl_5/complete":
+			_, _ = io.WriteString(w, writeJSON)
+		default:
+			w.WriteHeader(204)
+		}
+	}))
+	defer srv.Close()
+	content := make([]byte, size)
+	send := map[string]func(*Client) error{
+		"PUT " + files: func(c *Client) error {
+			_, err := c.Files.Write(context.Background(), "/x", content, nil, WithRequestMaxRetries(0))
+			return err
+		},
+		"PUT <presigned>": func(c *Client) error {
+			_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader(content), int64(size), nil, WithRequestMaxRetries(0))
+			return err
+		},
+	}
+	for request, call := range send {
+		c, err := NewClient(WithAPIKey(testKey), WithBaseURL(srv.URL), WithSpace("spc_1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.t.timeout = 200 * time.Millisecond
+		if err := call(c); err != nil {
+			t.Errorf("%s with the default timeout: %v", request, err)
+		}
+		if c, err = NewClient(WithAPIKey(testKey), WithBaseURL(srv.URL), WithSpace("spc_1"), WithTimeout(200*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if err := call(c); err == nil || !strings.Contains(err.Error(), request+" timed out after 200ms.") {
+			t.Errorf("%s with the timeout of the client: %v", request, err)
+		}
+	}
+	c, _ := NewClient(WithAPIKey(testKey))
+	for fileBytes, want := range map[int]time.Duration{0: time.Minute, 1 << 20: time.Minute, 16 << 20: 268435456 * time.Microsecond} {
+		if got, _ := c.t.limits(requestConfig{}, fileBytes); got != want {
+			t.Errorf("%d bytes: %s, want %s", fileBytes, got, want)
+		}
+	}
+}
+
 func TestUploadFailureAbortsTheSession(t *testing.T) {
 	f := newFakeServer(t)
 	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_2","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
@@ -391,6 +544,23 @@ func TestUploadRejectsOutOfRangePartNumberAndAborts(t *testing.T) {
 	}
 }
 
+func TestUploadUsesTheStoredETagOfAPartWhoseURLExpired(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_6","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_6/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+`/store/p1"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`))
+	f.queue("POST", "/v2/uploads/upl_6/parts", jsonReply(200, `{"data":[],"received":[{"part_number":1,"etag":"stored-1"}],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`))
+	f.route("PUT", "/store/p1", apiError(403, "expired", ""))
+	f.route("POST", "/v2/uploads/upl_6/complete", jsonReply(200, writeJSON))
+	f.route("POST", "/v2/uploads/upl_6/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	if _, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcd")), 4, nil); err != nil {
+		t.Fatal(err)
+	}
+	if done := f.to("POST", "/v2/uploads/upl_6/complete"); len(done) != 1 || !strings.Contains(string(done[0].Body), `"etag":"stored-1"`) {
+		t.Fatalf("%+v", done)
+	}
+}
+
 func TestUploadRefreshAfter403UsesRefreshedHeaders(t *testing.T) {
 	f := newFakeServer(t)
 	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_403","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
@@ -414,5 +584,97 @@ func TestUploadRefreshAfter403UsesRefreshedHeaders(t *testing.T) {
 	puts := f.to("PUT", "/store/p1-new")
 	if len(puts) != 1 || puts[0].Header.Get("X-Upload-Token") != "fresh" {
 		t.Fatalf("refreshed PUT headers = %+v", puts)
+	}
+}
+
+func TestFilesReadTextWindowFollowsTheWindows(t *testing.T) {
+	f := newFakeServer(t)
+	// Offsets count characters: "é" and "—" are one each, though more than one byte.
+	whole := "Café plan — part one.\nPart two."
+	runes := []rune(whole)
+	jsonText := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	windows := []string{
+		`{"entry_id":"ent_1","version_id":"ver_2","view":"text","text":` + jsonText(string(runes[:12])) + `,"content_window":{"offset":0,"returned_chars":12,"total_chars":31,"truncated":true,"next_offset":12,"outline":[{"level":1,"title":"Café plan","offset":0}]}}`,
+		`{"entry_id":"ent_1","version_id":"ver_2","view":"text","text":` + jsonText(string(runes[12:22])) + `,"content_window":{"offset":12,"returned_chars":10,"total_chars":31,"truncated":true,"next_offset":22}}`,
+		`{"entry_id":"ent_1","version_id":"ver_2","view":"text","text":` + jsonText(string(runes[22:])) + `,"content_window":{"offset":22,"returned_chars":9,"total_chars":31,"truncated":false}}`,
+	}
+	for _, w := range windows {
+		f.queue("GET", "/v2/spaces/spc_1/files", jsonReply(200, w, "Mirabase-Tokens-Charged", "1"))
+	}
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	var got strings.Builder
+	p := &TextWindowParams{MaxChars: 12}
+	for i := 0; ; i++ {
+		w, err := c.Files.ReadTextWindow(context.Background(), "/plan.md", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && (w.VersionID != "ver_2" || w.TotalChars != 31 || len(w.Outline) != 1 || w.Outline[0].Title != "Café plan" || w.Outline[0].Level != 1) {
+			t.Fatalf("first window %+v", w)
+		}
+		if w.ReturnedChars != []int{12, 10, 9}[i] || w.Meta.Tokens.Charged != 1 {
+			t.Fatalf("window %d: %d characters, meta %+v", i, w.ReturnedChars, w.Meta)
+		}
+		got.WriteString(w.Text)
+		if !w.Truncated {
+			break
+		}
+		p.Version, p.Offset = w.VersionID, w.NextOffset
+	}
+	if got.String() != whole {
+		t.Fatalf("windows add up to %q", got.String())
+	}
+	if len(f.requests) != 3 {
+		t.Fatalf("%d requests", len(f.requests))
+	}
+	for i, want := range []string{"0", "12", "22"} {
+		q := f.requests[i].Query
+		if strings.Join(q["view"], ",") != "text" || strings.Join(q["offset"], ",") != want || strings.Join(q["max_chars"], ",") != "12" {
+			t.Fatalf("request %d query %v", i, q)
+		}
+	}
+	if f.requests[0].Query["version"] != nil || strings.Join(f.requests[1].Query["version"], ",") != "ver_2" {
+		t.Fatalf("version %v then %v", f.requests[0].Query, f.requests[1].Query)
+	}
+}
+
+func TestFilesReadTextWindowSendsOffsetZero(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("GET", "/v2/spaces/spc_1/files", jsonReply(200, `{"version_id":"ver_1","text":"all","content_window":{"offset":0,"returned_chars":3,"total_chars":3,"truncated":false}}`))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	w, err := c.Files.ReadTextWindow(context.Background(), "/a.md", nil)
+	if err != nil || w.Text != "all" || w.Truncated {
+		t.Fatalf("%+v %v", w, err)
+	}
+	q := f.requests[0].Query
+	if strings.Join(q["offset"], ",") != "0" || q["max_chars"] != nil {
+		t.Fatalf("query %v", q)
+	}
+}
+
+func TestFilesReadTextWindowNeedsAContentWindow(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("GET", "/v2/spaces/spc_1/files", jsonReply(200, `{"version_id":"ver_1","text":"all"}`))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	_, err := c.Files.ReadTextWindow(context.Background(), "/a.md", nil)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != "invalid_response" {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestFilesReadTextWindowRefusesNegativeValues(t *testing.T) {
+	f := newFakeServer(t)
+	// No pinned Space: even the default Space lookup must not be sent.
+	c, _ := newTestClient(t, f)
+	for _, p := range []*TextWindowParams{{Offset: -1}, {MaxChars: -1}} {
+		_, err := c.Files.ReadTextWindow(context.Background(), "/a.md", p)
+		var apiErr *Error
+		if !errors.As(err, &apiErr) || apiErr.Code != "invalid_text_window" || apiErr.Action != "fix_request" {
+			t.Fatalf("%+v: %v", p, err)
+		}
+	}
+	if len(f.requests) != 0 {
+		t.Fatalf("sent %d requests", len(f.requests))
 	}
 }

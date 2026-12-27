@@ -2,9 +2,12 @@
 //
 // Two jobs that start when another workflow has finished (`workflow_run`). GitHub starts them only from the default
 // branch, so a pull request cannot try them; these tests run their `if` and their script against a stand-in for the
-// GitHub API.
+// GitHub API. And how the runs on main wait for each other, which a pull request cannot try either.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 const folder = new URL('../../.github/workflows/', import.meta.url)
@@ -54,6 +57,14 @@ test('no workflow starts on pull_request_target: GitHub does not run it on a pub
   }
 })
 
+test('no checkout leaves the token in the git configuration for the steps after it', () => {
+  for (const [file, text] of workflows) {
+    for (const step of text.split(/^ {6}- /mu).filter((part) => part.includes('uses: actions/checkout@'))) {
+      assert.match(step, /^ {10}persist-credentials: false\b/mu, `${file}: ${step.split('\n', 1)[0]}`)
+    }
+  }
+})
+
 test('a workflow that starts after another one names one that exists: GitHub does not report a wrong name', () => {
   const names = [...workflows.values()].map((text) => /^name: (.+)$/mu.exec(text)?.[1])
   for (const [file, text] of workflows) {
@@ -61,6 +72,26 @@ test('a workflow that starts after another one names one that exists: GitHub doe
     const name = /^ {4}workflows: \[(.+)\]$/mu.exec(text)?.[1]
     assert.ok(name && names.includes(name), `${file} starts after "${name}"`)
   }
+})
+
+test('no push to main cancels a run there: GitHub marks the commit of a cancelled run as failed', () => {
+  const onMain = [...workflows].filter(([, text]) => /^ {2}push:\n(?: {4}.*\n)*? {4}branches: \[main\]$/mu.test(text))
+  assert.ok(onMain.length >= 4, onMain.map(([file]) => file).join(', '))
+  for (const [file, text] of onMain) {
+    const cancels = /^ {2}cancel-in-progress: (.+)$/mu.exec(text)?.[1] ?? 'false'
+    assert.ok(['false', "${{ github.ref != 'refs/heads/main' }}"].includes(cancels), `${file}: ${cancels}`)
+  }
+})
+
+test('ci.yml: a release commit on main has a group of its own, so its run waits for none and none takes its place', () => {
+  const group = /^ {2}group: ci-\$\{\{ (.+) \}\}$/mu.exec(workflows.get('ci.yml'))?.[1]
+  const startsWith = (text, start) => (text ?? '').startsWith(start)
+  const groupOf = (ref, event) => new Function('github', 'startsWith', `return ${group.replace('head_commit.', 'head_commit?.')}`)({ ref, sha: 'c3', event }, startsWith)
+  const main = 'refs/heads/main'
+  assert.equal(groupOf(main, { head_commit: { message: 'chore(release): 0.12.0 (#9)\n\nText' } }), 'c3')
+  assert.equal(groupOf(main, { head_commit: { message: 'fix: a typo (#8)' } }), main)
+  assert.equal(groupOf(main, {}), main) // started by hand
+  assert.equal(groupOf('refs/pull/9/merge', { pull_request: { title: 'chore(release): 0.12.0' } }), 'refs/pull/9/merge')
 })
 
 // A push by ada to her fork; a maintainer approved the run five hours later.
@@ -174,7 +205,53 @@ test('retry-lost-jobs: a newer run, or someone who started this one again, goes 
   assert.deepEqual(await withNewer(ciRun({ event: 'workflow_dispatch', head_branch: 'main' })), [])
   assert.deepEqual(await retry([lost(2)], ciRun(), ciRun({ run_attempt: 2 })), [])
   assert.deepEqual(await retry([lost(2)], ciRun(), ciRun({ status: 'in_progress' })), [])
-  // Another fork may use the same branch name, and each push to main has a run of its own.
+  // Another fork may use the same branch name.
   assert.deepEqual(await withNewer(ciRun(), { head_repository: { id: 2 } }), again(2))
-  assert.deepEqual(await withNewer(ciRun({ event: 'push', head_branch: 'main' })), again(2))
+  // On main the run would take the place of the newer one that waits, except for a release commit (ci.yml, `concurrency`).
+  const pushed = (message) => ciRun({ event: 'push', head_branch: 'main', head_commit: { message } })
+  assert.deepEqual(await retry([lost(2)], pushed('fix: a typo (#8)')), again(2))
+  for (const status of ['pending', 'queued', 'in_progress']) {
+    assert.deepEqual(await withNewer(pushed('fix: a typo (#8)'), { status }), [], status)
+  }
+  // A newer run on main that has ended cannot be replaced. On a pull request it still counts: its commit is the newer one.
+  assert.deepEqual(await withNewer(pushed('fix: a typo (#8)'), { status: 'completed' }), again(2))
+  assert.deepEqual(await withNewer(ciRun(), { status: 'completed' }), [])
+  assert.deepEqual(await withNewer(pushed('chore(release): 0.12.0 (#9)'), { status: 'pending' }), again(2))
+  assert.deepEqual(await withNewer(ciRun({ head_commit: { message: 'chore(release): 0.12.0' } })), [])
+})
+
+/** The notes release-notes.yml drafts for `entry`, with stand-ins for gh and git. */
+function draftedNotes(entry) {
+  const dir = mkdtempSync(join(tmpdir(), 'mirabase-notes-'))
+  try {
+    writeFileSync(join(dir, 'CHANGELOG.md'), `# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2026-01-02\n\n${entry}\n## [1.1.0] - 2026-01-01\n\nOld.\n`)
+    const program = (name, text) => {
+      writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`)
+      chmodSync(join(dir, name), 0o755)
+    }
+    program('gh', `case "$1 $2" in "release view") exit 1 ;; "release create") exit 0 ;; api*) echo "* a change by @someone" ;; *) exit 9 ;; esac`)
+    program('git', `case "$1" in describe) echo v1.1.0 ;; log) echo "Ana <1+ana@users.noreply.github.com>" ;; *) exit 9 ;; esac`)
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', textOf('release-notes.yml', 'draft', 'run: |')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env.PATH}`, TAG: 'v1.2.0', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'mirabase/mirabase' },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return readFileSync(join(dir, 'notes.md'), 'utf8')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('release-notes.yml: an entry GitHub would refuse for its length keeps its summary and links to the rest', () => {
+  const head = 'What is new.\n\n### Breaking changes\n\n- One.\n\n### Migrations\n\nNone.\n\n'
+  const whole = draftedNotes(`${head}### Added\n\n- A feature.\n`)
+  assert.match(whole, /- A feature\./u)
+  assert.doesNotMatch(whole, /Old\.|blob\/v1\.2\.0/u)
+
+  const long = draftedNotes(`${head}### Added\n\n${'- A feature.\n'.repeat(12_000)}`)
+  assert.ok(long.length < 2_000, `${long.length} characters`)
+  assert.ok(long.trimStart().startsWith(head.trim()))
+  assert.match(long, /\(https:\/\/github\.com\/mirabase\/mirabase\/blob\/v1\.2\.0\/CHANGELOG\.md\)/u)
+  for (const notes of [whole, long]) assert.match(notes, /\* a change by @someone[\s\S]*- @ana/u)
 })

@@ -13,6 +13,8 @@ export const DEFAULT_BASE_URL = "https://api.mirabase.io";
 export const IMPLICIT_DEFAULT_URL_HINT =
   `This request went to ${DEFAULT_BASE_URL} (Mirabase Cloud) because neither baseUrl nor MIRABASE_API_URL is set; for a self-hosted deployment, set MIRABASE_API_URL to its address.`;
 const DEFAULT_TIMEOUT_MS = 60_000;
+/** 0.5 Mbit/s: without a timeout of the caller's, a request that sends file bytes gets the time they take at this speed. */
+const SLOW_LINK_BYTES_PER_SECOND = 62_500;
 const DEFAULT_MAX_RETRIES = 3;
 /** A longer `Retry-After` surfaces as the error: `ingest_backlog` says 30, a stuck caller is worse. */
 const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
@@ -55,7 +57,10 @@ export interface RequestOptions {
    * 404. Without it such calls are retried on 429 only.
    */
   readonly repeatable?: boolean | undefined;
-  /** Called with every HTTP response of this call, after the client's own `onResponse`. */
+  /**
+   * Called with every response of the service to this call, after the client's own `onResponse`. The object store's
+   * answers to the parts of a large file are not among them.
+   */
   readonly onResponse?: ((meta: ResponseMeta) => void) | undefined;
 }
 
@@ -198,6 +203,14 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
 /** Full jitter, so a burst of clients that failed together does not return together. */
 export function backoffMs(attempt: number): number {
   return Math.random() * Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt);
+}
+
+/**
+ * How long to wait before a retry. The backoff comes on top of `Retry-After`: a busy service names the same second to
+ * everyone it refuses, and without a random part they would all return at once and be refused again.
+ */
+export function retryDelayMs(attempt: number, retryAfterSeconds: number | undefined): number {
+  return (retryAfterSeconds ?? 0) * 1000 + backoffMs(attempt);
 }
 
 interface ErrorEnvelope {
@@ -534,7 +547,12 @@ export class HttpClient {
   };
 
   /** A presigned object-store URL: no API credential, and only the headers it was signed with. */
-  async putPart(url: string, body: Uint8Array, headers: Record<string, string>, signal?: AbortSignal): Promise<string> {
+  async putPart(
+    url: string,
+    body: Uint8Array,
+    headers: Record<string, string>,
+    options: Pick<RequestOptions, "signal" | "timeoutMs" | "maxRetries"> = {},
+  ): Promise<string> {
     const operation: OperationDescriptor = {
       id: "upload_part",
       method: "PUT",
@@ -545,7 +563,6 @@ export class HttpClient {
       responseKind: "none",
     };
     const init: RequestInit = { method: "PUT", headers, body: body as BodyInit };
-    const options: RequestOptions = signal === undefined ? {} : { signal };
     return this.withRetries(true, options, async (attemptSignal) => {
       const attempt = await this.fetchWithTimeout(url, init, attemptSignal, options, false, operation);
       try {
@@ -610,7 +627,7 @@ export class HttpClient {
     operation: OperationDescriptor,
   ): Promise<{ response: Response; finish: () => void }> {
     const timeout = new AbortController();
-    const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs ?? defaultTimeoutMs(init.body);
     const timer = setTimeout(() => timeout.abort(new Error("timeout")), timeoutMs);
     const finish = () => clearTimeout(timer);
     try {
@@ -646,8 +663,7 @@ export class HttpClient {
         const retryAfter = error.retryAfterSeconds;
         const limit = this.config.maxRetryAfterMs ?? DEFAULT_MAX_RETRY_AFTER_MS;
         if (retryAfter !== undefined && retryAfter * 1000 > limit) throw error;
-        const delay = retryAfter === undefined ? backoffMs(count) : retryAfter * 1000;
-        await this.sleep(delay, options?.signal);
+        await this.sleep(retryDelayMs(count, retryAfter), options?.signal);
       }
     }
   }
@@ -664,6 +680,11 @@ function shouldRetry(error: MirabaseError, repeatable: boolean): boolean {
   if (error.status === 429) return true;
   if (!repeatable) return false;
   return error.status === 0 || error.status >= 500 || error.retryable === true;
+}
+
+function defaultTimeoutMs(body: RequestInit["body"]): number {
+  if (!(body instanceof Uint8Array)) return DEFAULT_TIMEOUT_MS;
+  return Math.max(DEFAULT_TIMEOUT_MS, Math.ceil((body.byteLength / SLOW_LINK_BYTES_PER_SECOND) * 1000));
 }
 
 function toRawResponse(response: Response): RawResponse {

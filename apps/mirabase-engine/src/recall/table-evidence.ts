@@ -4,7 +4,7 @@ import { EngineError } from "../engine-error.js"
 import type { ChunkHit } from "./chunk-hit.js"
 import { AggregateBudget, aggregateTable, MAX_COMPUTED_TABLES, type AggregateSkip, type TableAggregate } from "../tables/aggregate.js"
 import { cellAddress } from "../tables/model.js"
-import { narrowTableLocator, tableSnippet, wholeSheetSnippet } from "../tables/locator.js"
+import { MAX_TIED_ROWS, narrowTable, tableSnippet, wholeSheetSnippet, type NarrowedTable } from "../tables/locator.js"
 import type { AuthContext } from "../access/auth/index.js"
 import { readVisibleTableData } from "./table-read.js"
 
@@ -60,7 +60,7 @@ export type ContextRouteTableOptions = {
   /**
    * Chunks that stand for their whole file: the first chunk of a file the task names (`namedFileCandidates`). When a row
    * elsewhere in the sheet matches the question more strongly than any of their own rows, they are narrowed to that row
-   * instead (`narrowTableLocator`'s `matchWithin`).
+   * instead (`narrowTable`'s `matchWithin`).
    */
   readonly wholeFileChunkIds?: ReadonlySet<string>
 }
@@ -87,6 +87,12 @@ export async function tableEvidenceForContextRoute(engine: Engine, auth: AuthCon
 function withSubsetNote(snippet: string, totalRows: number): string {
   const shown = snippet.split("\n").length - 2
   return shown >= totalRows ? snippet : `Rows shown: ${String(shown)} of ${String(totalRows)} rows (a subset of this table; totals cannot be taken from these rows).\n${snippet}`
+}
+
+/** Says when more rows match the question equally well than are shown, so that the rows do not read as the full list. */
+function withTieNote(snippet: string, { rows, tied }: NarrowedTable): string {
+  if (rows === undefined || tied === undefined || tied <= rows.length) return snippet
+  return `Showing ${String(rows.length)} of ${String(tied)} rows that match the question equally well in this part of the table.\n${snippet}`
 }
 
 async function readTableEvidence(engine: Engine, auth: AuthContext, query: string, hits: readonly ChunkHit[], options: ContextRouteTableOptions = {}): Promise<TableEvidence> {
@@ -136,11 +142,12 @@ async function readTableEvidence(engine: Engine, auth: AuthContext, query: strin
     const wholeFile = options.wholeFileChunkIds?.has(hit.chunk_id) === true
       ? { ...window, row_start: 1, row_end: Math.max(end.row, data.sheet.row_count) }
       : undefined
-    const locator = narrowTableLocator(query, data.sheet, data.grid, window, wholeFile)
-    const snippet = tableSnippet(data.sheet, data.grid, locator)
+    const narrowed = narrowTable(query, data.sheet, data.grid, window, wholeFile)
+    const { locator } = narrowed
+    const snippet = tableSnippet(data.sheet, data.grid, locator, MAX_TIED_ROWS, narrowed.rows)
     projections.set(hit.chunk_id, {
       locator,
-      snippet: options.subsetNote === true ? withSubsetNote(snippet, data.grid.rows.filter((row) => row[0] !== data.sheet.header_row).length) : snippet,
+      snippet: options.subsetNote === true ? withSubsetNote(snippet, data.grid.rows.filter((row) => row[0] !== data.sheet.header_row).length) : withTieNote(snippet, narrowed),
     })
   }
   const wholeSheets = new Map<string, WholeSheetAlternative>()

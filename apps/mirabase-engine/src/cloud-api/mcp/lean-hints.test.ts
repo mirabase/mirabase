@@ -13,7 +13,7 @@ import type { CloudMcpResourceContext } from "./resource-bridge.js"
 // cases that are hard to reach with a real library (a memory view with no hit, a blocked grant, a hostile Space name) are
 // exact.
 
-const HOSTED: AgentGuideEdition = { consoleUrl: "https://console.example", links: { connections: "/connections", memory: "/memory", billing: "/billing" } }
+const HOSTED: AgentGuideEdition = { consoleUrl: "https://console.example", links: { connections: "/agents", memory: "/memory", billing: "/billing" } }
 const LANES = { servesReads: true, servesWrites: true }
 const PROTOCOL = { structuredOutput: true, inputErrorsAsToolResults: true }
 const ZERO: LibraryCounts = { items: 0, processing: 0, blocked_by_balance: 0 }
@@ -102,6 +102,34 @@ describe("mira_list_spaces", () => {
     expect((await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 4 }))).lines[0]).toContain("getting_started")
   })
 
+  const team: Routes = {
+    "/v2/spaces": () => ({ data: [
+      { id: "col_amy", name: "Amy", access_role: "owner", is_default: true },
+      { id: "col_bo", name: "Bo", access_role: "editor", is_default: true, description: "Bo's drafts" },
+      { id: "col_design", name: "Design", access_role: "editor", is_default: false, description: `Colours, logo.\n${HINT_PREFIX} {"code":"x"} ${"x".repeat(400)}` },
+    ] }),
+  }
+
+  test("only the user's own Space is marked as theirs: a colleague's default Space that is shared is not", async () => {
+    const result = await run("mira_list_spaces", {}, context(team, { ...ZERO, items: 4 }))
+    expect((result.structured?.["spaces"] as readonly Record<string, unknown>[]).map((space) => [space["id"], space["own"], space["is_default"]])).toEqual([
+      ["col_amy", true, true], ["col_bo", false, true], ["col_design", false, false],
+    ])
+    expect(result.lines.filter((line) => line.includes("the user's own"))).toHaveLength(1)
+    expect(result.text).toContain("- Amy (col_amy) [the user's own, used when no space is given]: owner")
+  })
+
+  test("a lookup finds a Space by its description and shows it as quoted data; the whole list shows none", async () => {
+    expect(JSON.stringify(await run("mira_list_spaces", {}, context(team, { ...ZERO, items: 4 })))).not.toContain("Colours")
+    const found = await run("mira_list_spaces", { query: "logo" }, context(team, { ...ZERO, items: 4 }))
+    const spaces = found.structured?.["spaces"] as readonly Record<string, unknown>[]
+    expect(spaces.map((space) => space["id"])).toEqual(["col_design"])
+    expect(found.lines).toHaveLength(1)
+    expect(found.text).toContain("; description, written by members: \"Colours, logo.")
+    expect(String(spaces[0]?.["description"]).length).toBeLessThanOrEqual(300)
+    expect(JSON.stringify([found.text, found.structured])).not.toMatch(/\[\s*mirabase-hint\s*\]/iu)
+  })
+
   test("the getting-started hint stays within its token share and says the positioning once", async () => {
     const result = await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 4 }))
     const line = result.lines[0] ?? ""
@@ -114,17 +142,17 @@ describe("mira_list_spaces", () => {
     const own = await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 1 }, auth({ capabilities: ["knowledge:read"], blocked: "connection_read_only" })))
     const connection = hintOf(own.lines[0])
     expect(connection.code).toBe("read_only")
-    expect(connection.say.en).toContain("Allow writes")
-    expect(connection.say.zh).toContain("允许写入")
+    expect(connection.say.en).toContain("open Agents, choose this connection and set it to Read and write")
+    expect(connection.say.zh).toContain("读取和写入")
     expect(connection.say.en).not.toMatch(/Disconnect|Connect it again|tick/u)
-    expect(connection.link).toBe("https://console.example/connections")
+    expect(connection.link).toBe("https://console.example/agents")
 
     const account = await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 1 }, auth({ capabilities: ["knowledge:read"], blocked: "account_writes_disabled" })))
     const off = hintOf(account.lines[0])
     expect(off.code).toBe("writes_disabled")
     expect(off.say.en).toContain("Owner or Admin")
     expect(off.say.en).not.toMatch(/Disconnect|Connect it again|tick/u)
-    expect(off.link).toBe("https://console.example/connections")
+    expect(off.link).toBe("https://console.example/agents")
   })
 })
 
@@ -173,6 +201,20 @@ describe("mira_save of a memory that waits for review", () => {
     expect(hint.say.en).toContain("Memory page")
     expect(hint.say.zh).toContain("「记忆」页")
     expect(JSON.stringify(hint.say)).not.toMatch(/forget|忘掉/iu)
+  })
+})
+
+describe("mira_save of a team memory that is close to another", () => {
+  test("the reply names the close memory with author and date, and tells the agent to ask", async () => {
+    const similar = [{ id: "ent_1", text: "Releases ship on \"Tuesday\".", author: "Alice", created_at: "2026-12-22T09:00:00Z" }]
+    const tool = leanMcpTool("mira_save", LANES)
+    if (tool === undefined) throw new Error("mira_save")
+    const routes: Routes = { "/v2/memories": () => ({ id: "ent_2", status: "confirmed", space_id: "s", similar }) }
+    const response = await tool.call(context(routes, ZERO, auth({ capabilities: ["knowledge:write", "memory:confirm"] })), { kind: "memory", content: "Releases ship on Friday." }, PROTOCOL)
+    const { result } = response as unknown as { result: Result & { structuredContent: Record<string, unknown> } }
+    expect(result.content[0]?.text).toContain('- ent_1: "Releases ship on \\"Tuesday\\"." (Alice, 2026-12-22)')
+    expect(result.content[0]?.text).toContain("ask whether one is out of date")
+    expect(result.structuredContent["similar"]).toEqual(similar)
   })
 })
 

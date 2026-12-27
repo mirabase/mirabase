@@ -33,12 +33,13 @@ export { JobNotConfiguredError } from "./processing-contracts/not-configured.js"
 export { DeferredRetryError } from "./processing-contracts/deferred-retry.js"
 export { ContendedRetryError } from "./processing-contracts/contended-retry.js"
 export { isModelQuotaExceeded, MODEL_QUOTAS, ModelQuotaExceededError, type ModelQuota } from "./processing-contracts/quota-exceeded.js"
-export { isTransientProviderFailure, ProviderUnavailableError } from "./processing-contracts/provider-unavailable.js"
+export { isTransientProviderFailure, PROVIDER_ACCESS_STATUSES, ProviderAccessError, ProviderUnavailableError } from "./processing-contracts/provider-unavailable.js"
 export {
   DEPENDENCY_OUTAGE_RETRY_DELAYS_SECONDS,
   dependencyOutageRetryDelaySeconds,
   isTransientDependencyFailure,
 } from "./processing-contracts/dependency-unavailable.js"
+export { isTransientDatabaseFailure } from "./processing-contracts/database-unavailable.js"
 
 import { ProcessingArtifactIdSchema, ProcessingIdSchema } from "./processing-contracts/ids.js"
 import { ProcessorMetadataSchema } from "./processing-contracts/metadata.js"

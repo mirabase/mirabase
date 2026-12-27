@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -49,6 +50,9 @@ func FromEnv() (*Client, error) {
 	key := EnvAPIKey()
 	if key == "" {
 		return nil, errors.New("MIRABASE_API_KEY is not set: export a key (Mirabase Cloud: https://console.mirabase.io; self-hosted: POST /v2/api-keys, see docs/mcp.md)")
+	}
+	if err := RefuseManagementKey(key); err != nil {
+		return nil, err
 	}
 	base := EnvBaseURL()
 	if base == "" {
@@ -208,9 +212,43 @@ func New(base, key string) *Client {
 		BaseURL:         base,
 		implicitDefault: base == DefaultBaseURL && strings.TrimSpace(os.Getenv("MIRABASE_API_URL")) == "",
 		key:             key,
-		http:            &http.Client{Transport: tr},
+		http:            &http.Client{Transport: tr, CheckRedirect: checkRedirect},
 		bare:            &http.Client{Transport: tr},
 	}
+}
+
+// checkRedirect drops the API key when a redirect leaves the scheme, host or port of the original request, as the SDKs
+// do. Go compares host names only: a redirect to plain http or to another port of the same host would carry the key.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if !sameOrigin(req.URL, via[0].URL) {
+		req.Header.Del("Authorization")
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	// A write is not turned into a GET, whose answer would look like that of a write, and no content goes to another
+	// origin.
+	if req.Method != via[0].Method || req.Body != nil && !sameOrigin(req.URL, via[0].URL) {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && portOf(a) == portOf(b)
+}
+
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
 }
 
 // Error is the API error envelope.
@@ -251,6 +289,12 @@ func CodeOf(err error) string {
 	return ""
 }
 
+// Redirected reports whether the server answered a write with a redirect that was not followed.
+func Redirected(err error) bool {
+	s := StatusOf(err)
+	return s >= 300 && s < 400
+}
+
 // Retryable reports whether the failure is worth retrying after a wait.
 func Retryable(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
@@ -287,13 +331,20 @@ func RetryAfterOf(err error) time.Duration {
 const MaxRetryAfter = 60 * time.Second
 
 // RetryWait is how long to wait before trying err again: the server's Retry-After when it is longer than backoff, else
-// backoff. ok is false when the server asked for more than MaxRetryAfter; the caller then returns err.
+// backoff, with a random part on top. ok is false when the server asked for more than MaxRetryAfter; the caller then
+// returns err.
 func RetryWait(err error, backoff time.Duration) (wait time.Duration, ok bool) {
 	ra := RetryAfterOf(err)
 	if ra > MaxRetryAfter {
 		return 0, false
 	}
-	return max(ra, backoff), true
+	return Spread(max(ra, backoff)), true
+}
+
+// Spread adds up to half of wait to it at random. A busy server names the same second to everyone it refuses; without a
+// random part they would all return at once and be refused again.
+func Spread(wait time.Duration) time.Duration {
+	return wait + rand.N(max(wait, 0)/2+1)
 }
 
 type reqOpts struct {
@@ -330,12 +381,24 @@ func (c *Client) do(ctx context.Context, method, p string, o reqOpts) (*http.Res
 	if err != nil {
 		return nil, scrub(err)
 	}
-	if resp.StatusCode >= 400 {
+	// A redirect that arrives here was not followed: see checkRedirect, and Go cannot send the body of a file twice.
+	// Nothing was stored.
+	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		err := parseError(resp)
 		var e *Error
-		if c.implicitDefault && resp.StatusCode == http.StatusUnauthorized && errors.As(err, &e) {
-			e.Message += " " + ImplicitDefaultHint
+		if Redirected(err) && errors.As(err, &e) {
+			e.Message += ": the request was not sent on"
+			if to, lerr := resp.Location(); lerr == nil {
+				e.Message += fmt.Sprintf(" to %s://%s; set MIRABASE_API_URL to the address of the server", to.Scheme, to.Host)
+			}
+		}
+		if resp.StatusCode == http.StatusUnauthorized && errors.As(err, &e) {
+			if last := resp.Request; last != nil && last.Header.Get("Authorization") == "" {
+				e.Message += fmt.Sprintf(" The request was redirected to %s://%s, where the API key is not sent; set MIRABASE_API_URL to the address the server redirects to.", last.URL.Scheme, last.URL.Host)
+			} else if c.implicitDefault {
+				e.Message += " " + ImplicitDefaultHint
+			}
 		}
 		return nil, err
 	}

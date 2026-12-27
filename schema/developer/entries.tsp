@@ -8,7 +8,8 @@ using TypeSpec.OpenAPI;
 namespace MirabaseDev {
   /**
    * `readable` after commit. `searchable` means lexical search already finds it: text in the request body, up to 64
-   * KiB. `indexed` once processing is done. `failed` when it gives up; the bytes stay readable.
+   * KiB. `indexed` once processing is done. `failed` when it gives up; the bytes stay readable, and text that was
+   * `searchable` stays found by its words when only indexing failed (`searchable` in the version's status says so).
    */
   union DevKnowledgeState {
     "readable",
@@ -322,7 +323,7 @@ namespace MirabaseDev {
    * How far processing of one version has progressed. `accepted`: stored, not yet picked up. `processing`: being parsed
    * and indexed. `published`: done and serving search. `no_recallable_content`: done, and there was nothing to index
    * (an empty file, an image without text); not an error. `failed`: processing gave up; `POST .../reprocess` retries
-   * it. `discarded`: an edit whose processing failed, set aside while the previous version keeps serving search. On the
+   * it. `discarded`: an edit that an earlier release dropped when its processing failed; new versions never get it. On the
    * Entry these read as `knowledge.state`: `published` and `no_recallable_content` are `indexed`, `failed` is `failed`,
    * and the rest are `readable`, or `searchable` while the freshness buffer already finds the text.
    */
@@ -515,7 +516,8 @@ namespace MirabaseDev {
 
   /**
    * `code` is `content_url_unavailable`: this original is kept on the server, not in object storage, so there is no URL
-   * to sign. Read `GET .../content?view=raw` instead.
+   * to sign, or the Entry is a conversation in which a forget request hides something. Read `GET .../content?view=raw`
+   * instead.
    */
   model DevContentUrlUnavailableError {
     @statusCode _: 409;
@@ -792,7 +794,12 @@ namespace MirabaseDev {
    * deployment has no image or speech recognition, or another step the content needs: the file is stored and readable,
    * and can be reprocessed once that step is enabled), `quota_exceeded` (the account's monthly model quota on the
    * `free` plan cannot cover this step, for example transcribing a long recording, so it was not run: the file is stored;
-   * reprocess it next month or after the plan is upgraded). A deployment that runs its own plugins can also return
+   * reprocess it next month or after the plan is upgraded), `embedding_unavailable` (the embedding service did not answer,
+   * was over its limit or refused the deployment's request, so the content was read but not fully indexed),
+   * `indexing_interrupted` (indexing stopped before it finished, because the worker stopped or the database, the search
+   * index or the file store did not answer), `processing_interrupted` (the same, before the content was read). These
+   * three are tried again automatically, less and less often for some days; reprocess to start at once. After them, text
+   * of up to 64 KiB that was already `searchable` stays found by its words. A deployment that runs its own plugins can also return
    * `hook_failed` (a processing hook failed, so the content was not processed: the file is stored; reprocess it after
    * the hook is fixed), `ingest_rejected` (the deployment's ingest policy rejected the content) and
    * `parser_plugin_failed` (the parser plugin the deployment uses for this file type could not read the file). Other
@@ -1258,10 +1265,10 @@ namespace MirabaseDev {
     @route("/purge")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:manage")
-    @doc("Erase what is in this Space's trash: the same as `POST /v2/entries/{id}/purge` for each trashed Entry you can see, so it needs `knowledge:manage` and the Space owner role, cannot be undone, and frees storage quota immediately. At most 100 Entries a call; `has_more` says to call again, and calling again is always safe. `delete_batch_id` erases only what one delete removed. List the trash first with `GET /v2/entries?trashed=true`.")
+    @doc("Erase what is in this Space's trash: the same as `POST /v2/entries/{id}/purge` for each trashed Entry you can see, so it needs `knowledge:manage` and the Space owner role, cannot be undone, covers the Space's branches too, and frees storage quota immediately. At most 100 Entries a call; `has_more` says to call again, and calling again is always safe. `delete_batch_id` erases only what one delete removed. List the trash first with `GET /v2/entries?trashed=true`.")
     @summary("Empty the trash")
     purge(@path space_id: DevSpaceRef, @body body?: DevPurgeTrashRequest, ...DevRequestHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevPurgeTrashReceipt; } | DevWriteErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevPurgeTrashReceipt; } | DevUnchargedWriteErrors;
   }
 
   @route("/v2/entries")
@@ -1328,7 +1335,7 @@ namespace MirabaseDev {
     @doc("Move an Entry to the trash. Requires `knowledge:write` and at least the `editor` role, the same as `DELETE files`; if the Entry is a file, its path moves to the trash with it. `restore` brings it back. A second delete returns 404 `not_found`.")
     @summary("Move an Entry to the trash")
     delete(@path entry_id: DevId, ...DevIfMatchRequestHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevFileDeletion; } | DevWriteErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevFileDeletion; } | DevUnchargedWriteErrors;
 
     @get
     @route("/{entry_id}/content")
@@ -1390,7 +1397,7 @@ namespace MirabaseDev {
     @route("/{entry_id}/content-url")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:read")
-    @doc("A signed URL for the original bytes of `version` (default: the latest), valid for `expires_in` seconds (60 to 300, default 60). A signed URL cannot be revoked: one issued before the key is revoked or the member removed keeps working until it expires, so ask for no more time than you need. Same checks as `view=raw`; an Entry ingested from a URL returns 422 `view_not_available`. The access is audited before the URL is signed. An original kept on the server instead of in object storage returns 409 `content_url_unavailable`; read `view=raw` instead. 503 `original_unavailable` means the URL could not be signed right now: retry later. With `as_of`, the URL is for the version the Entry had at that moment. Needs `knowledge:read`.")
+    @doc("A signed URL for the original bytes of `version` (default: the latest), valid for `expires_in` seconds (60 to 300, default 60). A signed URL cannot be revoked: one issued before the key is revoked or the member removed keeps working until it expires, so ask for no more time than you need. Same checks as `view=raw`; an Entry ingested from a URL returns 422 `view_not_available`. The access is audited before the URL is signed. An original kept on the server instead of in object storage, and a conversation in which a forget request hides something, return 409 `content_url_unavailable`; read `view=raw` instead. 503 `original_unavailable` means the URL could not be signed right now: retry later. With `as_of`, the URL is for the version the Entry had at that moment. Needs `knowledge:read`.")
     @summary("Get an Entry's download URL")
     contentUrl(
       @path entry_id: DevId,
@@ -1502,10 +1509,10 @@ namespace MirabaseDev {
     @route("/{entry_id}/purge")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:manage")
-    @doc("Erase an Entry, live or trashed, with every version and its path. Cannot be undone. Needs `knowledge:manage` and the Space owner role. Storage quota is freed immediately; the job finishes the erasure.")
+    @doc("Erase an Entry, live or trashed, with every version and its path. The Space's branches and checkpoints lose the file too, even where a branch had edited or moved it, any other branch file with the same bytes as one of its versions, and new files on the same branch with the bytes it has there. An edit of another file that a branch had moved to its path goes too. Other copies of a branch edit stay until their branch is deleted; other files on main stay. Cannot be undone. Needs `knowledge:manage` and the Space owner role. Storage quota is freed immediately; the job finishes the erasure.")
     @summary("Erase an Entry")
     purge(@path entry_id: DevId, ...DevWriteHeaders):
-      { @statusCode _: 202; ...DevRateLimitHeaders; ...DevJobLocationHeader; @body body: DevJobReceipt; } | DevWriteErrors;
+      { @statusCode _: 202; ...DevRateLimitHeaders; ...DevJobLocationHeader; @body body: DevJobReceipt; } | DevUnchargedWriteErrors;
 
     @get
     @route("/{entry_id}/copies")
@@ -1531,7 +1538,7 @@ namespace MirabaseDev {
     @route("/v2/jobs/{job_id}")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:read")
-    @doc("Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. Needs `knowledge:read`.")
+    @doc("Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. A finished processing job of a file version is deleted some time after the version was replaced, 30 days by default, and then returns 404 like an unknown id. Needs `knowledge:read`.")
     @summary("Read a job")
     read(@path job_id: DevId, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevJob; } | DevReadErrors;
@@ -1543,6 +1550,6 @@ namespace MirabaseDev {
     @doc("Stop a job and return it as `GET /v2/jobs/{job_id}` reads it afterwards. Calling it again, or on a job that already finished, returns the job unchanged, so a retry needs no `Idempotency-Key`. A processing job: queued stages of its version stop, a running stage stops at its next check, and an unfinished version ends `failed` with `error.code: cancelled` (`POST /v2/entries/{entry_id}/reprocess` starts it again); a version that already finished stays as it is, but its summary, classification, memory, and cue steps still queued or running stop (a side-stage job then reads `cancelled`). A `cleanup`, `purge`, or `projection` job returns 409 `conflict`. A tree job (`tjb_`): a queued one ends `failed` with `error.code: cancelled` at once; a running one stops before its next chunk, so the response may still say `running` and you poll the job; while a chunk is committing the request can return 409 `space_busy` with `Retry-After`, and a retry goes through. Chunks already done stay done, as when the job fails for another reason. A dream (`drm_`) returns 409 `conflict`; undo it with `POST /v2/memory/dreams/{dream_id}/undo`. A job you cannot read is 404; a viewer gets 403, and a member with a write root gets 403 `outside_write_root` for an Entry outside it. Needs `knowledge:write`.")
     @summary("Cancel a job")
     cancel(@path job_id: DevId, ...DevRequestHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevJob; } | DevWriteErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevJob; } | DevUnchargedWriteErrors;
   }
 }

@@ -206,7 +206,7 @@ export type DeveloperApiConfig = {
    */
   readonly operatorNotify: OperatorNotifyChannels
   /**
-   * Processing events (`MIRABASE_DEVELOPER_PROCESSING_EVENTS`, off by default): the change feed and webhooks gain three
+   * Processing events (`MIRABASE_DEVELOPER_PROCESSING_EVENTS`, on by default): the change feed and webhooks gain three
    * events (`searchable`, `processed`, `processing_failed`), and `Prefer: wait` accepts `for=processed` and also
    * applies to upload completion, batch writes, rollback and reprocessing. When off, the change feed, webhooks and
    * `Prefer` are unchanged.
@@ -451,40 +451,42 @@ export function contextDefaultRender(env: Env): "compact" | "json" {
 export const PROCESSING_EVENTS_ENV = "MIRABASE_DEVELOPER_PROCESSING_EVENTS"
 
 /**
- * Same rule as the dreaming switch: depends on the developer API and accepts only the literals `on` and `off`; anything
- * else fails at startup.
+ * On unless the deployment turns it off: the events reach only readers and webhooks that name them in `ops`. Depends on
+ * the developer API and accepts only the literals `on` and `off`; anything else fails at startup. Set but empty is off,
+ * as it was before the default changed: whoever wrote the line left the events off.
  */
 function resolveProcessingEvents(env: Env): boolean {
   const value = env[PROCESSING_EVENTS_ENV]?.trim()
-  if (value === undefined || value === "" || value === "off") return false
-  if (value !== "on") throw new DeveloperApiConfigurationError(`${PROCESSING_EVENTS_ENV} must be on or off`)
+  if (value === "" || value === "off") return false
+  if (value !== undefined && value !== "on") throw new DeveloperApiConfigurationError(`${PROCESSING_EVENTS_ENV} must be on or off`)
   return true
 }
 
 /**
- * Runtime check for whether processing events are on: both switches must be the literal `on`.
+ * Runtime check for whether processing events are on: the developer API is `on`, and this switch is `on` or unset.
  * `resolveDeveloperApiConfig` validates the values at startup; with the developer API off this is always false.
  */
 export function processingEventsEnabled(env: Env): boolean {
-  return developerApiEnabled(env) && env[PROCESSING_EVENTS_ENV]?.trim() === "on"
+  return developerApiEnabled(env) && (env[PROCESSING_EVENTS_ENV]?.trim() ?? "on") === "on"
 }
 
 export const MEMORY_EVENTS_ENV = "MIRABASE_DEVELOPER_MEMORY_EVENTS"
 
-/** The rule of `resolveProcessingEvents`: only the literals `on` and `off`; anything else fails at startup. */
+/** The rule of `resolveProcessingEvents`: on unless it is `off` or empty; anything but `on` and `off` fails at startup. */
 function resolveMemoryEvents(env: Env): boolean {
   const value = env[MEMORY_EVENTS_ENV]?.trim()
-  if (value === undefined || value === "" || value === "off") return false
-  if (value !== "on") throw new DeveloperApiConfigurationError(`${MEMORY_EVENTS_ENV} must be on or off`)
+  if (value === "" || value === "off") return false
+  if (value !== undefined && value !== "on") throw new DeveloperApiConfigurationError(`${MEMORY_EVENTS_ENV} must be on or off`)
   return true
 }
 
 /**
  * Runtime check for whether memory events (`memory_created`, `memory_updated`, `memory_confirmed`, `memory_forgotten`)
- * are written to the change feed: the developer API and this switch must both be the literal `on`.
+ * are written to the change feed: the developer API is `on`, and this switch is `on` or unset. A reader that does not ask
+ * for them with `ops` still sees content operations only.
  */
 export function memoryEventsEnabled(env: Env): boolean {
-  return developerApiEnabled(env) && env[MEMORY_EVENTS_ENV]?.trim() === "on"
+  return developerApiEnabled(env) && (env[MEMORY_EVENTS_ENV]?.trim() ?? "on") === "on"
 }
 
 export const DEVELOPER_SIGNUP_MODE_ENV = "MIRABASE_DEVELOPER_SIGNUP_MODE"
@@ -645,7 +647,8 @@ export const WEBHOOK_SECRET_KEY_ENV = "MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY"
  * Resolves the key that encrypts webhook signing secrets: 32 bytes in base64 or base64url. Returns `undefined` when the
  * developer API is off, and also when it is on without a key: webhook write endpoints then answer 503, the worker does
  * not deliver, and everything else works. A value that is not 32 bytes fails at startup instead of being treated as
- * absent. It is a credential and stays out of `engine.env`.
+ * absent. It is a credential and stays out of `engine.env`. Every self-hosted install generates one
+ * (docs/configuration.md, "Webhooks and events").
  */
 export function resolveWebhookSecretKey(env: Env): Buffer | undefined {
   if (!developerApiEnabled(env)) return undefined

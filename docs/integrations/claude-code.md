@@ -54,7 +54,7 @@ Tools only: `claude mcp list` shows `mirabase` as connected. Plugin: the first l
 
 ## Share the Space with another agent
 
-Connect [Codex](codex.md) or [Cursor](cursor.md) to the same Space with a key of its own, for example `./scripts/self-host.sh agent --starter --name codex`. Every file version records which connection wrote it, and an edit sent with `if_match` is refused if someone else changed the file first ([Several agents in one Space](../api.md#several-agents-in-one-space)).
+Connect [Codex](codex.md) or [Cursor](cursor.md) to the same Space with a key of its own, for example `./scripts/self-host.sh agent --starter --name codex`. Each version an agent writes records the key or connection it came through, and an edit sent with `if_match` is refused if someone else changed the file first ([Several agents in one Space](../api.md#several-agents-in-one-space)).
 
 ## Common mistakes
 

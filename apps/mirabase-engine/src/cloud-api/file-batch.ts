@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 
+import type { Transaction } from "@mirabase/database"
 import { z } from "zod"
 
 import { errorBody } from "../contract.js"
@@ -8,6 +9,7 @@ import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { beginEntryWriteAuthority } from "../entries/entry-write-authority.js"
+import { heldToIfMatch } from "../governance/policy.js"
 import { log } from "../observability/logger.js"
 import { openPathWriter } from "../paths/store.js"
 import { entryWriteActor } from "../entries/authorized-entry-writes.js"
@@ -20,7 +22,7 @@ import {
 import { developerBatchRemediation } from "./developer-remediation.js"
 import { attributesLedgerInput, branchOccurredAt, EntryAttributeFields, entryAttributesOf } from "./entry-attributes.js"
 import {
-  deleteFile, fileCommitStatus, FileDeletionSchema, fileBytesDigest, FileWriteSchema, isProposal, parseMediaType, putFile,
+  deleteFile, fileCommitStatus, FileDeletionSchema, fileBytesDigest, FileWriteSchema, isProposal, nameReplacedVersion, parseMediaType, putFile,
   type FileLedger, type FilePreconditions,
 } from "./file-write.js"
 import { ProposalReceiptSchema } from "./proposals.js"
@@ -131,6 +133,7 @@ function describeFailure(cause: unknown, requestId: string): ItemFailure {
 }
 
 type BatchRun = {
+  readonly items: FileBatchRequest["items"]
   readonly engine: Engine
   readonly auth: AuthContext
   readonly limits: DeveloperApiLimits
@@ -197,6 +200,28 @@ function assertBatchSize(items: readonly BatchItem[]): void {
   }
 }
 
+/** The receipt as the ledger keeps it, without `replaced` (`nameReplacedVersion`). */
+function ledgerBody(body: FileBatchResponse): FileBatchResponse {
+  return {
+    data: body.data.map((item) => {
+      if (item.write?.replaced === undefined) return item
+      const { replaced: _replaced, ...write } = item.write
+      return { ...item, write }
+    }),
+  }
+}
+
+/** A stored receipt with `replaced` added again, for the puts that did not say which version they read. */
+async function nameReplacedVersions(tx: Transaction, run: BatchRun, body: FileBatchResponse): Promise<FileBatchResponse> {
+  if (!heldToIfMatch(run.auth)) return body
+  const data: FileBatchResult[] = []
+  for (const [index, item] of body.data.entries()) {
+    data.push(item.write === undefined || run.items[index]?.if_match !== undefined
+      ? item : { ...item, write: await nameReplacedVersion(tx, run.auth, item.write) })
+  }
+  return { data }
+}
+
 /**
  * Authorizes the Space and reserves the whole fingerprint or replays the receipt. The reservation commits before
  * any item starts, so a batch with different input cannot write an extra item and only then receive a conflict.
@@ -210,7 +235,7 @@ async function openBatch(run: BatchRun, input: unknown): Promise<FileBatchRespon
     const decision = await beginOptionalIdempotentCommand(tx, {
       auth, key: idempotencyKey, operation: IDEMPOTENT_OPERATION, input, responseSchema: FileBatchResponseSchema, phase: "reserve",
     })
-    if (decision?.kind === "replay") return decision.body
+    if (decision?.kind === "replay") return nameReplacedVersions(tx, run, decision.body)
     if (run.branchId !== undefined) assertBranchActive(await requireBranch(tx, { tenantId: auth.tenant_id, spaceId }, run.branchId))
     return undefined
   })
@@ -228,8 +253,8 @@ async function closeBatch(run: BatchRun, input: unknown, body: FileBatchResponse
     const decision = await beginOptionalIdempotentCommand(tx, {
       auth, key: idempotencyKey, operation: IDEMPOTENT_OPERATION, input, responseSchema: FileBatchResponseSchema, phase: "finish",
     })
-    if (decision?.kind === "replay") return decision.body
-    await completeOptionalIdempotentCommand({ tx, decision, status: 200, body })
+    if (decision?.kind === "replay") return nameReplacedVersions(tx, run, decision.body)
+    await completeOptionalIdempotentCommand({ tx, decision, status: 200, body: ledgerBody(body) })
     return body
   })
 }
@@ -263,7 +288,7 @@ export async function applyFileBatch(
   if (sessionId !== undefined && branchId !== undefined) {
     throw new EngineError("validation_error", 422, "session_id is recorded on main only; a branch has no versions", "session_id")
   }
-  const run: BatchRun = { engine, auth, limits, spaceId, branchId, idempotencyKey, proposal, sessionId }
+  const run: BatchRun = { items: request.items, engine, auth, limits, spaceId, branchId, idempotencyKey, proposal, sessionId }
   const input = {
     space_id: spaceId,
     items: request.items.map((item, index) => ({ op: item.op, ledger: itemLedger("", index, item, spaceId, branchId, proposal, sessionId).input })),

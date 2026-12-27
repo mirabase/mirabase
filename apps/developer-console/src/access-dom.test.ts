@@ -191,21 +191,21 @@ test("Members lists the principals with role, capabilities, live keys and Spaces
   assert.equal(text(ana.querySelectorAll("td")[3] ?? null), "2")
   assert.match(text(ana), /Handbook \(Space editor\)/u)
   for (const label of ["Issue key", "Change capabilities", "Remove access"]) assert.ok(hasButton(ana, label), label)
-  // An agent is managed on Connected agents; without that page's path there is no link and no button.
+  // An agent is managed on the Agents page; without that page's path there is no link and no button.
   assert.equal(row(host, "prn_bot").querySelectorAll(".col-actions button, .col-actions a").length, 0)
   // (e) Nothing here asks the account system.
   assert.ok(!fake.calls.some((call) => call.path.startsWith("/v2/team")))
   assert.deepEqual(fake.writes(), [])
 })
 
-test("an agent's row links to Connected agents where the edition has that page", async () => {
+test("an agent's row links to Agents where the edition has that page", async () => {
   const fake = membersEngine()
   const went: string[] = []
-  const host = await mount(Members, { api: fake.api, session: SESSION, navigate: (path: string) => { went.push(path) }, connectionsPath: "/connections" })
+  const host = await mount(Members, { api: fake.api, session: SESSION, navigate: (path: string) => { went.push(path) }, connectionsPath: "/agents" })
   const link = row(host, "prn_bot").querySelector("a")
-  assert.equal(link?.getAttribute("href"), "/connections")
+  assert.equal(link?.getAttribute("href"), "/agents")
   await click(link as unknown as Element)
-  assert.deepEqual(went, ["/connections"])
+  assert.deepEqual(went, ["/agents"])
 })
 
 test("adding a person is one form: a name and capabilities; one submit sends POST /v2/principals, then the first key; the key is shown once", async () => {
@@ -270,7 +270,7 @@ test("removing access revokes the person's live keys and removes their membershi
   await click(button(row(host, "prn_ana"), "Remove access"))
   const panel = host.querySelector(".confirm-panel") as unknown as HTMLElement
   assert.match(text(panel), /Remove access of key_a1/u)
-  assert.match(text(panel), /Revokes 2 API keys and removes 1 Space membership\. Files keep their author\./u)
+  assert.match(text(panel), /Revokes 2 API keys and removes 1 Space membership\./u)
   await act(async () => { await pause(CONFIRM_GUARD_MS + 20) })
   await click(button(panel, "Confirm removal"))
   assert.deepEqual(fake.writes().map((call) => `${call.method} ${call.path}`), [
@@ -459,6 +459,13 @@ test("the Spaces page offers Manage access to those who administer the tenant, n
   assert.equal(hasButton(member, "Manage access"), false)
 })
 
+test("the Spaces page offers Edit details to an editor, not to one limited to a folder", async () => {
+  const spaces = [TEAM_SPACE, { ...TEAM_SPACE, id: "spc_3", name: "Writes in one", write_root: "/drafts" }, { ...TEAM_SPACE, id: "spc_4", name: "Reads one", read_root: "/docs" }]
+  const host = await mount(Spaces, { api: { ...engine(() => undefined).api, listSpaces: async () => ({ data: spaces }) }, session: { role: "owner" } })
+  const rows = [...host.querySelectorAll("tbody tr")]
+  assert.deepEqual(rows.map((row) => [text(row.querySelector(".space-open")), hasButton(row, "Edit details")]).sort(), [["Reads one", false], ["Team notes", true], ["Writes in one", false]])
+})
+
 test("the Spaces page draws no New Space or Delete Space for a role without Manage Spaces, and says why in one line", async () => {
   const memberCapabilities = ["knowledge:read", "knowledge:answer", "knowledge:write", "memory:candidate"]
   const member = await mount(Spaces, { api: engine(() => undefined, memberCapabilities, [{ ...SPACE, access_role: "editor" }]).api, session: { role: "member" } })
@@ -512,8 +519,10 @@ test("Reviews lists open proposals, opens one with its diff, and approve calls t
   assert.equal(reviewCount.openReviews(), 1)
   await click(button(host, "View changes"))
   const panel = host.querySelector('[data-proposal="prp_1"]') as unknown as HTMLElement
+  assert.match(text(panel.querySelector("p.muted")), /^Handbook, Open, Docs agent, .*, 42 B$/u, "the facts are set apart as on the other pages")
   assert.equal(panel.querySelectorAll('.review-diff [data-line="added"]').length, 1)
   assert.equal(text(panel.querySelector('.review-diff [data-line="removed"]')).trim(), "-old line")
+  assert.doesNotMatch(text(panel), /@@|--- a|\+\+\+ b/u)
   const listsBefore = fake.calls.filter((call) => call.path.startsWith("/v2/spaces/spc_1/proposals")).length
   await click(button(panel, "Approve"))
   assert.deepEqual(fake.writes(), [{ method: "POST", path: "/v2/proposals/prp_1/approve", body: {} }])
@@ -531,7 +540,7 @@ test("reject calls …/reject; a decision that was already made (409) says so in
   await click(button(host, "View changes"))
   await click(button(host, "Reject"))
   assert.deepEqual(fake.writes().map((call) => `${call.method} ${call.path}`), ["POST /v2/proposals/prp_1/reject"])
-  assert.match(text(host.querySelector('[data-proposal="prp_1"] [role="alert"]')), /This proposal was already decided or the file changed\. The list is refreshed\./u)
+  assert.match(text(host.querySelector('[data-proposal="prp_1"] [role="alert"]')), /This proposal was already decided or the file changed\./u)
   assert.doesNotMatch(text(host), /this proposal is no longer open/u)
   assert.equal(host.querySelector('tr[data-proposal-row="prp_1"]'), null)
 })
@@ -539,12 +548,35 @@ test("reject calls …/reject; a decision that was already made (409) says so in
 test("a key without knowledge:write reads the same list and the diff, without the two decisions", async () => {
   const fake = reviewsEngine(() => refused(403, "forbidden", "no"), ["knowledge:read"])
   const host = await mount(Reviews, { api: fake.api, session: SESSION })
-  assert.match(text(host), /You can view proposals but not approve them\. Ask the owner for the .+ capability\./u)
+  assert.match(text(host), /To approve or reject proposals, ask the owner for the .+ permission\./u)
   assert.doesNotMatch(text(host), /knowledge:write/u)
   await click(button(host, "View changes"))
   assert.ok(host.querySelector(".review-diff"))
   assert.equal(hasButton(host, "Approve"), false)
   assert.equal(hasButton(host, "Reject"), false)
+})
+
+test("a proposal opens on the click and is decided on only once its diff is read; closed while reading, it stays closed", async () => {
+  const fake = reviewsEngine(() => ({ body: PROPOSAL }))
+  const held: (() => void)[] = []
+  const slow: typeof fake.api = { ...fake.api, fetch: async (input, init) => {
+    if (String(input).endsWith("/diff")) await new Promise<void>((resolve) => { held.push(resolve) })
+    return fake.api.fetch(input, init)
+  } }
+  const host = await mount(Reviews, { api: slow, session: SESSION })
+  const panel = () => host.querySelector('[data-proposal="prp_1"]') as unknown as HTMLElement
+  await click(button(host, "View changes"))
+  assert.match(text(panel()), /\/docs\/plan\.md/u)
+  assert.deepEqual([button(panel(), "Approve").disabled, button(panel(), "Reject").disabled], [true, true])
+  await act(async () => { held[0]?.() })
+  await settle()
+  assert.equal(button(panel(), "Approve").disabled, false)
+  await click(button(panel(), "Close"))
+  await click(button(host, "View changes"))
+  await click(button(panel(), "Close"))
+  await act(async () => { held[1]?.() })
+  await settle()
+  assert.equal(panel(), null)
 })
 
 test("the proposal's own author does not see the two decisions; the oldest 100 per Space are named when there are more", async () => {
@@ -555,7 +587,7 @@ test("the proposal's own author does not see the two decisions; the oldest 100 p
     return undefined
   })
   const host = await mount(Reviews, { api: fake.api, session: { ...SESSION, principal_id: "prn_bot" } })
-  assert.match(text(host), /the oldest 100 of each Space are listed/u)
+  assert.match(text(host), /The oldest 100 of each Space are listed/u)
   await click(button(host, "View changes"))
   assert.equal(hasButton(host, "Approve"), false)
   assert.equal(hasButton(host, "Reject"), false)
@@ -575,7 +607,7 @@ test("where proposals are not served to this sign-in (a Cloud console session), 
 test("the local edition has /team (Members) and /reviews; its /team page is Members and asks nothing of /v2/team", async () => {
   const { edition } = local
   assert.equal(edition.name, "local")
-  for (const path of ["/team", "/reviews", "/spaces", "/connections"]) assert.equal(edition.hasRoute(path), true, path)
+  for (const path of ["/team", "/reviews", "/spaces", "/agents"]) assert.equal(edition.hasRoute(path), true, path)
   for (const path of ["/billing"]) assert.equal(edition.hasRoute(path), false, path)
   assert.equal(edition.navLabels?.["/team"], "nav.members")
   assert.ok(routes.ROUTES.some((route) => route.path === "/reviews" && route.group === "nav.manage"))
@@ -584,8 +616,8 @@ test("the local edition has /team (Members) and /reviews; its /team page is Memb
     api: fake.api, route: "/team", session: SESSION, features: undefined, navigate: () => undefined, onSignOut: () => undefined, onSession: () => undefined, onClosed: () => undefined,
   })
   assert.equal(text(host.querySelector("h1")), "Members")
-  // This edition has Connected agents, so an agent's row links there.
-  assert.equal(row(host, "prn_bot").querySelector("a")?.getAttribute("href"), "/connections")
+  // This edition has the Agents page, so an agent's row links there.
+  assert.equal(row(host, "prn_bot").querySelector("a")?.getAttribute("href"), "/agents")
   assert.ok(fake.calls.some((call) => call.path.startsWith("/v2/principals")))
   assert.ok(!fake.calls.some((call) => call.path.startsWith("/v2/team")))
 })
@@ -671,8 +703,9 @@ test("Spaces: Edit details sends only what changed", async () => {
 })
 
 test("Spaces: each row says how many files the Space holds and how much it stores; what cannot be read is a dash, not zero", async () => {
-  const spaces = [SPACE, { ...TEAM_SPACE, id: "spc_3", name: "Alpha" }]
+  const spaces = [SPACE, { ...TEAM_SPACE, id: "spc_3", name: "Alpha" }, { ...TEAM_SPACE, id: "spc_4", name: "Big" }]
   const asked: string[] = []
+  const entry = (path: string) => ({ id: path, title: path, file: { path, size: 1 }, knowledge: { state: "indexed" } })
   const api = {
     ...accessEngine().api,
     listSpaces: async () => ({ data: spaces }),
@@ -682,10 +715,13 @@ test("Spaces: each row says how many files the Space holds and how much it store
         { space_id: "spc_1", metric: "storage_bytes", window_start: "1970-01-01T00:00:00Z", used: 3 * 1024 * 1024 },
       ],
     }),
-    spaceProcessing: async (id: string) => {
-      asked.push(id)
+    // The files are counted as the Files page counts them: without system files, which the server's summary holds.
+    spaceProcessing: async () => ({ counts: { queued: 1, processing: 0, searchable: 2, ready: 1_200, failed: 3 } }),
+    more: async (list: string, id: string) => {
+      asked.push(`${list} ${id}`)
       if (id === "spc_3") throw new Error("not readable")
-      return { counts: { queued: 1, processing: 0, searchable: 2, ready: 1_200, failed: 3 } }
+      if (id === "spc_4") return { items: Array.from({ length: 300 }, (_unused, index) => entry(`/n${String(index)}.md`)), next: "c4" }
+      return { items: [entry("/a.md"), entry("/notes/b.md"), entry("/.mirabase/tasks/task_1.md")] }
     },
   }
   const host = await mount(Spaces, { api, session: { role: "owner" } })
@@ -694,10 +730,12 @@ test("Spaces: each row says how many files the Space holds and how much it store
   assert.deepEqual(headers.slice(0, 4), ["Name", "Your role", "Files", "Storage"])
   const row = (name: string) => [...host.querySelectorAll("tbody tr")].find((each) => each.querySelector(".space-open")?.textContent === name) as unknown as HTMLElement
   const cells = (name: string) => [...row(name).querySelectorAll("td.num")].map((cell) => cell.textContent)
-  assert.deepEqual(cells("Handbook"), ["1,206", "3.0 MiB"])
+  assert.deepEqual(cells("Handbook"), ["2", "3.0 MiB"])
+  // A list that goes on is a lower bound, as in the bar of the Files page.
+  assert.deepEqual(cells("Big"), ["300+", "0 B"])
   // Its file count could not be read: a dash. Usage was read to the end and has no figure for it: it stores nothing.
   assert.deepEqual(cells("Alpha"), ["—", "0 B"])
-  assert.deepEqual(asked.sort(), ["spc_1", "spc_3"])
+  assert.deepEqual(asked.sort(), ["entries spc_1", "entries spc_3", "entries spc_4"])
 })
 
 test("Spaces: storage is a dash when usage cannot be read, and for a Space missing from a usage list that was cut short", async () => {

@@ -1,11 +1,13 @@
 import type { Queryable } from "@mirabase/database"
 
-import type { Engine } from "../engine.js"
+import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
+import { withEngineTenant, type Engine } from "../engine.js"
 import type { CaptureOriginRow } from "../entries/capture-origin.js"
 import { requireExternalObjects } from "../entries/external-objects.js"
 import { originStillReferenced } from "../entries/origin-references.js"
 import { newId } from "../ids.js"
 import { log } from "../observability/logger.js"
+import type { ReleasedBlob } from "./store.js"
 
 /**
  * Stores the bytes of a branch. `MIRABASE_CAPTURE_ORIGIN_STORE` decides where, the same switch as for small files on
@@ -52,6 +54,22 @@ export async function deleteBlob(engine: Pick<Engine, "l0" | "objects">, tenantI
   }
   if (blob.object_ref === null) return
   await requireExternalObjects(engine as Engine).deleteObject({ tenantId, objectRef: blob.object_ref })
+}
+
+/**
+ * Deletes the bytes of a committed `branch_released_blobs` record, unless something still refers to them, and then the
+ * record. The rows that led to the record are gone by then, so of two owners that let go of the same bytes at the same
+ * time the later one finds no reference and deletes them. Locations are never reused, so once nothing refers to one no
+ * new reference can appear; if something still does, only the record is removed and the owner of that reference deletes
+ * the bytes later. Bytes go before the record: after a crash the record is still there and deleting bytes is idempotent.
+ */
+export async function reclaimReleasedBlob(engine: Engine, tenantId: string, blob: ReleasedBlob): Promise<void> {
+  const { db } = withEngineTenant(engine, tenantId)
+  if (!await blobStillReferenced(db, tenantId, blob)) await deleteBlob(engine, tenantId, blob)
+  await db.transaction(async (tx) => {
+    await guardTenantLifecycleWrite(tx, tenantId)
+    await tx.query("DELETE FROM branch_released_blobs WHERE tenant = $1 AND id = $2", [tenantId, blob.id])
+  })
 }
 
 /**

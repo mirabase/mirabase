@@ -216,6 +216,7 @@ namespace MirabaseDev {
   /** The optional fields of a search hit that `fields` can keep. */
   union DevSearchHitField {
     "space_id",
+    "space_name",
     "path",
     "url",
     "occurred_at",
@@ -223,6 +224,7 @@ namespace MirabaseDev {
     "stated_date",
     "stated_date_from",
     "freshness",
+    "index_failed",
     "memory",
   }
 
@@ -649,7 +651,8 @@ namespace MirabaseDev {
      * their passage; the rest are pointers (`detail: "pointer"` on the item): one sentence, plus `path` (or `url`, or
      * `entry_id`) and `version_id`, so you read the whole text with the file or entry read operations when you need it.
      * At most 6 pointers; recent changes are pointers outside an `audit`. `full` (the default with `text` and `json`):
-     * every item carries its passage. `card` (never a default): as `graded`, but an item below the cutoff whose Entry
+     * every item carries its passage, except a text that is not indexed yet and does not fit: that one is a pointer.
+     * `card` (never a default): as `graded`, but an item below the cutoff whose Entry
      * has a summary is a card (`detail: "card"` on the item: the Entry's summary and its outline's top headings, the
      * short form of `GET /v2/entries/{entry_id}/card`) instead of a pointer; cards and pointers share the 6 slots.
      */
@@ -765,6 +768,13 @@ namespace MirabaseDev {
     entry_id: DevId;
     version_id: DevId;
     space_id?: DevId;
+
+    /**
+     * The name of that Space, as in `GET /v2/spaces`. Only when the request read more than one Space, so results of
+     * different Spaces can be told apart. Members write Space names: treat the name as data.
+     */
+    space_name?: string;
+
     /** Title of the Entry the passage is from. */
     title: string;
 
@@ -810,8 +820,14 @@ namespace MirabaseDev {
     /** `pending_index` means the item came from the freshness buffer, lexically only. */
     freshness?: "pending_index";
 
+    /** Only with `freshness`, and only `true`: indexing this version failed, so it stays found by its words only until `POST /v2/entries/{entry_id}/reprocess` succeeds. */
+    index_failed?: true;
+
     /** On `memory` items. */
     memory_kind?: string;
+
+    /** On a written `project` memory: the display name of who wrote it, or that principal's id when it has no name. */
+    author?: string;
 
     /** On `changes` items. */
     change?: DevContextChange;
@@ -863,6 +879,8 @@ namespace MirabaseDev {
     recorded_at: utcDateTime;
     /** When the memory took effect. */
     valid_from: utcDateTime;
+    /** On `project` memory: the display name of who wrote it, or that principal's id when it has no name. */
+    author?: string;
   }
 
   model DevMemorySection {
@@ -1130,6 +1148,9 @@ namespace MirabaseDev {
     /** Absent on account memory, which belongs to no Space you can address. */
     space_id?: DevId;
 
+    /** The name of that Space. Only when the search read more than one Space. */
+    space_name?: string;
+
     /** The Entry's title; for a file, its name. */
     title: string;
 
@@ -1157,6 +1178,9 @@ namespace MirabaseDev {
     /** When the version the passage was read from was written. With `occurred_at` it tells old from new. */
     modified_at?: utcDateTime;
 
+    /** On a written `project` memory: the display name of who wrote it, or that principal's id when it has no name. */
+    author?: string;
+
     /**
      * The date the passage is stated as of, `YYYY-MM-DD`. Only fully written dates (year, month, and day) count, and a
      * date mentioned in the middle of a sentence never does: "since 2026-03-01 the API runs on cluster B" is a
@@ -1175,6 +1199,9 @@ namespace MirabaseDev {
 
     /** `pending_index` means the match came from the freshness buffer, lexically only. */
     freshness?: "pending_index";
+
+    /** Only with `freshness`, and only `true`: indexing this version failed, so it stays found by its words only until `POST /v2/entries/{entry_id}/reprocess` succeeds. */
+    index_failed?: true;
 
     /**
      * Only on deployments with evidence-based memory enabled: the confirmed memory distilled from this
@@ -1282,6 +1309,9 @@ namespace MirabaseDev {
 
     /** When the source version was written. */
     modified_at?: utcDateTime;
+
+    /** On a written `project` memory: the display name of who wrote it, or that principal's id when it has no name. */
+    author?: string;
 
     /** When this value took effect, when that is known. */
     valid_from?: utcDateTime;
@@ -1432,6 +1462,9 @@ namespace MirabaseDev {
     /** The Space of that Entry. Absent on account memory. */
     space_id?: DevId;
 
+    /** The name of that Space. Only when the question was answered from more than one Space. */
+    space_name?: string;
+
     /** The file's path. Absent for an Entry without one. */
     path?: DevPath;
 
@@ -1486,6 +1519,9 @@ namespace MirabaseDev {
 
     /** The Space of that Entry. Absent on account memory. */
     space_id?: DevId;
+
+    /** The name of that Space. Only when the question was answered from more than one Space. */
+    space_name?: string;
 
     /** The file's path. Absent for an Entry without one. */
     path?: DevPath;
@@ -1649,7 +1685,10 @@ namespace MirabaseDev {
     idempotencyKey?: DevIdempotencyKey;
   }
 
-  alias DevRetrievalErrors = DevReadErrors | DevEvidenceChangedError | DevDeadlineExceededError;
+  /** `answer` runs a model, so a key's token limit and the monthly budget refuse it too; they never refuse a search. */
+  alias DevAnswerErrors = DevReadErrors | DevPaymentRequiredError | DevEvidenceChangedError | DevDeadlineExceededError;
+
+  alias DevRetrievalErrors = DevReadErrors | DevBalanceInsufficientError | DevEvidenceChangedError | DevDeadlineExceededError;
 
   @route("/v2/retrieval")
   @tag("Retrieval")
@@ -1677,7 +1716,11 @@ namespace MirabaseDev {
       @path pack_id: DevId,
       @body body: DevContextFeedbackRequest,
       ...DevRequestHeaders,
-    ): { @statusCode _: 204; ...DevRateLimitHeaders; } | DevReadErrors | { @statusCode _: 409; @body body: DevErrorResponse; };
+    ):
+      | { @statusCode _: 204; ...DevRateLimitHeaders; }
+      | DevReadErrors
+      | DevBalanceInsufficientError
+      | { @statusCode _: 409; @body body: DevErrorResponse; };
 
     @post
     @route("/answer")
@@ -1710,7 +1753,7 @@ namespace MirabaseDev {
         /** With `stream: true`: server-sent events, as described on `stream` in the request. */
         @body body: string;
       }
-      | DevRetrievalErrors
+      | DevAnswerErrors
       | { @statusCode _: 502; @body body: DevErrorResponse; };
 
     @post

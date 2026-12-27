@@ -30,7 +30,8 @@ import { acceptsEventStream, eventStream, requestVersion, streamHeaders, unsuppo
  *
  * - No credentials: any `Authorization` the caller sends is ignored and not forwarded. The server holds the
  *   repository's key (read-only, limited to its Space) and every tool call goes through the inner `/v2` with that key,
- *   so key narrowing, rate limits and audit are those of REST, and a revoked key fails on the next call.
+ *   so key narrowing, rate limits and audit are those of REST, and a revoked key fails on the next call. On top of the
+ *   key, every call is limited to published files (`paths/published-files.ts`).
  * - Only four read tools are mounted (`knowledge-repo-tools.ts`); answers are off by default.
  * - Limits: requests per minute and tool calls per day per source IP, and tool calls per minute per repository
  *   (`knowledge-repo-limits.ts`).

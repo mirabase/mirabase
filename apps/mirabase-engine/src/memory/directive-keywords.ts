@@ -145,18 +145,53 @@ export function keywordOccursIn(normalizedText: string, keyword: string): boolea
   return unspaced(keyword) ? unspacedOccursIn(normalizedText, keyword) : spacedOccursIn(normalizedText, keyword)
 }
 
+/** What a request covers: its keywords, and the text written before `at` (ms); without `at`, any text. */
+type Request = { readonly keywords: readonly string[]; readonly at?: number }
+
 /**
- * Whether `text` contains, as a word, the first (identifying) keyword of any of these forget requests: the test the read
- * path applies to each sentence of evidence (`recall/directive-masking.ts`), here for a short text judged whole, such
- * as a topic's generated name or description.
+ * The first (identifying) keywords of many requests, by their first two UTF-16 units: every form `keywordOccursIn`
+ * accepts begins with those (a keyword has at least two, and a form changes only its end), so a text is tested only
+ * against the keywords that can begin somewhere in it. Without this each sentence costs one test per request, and a
+ * Space can have thousands. One keyword said in several requests keeps the time of the latest.
  */
-export function coveredByRequests(text: string, requests: readonly { readonly keywords: readonly string[] }[]): boolean {
+type RequestIndex = ReadonlyMap<string, readonly { readonly keyword: string; readonly at: number }[]>
+
+const requestIndexes = new WeakMap<readonly Request[], RequestIndex>()
+
+function requestIndexOf(requests: readonly Request[]): RequestIndex {
+  const known = requestIndexes.get(requests)
+  if (known !== undefined) return known
+  const latest = new Map<string, number>()
+  for (const { keywords: [primary], at = Number.POSITIVE_INFINITY } of requests) {
+    if (primary !== undefined && primary !== "") latest.set(primary, Math.max(latest.get(primary) ?? Number.NEGATIVE_INFINITY, at))
+  }
+  const index = new Map<string, { readonly keyword: string; readonly at: number }[]>()
+  for (const [keyword, at] of latest) {
+    const start = keyword.slice(0, 2)
+    const same = index.get(start)
+    if (same === undefined) index.set(start, [{ keyword, at }])
+    else same.push({ keyword, at })
+  }
+  requestIndexes.set(requests, index)
+  return index
+}
+
+/**
+ * Whether `text`, written at `time` (ms; the default is older than every request), contains as a word the first
+ * (identifying) keyword of a request made later: the test the read path applies to each sentence of evidence
+ * (`recall/directive-masking.ts`), and to a short text judged whole, such as a topic's generated name or description.
+ */
+export function coveredByRequests(text: string, requests: readonly Request[], time = Number.NEGATIVE_INFINITY): boolean {
   if (requests.length === 0 || text.trim() === "") return false
   const normalized = normalizedForDirectives(text)
-  return requests.some((request) => {
-    const primary = request.keywords[0]
-    return primary !== undefined && keywordOccursIn(normalized, primary)
-  })
+  const index = requestIndexOf(requests)
+  for (let start = 0; start + 2 <= normalized.length; start += 1) {
+    for (const { keyword, at } of index.get(normalized.slice(start, start + 2)) ?? []) {
+      // The end of a keyword may change ("salary" in "salaries"), so all but its last unit has to stand here.
+      if (time < at && normalized.startsWith(keyword.slice(0, -1), start) && keywordOccursIn(normalized, keyword)) return true
+    }
+  }
+  return false
 }
 
 /** Head of a message line in a stored transcript (`conversations/transcript.ts`): a UTC stamp, or the unknown-time mark. */

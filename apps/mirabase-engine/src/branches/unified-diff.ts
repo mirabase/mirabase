@@ -19,11 +19,14 @@ function splitLines(text: string): string[] {
   return lines
 }
 
-/** Each step keeps a snapshot of V for backtracking, which takes O(D²) memory, so the edit distance is capped. */
-function myers(a: readonly string[], b: readonly string[]): readonly Op[] | undefined {
+/**
+ * The steps from `a` to `b`, or undefined beyond `limit` changes. Each step keeps a snapshot of V for backtracking,
+ * which takes O(D²) memory, so the edit distance is capped. Also compares words (`entries/revision-evidence.ts`).
+ */
+export function myers(a: readonly string[], b: readonly string[], limit = MAX_EDIT_DISTANCE): readonly Op[] | undefined {
   const n = a.length
   const m = b.length
-  const max = Math.min(n + m, MAX_EDIT_DISTANCE)
+  const max = Math.min(n + m, limit)
   const offset = max + 1
   let v = new Int32Array(2 * max + 3)
   const trace: Int32Array[] = []

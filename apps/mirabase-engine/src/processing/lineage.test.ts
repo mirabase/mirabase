@@ -151,32 +151,37 @@ test("records a recursive capture to publication graph without raw or secret mat
   expect(serialized).not.toContain(SECRET_SENTINEL)
 }, 15_000)
 
-test("keeps legacy backfill counts and hash stable on rerun", async () => {
-  // Given: one fully materialized capture eligible for deterministic backfill.
-  await createEntry(engine, {
-    input: { kind: "content", content: "stable backfill fixture" },
-    source: { source_type: "note" },
-  }, KNOWLEDGE_APPEND_AUTHORIZATION)
+test("the legacy backfill passes over a version the pipeline recorded and fills in one it did not", async () => {
+  // Given: two versions written by the present pipeline, one of them stripped of its lineage like a version stored
+  // before the processing layer recorded any.
+  const [native, old] = await Promise.all(["recorded by the pipeline", "stored before lineage existed"].map((content) =>
+    createEntry(engine, { input: { kind: "content", content }, source: { source_type: "note" } }, KNOWLEDGE_APPEND_AUTHORIZATION)))
+  if (native === undefined || old === undefined) throw new Error("entry fixture missing")
   await processUntilIdle(engine)
+  await db.transaction(async (tx) => {
+    // Lineage is immutable outside a tenant's deletion.
+    await tx.query("SELECT set_config('mirabase.tenant_teardown', $1, true)", [engine.tenant])
+    await tx.query("DELETE FROM artifact_derivations WHERE run_id IN (SELECT id FROM processing_runs WHERE version_id = $1)", [old.version_id])
+    await tx.query("DELETE FROM artifacts WHERE version_id = $1", [old.version_id])
+    await tx.query("DELETE FROM processing_runs WHERE version_id = $1", [old.version_id])
+  })
+  const lineageOf = async (versionId: string) => (await db.query<{ readonly kind: string }>(
+    `SELECT a.id, a.kind, r.operation FROM artifacts a JOIN processing_runs r ON r.id = a.created_by_run_id
+      WHERE a.version_id = $1 ORDER BY a.id`,
+    [versionId],
+  )).rows
+  const before = await lineageOf(native.version_id)
 
-  // When: backfill completes and is invoked again against the same checkpoint.
+  // When: the backfill runs, and runs again after it has finished.
   const first = await backfillLegacyLineage(engine)
-  const before = await db.query<{ readonly artifacts: number; readonly derivations: number; readonly runs: number }>(
-    `SELECT
-       (SELECT COUNT(*)::int FROM artifacts) AS artifacts,
-       (SELECT COUNT(*)::int FROM artifact_derivations) AS derivations,
-       (SELECT COUNT(*)::int FROM processing_runs) AS runs`,
-  )
   const rerun = await backfillLegacyLineage(engine)
-  const after = await db.query<{ readonly artifacts: number; readonly derivations: number; readonly runs: number }>(
-    `SELECT
-       (SELECT COUNT(*)::int FROM artifacts) AS artifacts,
-       (SELECT COUNT(*)::int FROM artifact_derivations) AS derivations,
-       (SELECT COUNT(*)::int FROM processing_runs) AS runs`,
-  )
 
-  // Then: no duplicate rows appear and the terminal checkpoint hash is stable.
+  // Then: only the old version has a backfill run, with the artifact kinds the pipeline records.
   expect(first).toMatchObject({ processed: 1, totalProcessed: 1, completed: true })
   expect(rerun).toEqual({ processed: 0, totalProcessed: 1, completed: true, stateHash: first.stateHash })
-  expect(after.rows[0]).toEqual(before.rows[0])
+  expect((await db.query("SELECT version_id FROM processing_runs WHERE operation = 'legacy_backfill'")).rows)
+    .toEqual([{ version_id: old.version_id }])
+  expect(await lineageOf(native.version_id)).toEqual(before)
+  const kinds = (rows: readonly { readonly kind: string }[]) => rows.map((row) => row.kind).sort()
+  expect(kinds(await lineageOf(old.version_id))).toEqual(kinds(before))
 }, 15_000)

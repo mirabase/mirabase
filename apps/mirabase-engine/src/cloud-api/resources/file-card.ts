@@ -17,7 +17,7 @@ import { conversationsWithForgetRequests } from "../conversation-masking.js"
 import { readLineageOrigin } from "../lineage.js"
 import { distillAvailability, forAudience, readMemoryProcessing } from "../memory-processing.js"
 import { listDeveloperMemories } from "../memory-view.js"
-import { readDeveloperEntry, type DeveloperEntry } from "./developer-entry.js"
+import { describedVersionId, readDeveloperEntry, type DeveloperEntry } from "./developer-entry.js"
 
 /**
  * The File Card (`GET /v2/spaces/{s}/files/card?path=`, `GET /v2/entries/{id}/card`, MCP `mira.files.card`): what an
@@ -199,7 +199,7 @@ async function cardRelated(queryable: Queryable, auth: AuthContext, entry: Devel
 export async function readFileCard(engine: Engine, auth: AuthContext, entry: DeveloperEntry): Promise<FileCard> {
   const scoped = scopeEngine(engine, auth)
   const db = scoped.db
-  const versionId = entry.current_version_id ?? entry.latest_version_id
+  const versionId = await describedVersionId(db, entry)
   // A conversation with forget requests in effect has its text masked on read (`conversation-masking.ts`); the summary
   // and outline were made from the unmasked text, so they are withheld rather than shown.
   const withheld = (await conversationsWithForgetRequests(engine, auth, [entry])).has(entry.id)

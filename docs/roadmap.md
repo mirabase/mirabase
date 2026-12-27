@@ -11,9 +11,10 @@ voting opens there soon, and until then ideas are upvoted in
 [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml) that starts with the
 problem you want solved; for an open question, start a discussion in
 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
-Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](../GOVERNANCE.md). If you
+Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](../.github/GOVERNANCE.md). If you
 want to help with an item, say so in its issue or discussion; most of them have smaller pieces that make good first
-contributions.
+contributions ([Your first contribution](../CONTRIBUTING.md#your-first-contribution)). What can be extended today is in
+the [README](../README.md#extending-mirabase).
 
 ## With the first release
 
@@ -31,19 +32,19 @@ The release workflow publishes these from each release tag ([releasing.md](relea
 
 **Operating it**
 
-- **Backup and restore commands for Kubernetes and AWS** (the Compose stack already has `./scripts/self-host.sh backup`
-  and `restore`), replacing the manual steps in [self-hosting.md](self-hosting.md#backups), and a command that rebuilds
-  the vector index from the database.
-- **A dashboard and alert rules** for the metrics the engine already exposes on `/metrics` (queue depth, failures,
-  latency), shipped with the repository.
-- **`doctor` for Kubernetes and AWS**, like `./scripts/self-host.sh doctor`: one command that checks a deployment
-  (database, object store, vector index, model endpoints, migrations) and says what is wrong in plain words.
+These are done:
+
+- **Backup, restore and `doctor` for Kubernetes and AWS**, and a command that rebuilds the vector index from the
+  database: `scripts/self-host-k8s.sh` and `scripts/self-host-aws.sh` ([Operations](operations.md)). The object store is
+  not copied by either script; version the bucket.
+- **A dashboard and alert rules** for the metrics on `/metrics` ([Monitoring](monitoring.md)).
 
 **Using it**
 
 - **Scenario guides**: memory for a chat application, several agents working on the same files, and bringing in
   existing documents.
-- **A clearer configuration reference**: every environment variable marked as required, common or advanced.
+- **A clearer configuration reference**, done: every environment variable is marked as required, common or advanced
+  ([Environment variables](environment-variables.md)).
 
 ## Mid term
 

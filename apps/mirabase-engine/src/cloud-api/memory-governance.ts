@@ -75,6 +75,16 @@ export const CorrectMemoryRequestSchema = z.object({
   text: cloudInputString(CORRECTION_MAX_CHARS, "trim", "nonempty"),
 }).strict()
 
+/** A team memory close to one that was just written (`similar-memories.ts`). */
+const SimilarMemorySchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  author: z.string().optional(),
+  created_at: z.string(),
+}).strict()
+
+export type SimilarMemory = Readonly<z.infer<typeof SimilarMemorySchema>>
+
 export const DeveloperMemorySchema = z.object({
   id: z.string(),
   entry_id: z.string().optional(),
@@ -143,6 +153,13 @@ export const DeveloperMemorySchema = z.object({
    */
   custom_type: z.string().optional(),
   attributes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  /**
+   * On a `project` memory: the display name of who wrote it, or who saved the source it was distilled from; the
+   * principal id when that principal has no name. Present only on read routes (`withAuthors` in `memory-view.ts`).
+   */
+  author: z.string().optional(),
+  /** Only on the 201 of `POST /v2/memories`, never stored: close team memories that also count. */
+  similar: z.array(SimilarMemorySchema).optional(),
 }).strict()
 
 export type DeveloperMemory = Readonly<z.infer<typeof DeveloperMemorySchema>>

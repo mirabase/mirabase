@@ -829,6 +829,24 @@ function stripTemplateElements(html: string): string {
   return out + html.slice(cursor, depth === 0 ? html.length : start)
 }
 
+/**
+ * Removes every `<name …> … </name>` with its content, up to the nearest closing tag. Each
+ * character is read a fixed number of times: the search ends at the first opening tag that nothing closes.
+ */
+function withoutPairs(html: string, name: string): string {
+  const opening = new RegExp(`<${name}\\b`, "gi")
+  const closing = new RegExp(`</${name}\\s*>`, "gi")
+  let out = "", cursor = 0
+  for (let open = opening.exec(html); open !== null; open = opening.exec(html)) {
+    closing.lastIndex = opening.lastIndex
+    if (closing.exec(html) === null) break
+    out += html.slice(cursor, open.index)
+    cursor = closing.lastIndex
+    opening.lastIndex = cursor
+  }
+  return out + html.slice(cursor)
+}
+
 const META_REFRESH = /http-equiv\s*=\s*(?:["']\s*)?refresh/i
 
 function stripUnsafeElements(html: string): string {
@@ -836,7 +854,7 @@ function stripUnsafeElements(html: string): string {
   for (const name of UNSAFE_ELEMENTS) {
     // Remove pairs (with content) first, then stray opening or closing tags: only the second pass catches an unclosed
     // `<script src=…>`.
-    out = out.replace(new RegExp(`<${name}\\b[\\s\\S]*?</${name}\\s*>`, "gi"), "")
+    out = withoutPairs(out, name)
     out = replaceClosed(out, ">", new RegExp(`</?${name}\\b[^>]*>`, "gi"), "")
   }
   // <base> redirects all later relative links to an attacker's origin, <link> can load external styles or prefetch, and
@@ -850,27 +868,17 @@ function stripUnsafeElements(html: string): string {
   return out
 }
 
-// on* event handlers are the second largest script entry point. All three ways of quoting attribute values are covered.
-function stripEventHandlers(html: string): string {
-  return replaceClosed(html, ">", /<[^>]+>/g, (tag) =>
-    tag.startsWith("<!")
-      ? tag
-      : tag
-          .replace(/\son[a-z-]+\s*=\s*"[^"]*"/gi, "")
-          .replace(/\son[a-z-]+\s*=\s*'[^']*'/gi, "")
-          .replace(/\son[a-z-]+\s*=\s*[^\s>]+/gi, ""),
-  )
-}
-
 // Pseudo-protocols in href/src: `javascript:`, `vbscript:`, and `data:text/html`, which parses as an HTML document.
 // `data:image/*` is allowed because image localization uses it.
 //
 // Entities must be decoded before comparing, not removed: removing `&#115;` from `java&#115;cript:` gives `javacript:`,
 // which does not match, while the browser decodes and executes it.
 function normalizeUrlForProtocolCheck(value: string): string {
+  // A number above U+10FFFF is no character: browsers show U+FFFD, and `String.fromCodePoint` throws.
+  const character = (code: number): string => code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd"
   const decoded = value
-    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);?/g, (_m, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => character(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_m, dec: string) => character(Number.parseInt(dec, 10)))
     .replace(/&colon;?/gi, ":")
     .replace(/&tab;?/gi, "\t")
     .replace(/&newline;?/gi, "\n")
@@ -883,24 +891,145 @@ function normalizeUrlForProtocolCheck(value: string): string {
     .toLowerCase()
 }
 
-function stripDangerousUrls(html: string): string {
-  return replaceClosed(html, ">", /<[^>]+>/g, (tag) =>
-    tag.startsWith("<!")
-      ? tag
-      : tag.replace(
-          /\b(href|src|action|formaction|xlink:href)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-          (match, _attr, _raw, dq: string | undefined, sq: string | undefined, bare: string | undefined) => {
-            const normalized = normalizeUrlForProtocolCheck(dq ?? sq ?? bare ?? "")
-            if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:")) return ""
-            if (normalized.startsWith("data:") && !normalized.startsWith("data:image/")) return ""
-            return match
-          },
-        ),
-  )
+type TagAttribute = {
+  /** Where the separators before the name start. */
+  readonly from: number
+  readonly nameStart: number
+  readonly nameEnd: number
+  readonly value: string
+  readonly end: number
+}
+type Tag = { readonly name: string; readonly nameEnd: number; readonly attributes: readonly TagAttribute[]; readonly end: number }
+
+/**
+ * Reads the tag that starts at `start` and whose name ends at `nameEnd`, by the tokenizer rules of the HTML
+ * specification: `/` separates attributes like white space, no separator is needed after a quoted value, and `>` inside
+ * a quoted value does not end the tag. Returns undefined when the tag does not end at or before `last`, the position of
+ * a `>`.
+ */
+function readTag(html: string, start: number, nameEnd: number, last: number): Tag | undefined {
+  const read = (pattern: RegExp, at: number): number => {
+    pattern.lastIndex = at
+    return at + (pattern.exec(html)?.[0].length ?? 0)
+  }
+  const attributes: TagAttribute[] = []
+  let at = nameEnd
+  for (;;) {
+    const from = at
+    const nameStart = read(/[\t\n\f\r /]*/y, at)
+    if (nameStart > last) return undefined
+    if (html[nameStart] === ">") return { name: html.slice(start, nameEnd).replace(/^<\/?/, "").toLowerCase(), nameEnd, attributes, end: nameStart + 1 }
+    const attributeEnd = read(/[^\t\n\f\r />][^\t\n\f\r />=]*/y, nameStart)
+    const valueStart = read(/[\t\n\f\r ]*=[\t\n\f\r ]*/y, attributeEnd)
+    const quote = html[valueStart]
+    let value = ""
+    at = attributeEnd
+    if (valueStart > attributeEnd) {
+      if (quote === '"' || quote === "'") {
+        const closing = html.indexOf(quote, valueStart + 1)
+        if (closing < 0 || closing > last) return undefined
+        value = html.slice(valueStart + 1, closing)
+        at = closing + 1
+      } else {
+        at = read(/[^\t\n\f\r >]*/y, valueStart)
+        value = html.slice(valueStart, at)
+      }
+    }
+    attributes.push({ from, nameStart, nameEnd: attributeEnd, value, end: at })
+  }
+}
+
+/** Elements whose content is text up to their end tag. */
+const TEXT_ELEMENTS = new Set(["title", "textarea", "style", "xmp", "noembed", "noframes"])
+const REMOVED_TAGS = new Set([...UNSAFE_ELEMENTS, "base", "link"])
+const URL_ATTRIBUTE = /(?:^|[^\w])(?:href|src|action|formaction)$/i
+
+function isDangerousUrl(value: string): boolean {
+  const normalized = normalizeUrlForProtocolCheck(value)
+  return normalized.startsWith("javascript:") || normalized.startsWith("vbscript:")
+    || (normalized.startsWith("data:") && !normalized.startsWith("data:image/"))
+}
+
+/** One tag without on* event handlers (the second largest script entry point) and without dangerous addresses. */
+function cleanTag(html: string, start: number, tag: Tag): string {
+  const name = (attribute: TagAttribute): string => html.slice(attribute.nameStart, attribute.nameEnd)
+  if (REMOVED_TAGS.has(tag.name)) return ""
+  if (tag.name === "meta" && tag.attributes.some((attribute) =>
+    /^http-equiv$/i.test(name(attribute)) && normalizeUrlForProtocolCheck(attribute.value).includes("refresh"))) return ""
+  const kept = tag.attributes.filter((attribute) =>
+    // A `<` in an attribute name can start a tag for a parser in another state; no real attribute has one.
+    !/^on|</i.test(name(attribute)) && !(URL_ATTRIBUTE.test(name(attribute)) && isDangerousUrl(attribute.value)))
+  const raw = html.slice(start, tag.end)
+  if (kept.length === tag.attributes.length && !/[<>]/.test(raw.slice(1, -1))) return raw
+  let out = html.slice(start, tag.nameEnd)
+  let at = tag.nameEnd
+  // Next to a removed attribute the separator can be missing or be a `/`, which an unquoted value before it would take in.
+  const separator = (from: number, to: number): string => at === from || /^\s/.test(html.slice(from, to)) ? html.slice(from, to) : ` ${html.slice(from, to)}`
+  for (const attribute of kept) {
+    out += separator(attribute.from, attribute.nameStart) + html.slice(attribute.nameStart, attribute.end).replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    at = attribute.end
+  }
+  const tail = tag.attributes.at(-1)?.end ?? tag.nameEnd
+  return out + (tail === tag.end - 1 ? ">" : separator(tail, tag.end))
+}
+
+/**
+ * The last step of the clean-up. It holds for whatever state a parser is in (a comment, raw text, a drawing), because
+ * which one applies is not decided here: every `<name` that is left starts a tag without a script entry point and with
+ * no other `<` or `>` in it. A `<name` that does not end as a tag is written `&lt;name`, or `< name` in a style sheet, so
+ * its text is kept.
+ */
+function cleanTags(html: string): string {
+  const starts = /<(?:\/?[a-z][^<\t\n\f\r />]*|[!?/])/gi
+  const bracket = /[<>]/g
+  const last = html.lastIndexOf(">")
+  let out = ""
+  let cursor = 0
+  // Before this position a tag ends at the first `>`, whatever quote is open: in comments, declarations and text
+  // elements, where a `<` or a stray quote would otherwise reach into the page, and after a quote that is never closed.
+  let plainUntil = 0
+  let lessThan = "&lt;"
+  for (let match = starts.exec(html); match !== null && match.index < last; match = starts.exec(html)) {
+    const start = match.index
+    const nameEnd = starts.lastIndex
+    if (start >= plainUntil) lessThan = "&lt;"
+    if (/^<[!?/]$/.test(match[0])) {
+      if (start < plainUntil) continue
+      const closing = html.startsWith("<!--", start) ? /--!?>/g : />/g
+      closing.lastIndex = start + 2
+      plainUntil = closing.exec(html) === null ? html.length : closing.lastIndex
+      continue
+    }
+    // `<a<b>`: with a `<` right after the name, that one starts the tag.
+    let tag: Tag | undefined
+    if (html[nameEnd] !== "<" && start >= plainUntil) {
+      tag = readTag(html, start, nameEnd, last)
+      if (tag === undefined) plainUntil = html.length
+    }
+    if (html[nameEnd] !== "<" && start < plainUntil) {
+      bracket.lastIndex = nameEnd
+      const end = bracket.exec(html)?.index ?? last
+      if (html[end] === ">") tag = readTag(html, start, nameEnd, end)
+    }
+    if (tag !== undefined && start >= plainUntil && html[start + 1] !== "/" && TEXT_ELEMENTS.has(tag.name)) {
+      const closing = new RegExp(`</${tag.name}(?=[\\t\\n\\f\\r />])`, "gi")
+      closing.lastIndex = tag.end
+      plainUntil = closing.exec(html)?.index ?? html.length
+      // A reference is not decoded there; in a style sheet the space changes nothing (`(400px< width)`).
+      if (tag.name !== "title" && tag.name !== "textarea") lessThan = "< "
+    }
+    const before = html.slice(cursor, start)
+    const cleaned = tag === undefined ? lessThan : cleanTag(html, start, tag)
+    // Removing a tag must not join a `<` before it with the text after it.
+    out += before + (cleaned === "" && /<\/?$/.test(before.slice(-2)) ? " " : cleaned)
+    cursor = tag?.end ?? start + 1
+    starts.lastIndex = cursor
+  }
+  return out + html.slice(cursor)
 }
 
 export function hardenSnapshotMarkup(html: string): string {
-  return stripDangerousUrls(stripEventHandlers(stripUnsafeElements(html)))
+  return cleanTags(stripUnsafeElements(html))
 }
 
 // The stored mime becomes the content-type of `/v1/blobs/:ref` unchanged, so letting the remote server choose it is
@@ -950,7 +1079,7 @@ function absolutizeUrls(html: string, pageUrl: string): string {
     if (value.startsWith("/v1/blobs/")) return match
     const resolved = resolveUrl(value, pageUrl)
     if (resolved === undefined || resolved === value) return match
-    return `${attr}="${resolved}"`
+    return `${attr}="${escapeQuotes(resolved)}"`
   })
 }
 
@@ -984,7 +1113,14 @@ function readAttr(tag: string, name: string): string | undefined {
   return match[2] ?? match[3] ?? ""
 }
 
+// An address or an image type can contain a quote; inside `"…"` it would end the value.
+function escapeQuotes(value: string): string {
+  return value.replaceAll('"', "&quot;")
+}
+
 function setImgSrc(tag: string, src: string): string {
+  // A function as the replacement: in a string `$&`, `$1` and so on are patterns, and an address may contain them.
+  const attribute = (): string => `src="${escapeQuotes(src)}"`
   // Lazy loading: the real address is in data-src. srcset and crossorigin would bypass or block the localized src, so
   // they are removed too.
   let out = tag
@@ -992,9 +1128,9 @@ function setImgSrc(tag: string, src: string): string {
     .replace(/(?<!\s)\s+srcset\s*=\s*("[^"]*"|'[^']*')/gi, "")
     .replace(/(?<!\s)\s+crossorigin(\s*=\s*("[^"]*"|'[^']*'))?/gi, "")
   if (/\bsrc\s*=\s*("[^"]*"|'[^']*')/i.test(out)) {
-    out = out.replace(/\bsrc\s*=\s*("[^"]*"|'[^']*')/i, `src="${src}"`)
+    out = out.replace(/\bsrc\s*=\s*("[^"]*"|'[^']*')/i, attribute)
   } else {
-    out = out.replace(/<img/i, `<img src="${src}"`)
+    out = out.replace(/<img/i, (name) => `${name} ${attribute()}`)
   }
   return out
 }
@@ -1080,10 +1216,12 @@ export async function localizeSnapshot(
 ): Promise<LocalizedSnapshot> {
   const prepared = ensureCharset(absolutizeUrls(hardenSnapshotMarkup(html), pageUrl))
   const localized = await localizeImages(prepared, pageUrl, deps)
+  // Addresses were rewritten after the clean-up above, so the tags are checked again as they are saved.
+  const saved = cleanTags(localized.html)
   return {
-    html: localized.html,
+    html: saved,
     imageCount: localized.imageCount,
     failedImageCount: localized.failedImageCount,
-    bytes: new TextEncoder().encode(localized.html).byteLength,
+    bytes: new TextEncoder().encode(saved).byteLength,
   }
 }

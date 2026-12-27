@@ -45,6 +45,11 @@ updates:
   # dependencies are updated here, together with pnpm-lock.yaml), the integrations' own pnpm workspace, and the TypeSpec
   # toolchain of the API document (its own npm lockfile).
   #
+  # /schema is not a member of the root workspace, and `packageManager` in schema/package.json says that it uses npm.
+  # Without it, Dependabot also reads the root's pnpm-lock.yaml and pnpm-workspace.yaml for /schema, tries to update the
+  # root's packages from there, and the whole job fails with "Updating workspaces from inside a workspace subdirectory is
+  # not supported".
+  #
   # apps/developer-console also keeps a package-lock.json (for `npm ci` in scripts/dev/stack.sh when the workspace is not
   # installed). It is not listed as a directory of its own: Dependabot would then propose every console update twice,
   # once per lockfile.
@@ -113,7 +118,7 @@ updates:
       prefix: ci
     labels: ["type/chore"]
 
-  # The Python integrations and the two Python examples use one uv project and lockfile each.
+  # The Python integrations and the Python examples use one uv project and lockfile each.
   - package-ecosystem: uv
     directories:
       - /integrations/dify
@@ -125,6 +130,7 @@ updates:
       - /integrations/python/llamaindex
       - /integrations/python/openai-agents
       - /examples/core-loop
+      - /examples/langgraph-to-openai-agents
       - /examples/research-assistant
     schedule:
       interval: weekly
@@ -198,10 +204,10 @@ updates:
       prefix: build
     labels: ["type/chore"]
 
-  # The third-party images of the Compose files at the root: the one-machine stack, the starter, and the test and
-  # source stacks. One grouped pull request at a time.
+  # The third-party images of the Compose files: the one-machine stack and the starter at the root, the test and source
+  # stacks in scripts/dev. One grouped pull request at a time.
   - package-ecosystem: docker-compose
-    directory: /
+    directories: [/, /scripts/dev]
     schedule:
       interval: weekly
       day: monday

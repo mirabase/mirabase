@@ -78,8 +78,19 @@ namespace MirabaseDev {
     "mira_history",
   }
 
+  /** What `/mcp` lists for a management key made with `agent_use`, in place of the tools above. */
+  union DevManageMcpToolName {
+    "mira.spaces.list",
+    "mira.spaces.create",
+    "mira.spaces.update",
+    "mira.access.list",
+    "mira.access.set",
+    "mira.access.remove",
+    "mira.people.list",
+  }
+
   model DevMcpTool {
-    name: DevMcpToolName;
+    name: DevMcpToolName | DevManageMcpToolName;
     /** What the tool does, as it is shown to the model. */
     description: string;
 
@@ -148,6 +159,7 @@ namespace MirabaseDev {
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "none")
     @extension("x-mirabase-mcp-tools", DevMcpToolCatalogue)
+    @extension("x-mirabase-mcp-manage-tools", DevManageMcpToolCatalogue)
     @doc("""
       The MCP JSON-RPC endpoint. A request is rate limited as a read, and each tool call is then
       limited as the `/v2` request it makes, so one tool call uses two tokens.
@@ -157,6 +169,9 @@ namespace MirabaseDev {
       `x-mirabase-mcp-tools` on this operation lists every tool as `tools/list` returns it: `name`, `title`,
       `description`, `annotations`, `inputSchema`, and, for the read-only tools with a stable result, `outputSchema`.
       A tool with `feature` exists only on deployments that enable that feature.
+
+      A management key made with `agent_use` gets the seven tools of `x-mirabase-mcp-manage-tools` here instead, and
+      none of the others. A management key without it gets 403 `management_key_route_unavailable`.
 
       Supported protocol versions are `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`. `initialize` uses the
       version the client asks for when it is supported, otherwise `2025-11-25`. Later requests follow the

@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto"
+import { countContextTokens } from "../../adapters/context-tokenizer.js"
 import { answerMasksSecrets } from "../../memory/capability-switches.js"
 import { maskedMemoryMarkdown } from "../evidence-masking.js"
 import type { Context } from "hono"
 
 import { memoryDreamingEnabled } from "../../developer-api/config.js"
-import { memoryFileHeading, memoryIndexEtag, recentFileEtag } from "../../dreaming/memory-index.js"
+import { memoryFileHeading, memoryIndexEtag, overflowLine, recentFileEtag } from "../../dreaming/memory-index.js"
 import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { readMemoryContext } from "../../recall/memory-fusion-read.js"
@@ -19,12 +20,15 @@ import type { MemoryContextSection } from "../../contracts/memory-context-contra
 /**
  * `/.mirabase/memory/MEMORY.md`: the `agent_start` tier of `fuseMemoryContext` rendered as deterministic text, suitable
  * as a prompt-cache prefix. The same memories yield the same bytes, so the ETag is the content hash; only kind and text
- * are rendered, never time, id or reader. The budget is the fusion layer's maximum.
+ * are rendered, never time, id or reader. The budget counts this rendered text, not the JSON the memories come in, and
+ * a line above the first memory says how many did not fit.
  *
  * It is not a node: `tree` does not list it, it has no versions, and only `GET` and `HEAD` are allowed (writes return
  * 405).
  */
 const MEMORY_FILE_BUDGET_TOKENS = 2_000
+/** The count the overflow line is measured with, before the real one is known: no shorter in tokens than any real one. */
+const WORST_LEFT_OUT = 9_999_999
 const MEDIA_TYPE = "text/markdown; charset=utf-8"
 
 const HEADINGS: Readonly<Record<MemoryContextSection["source"], string>> = {
@@ -43,8 +47,11 @@ function listItem(section: MemoryContextSection): string {
   return `- (${section.kind}) ${lines.map((line) => line.trimEnd()).join("\n  ")}`
 }
 
-/** Renders the memory file. Groups appear in fusion order, and so do the items within a group. */
-export function renderMemoryFile(sections: readonly MemoryContextSection[]): string {
+/**
+ * Renders the memory file. Groups appear in fusion order, and so do the items within a group. The line about memories
+ * left out comes first, because clients that shorten the file cut its end.
+ */
+export function renderMemoryFile(sections: readonly MemoryContextSection[], spaceId: string, leftOut: number): string {
   const groups = new Map<MemoryContextSection["source"], string[]>()
   for (const section of sections) {
     const items = groups.get(section.source) ?? []
@@ -52,7 +59,8 @@ export function renderMemoryFile(sections: readonly MemoryContextSection[]): str
     groups.set(section.source, items)
   }
   const blocks = [...groups].map(([source, items]) => `## ${HEADINGS[source]}\n\n${items.join("\n")}`)
-  return `${[memoryFileHeading(blocks.length > 0), ...blocks].join("\n\n")}\n`
+  const more = leftOut > 0 ? `\n${overflowLine(leftOut, spaceId)}` : ""
+  return `${[`${memoryFileHeading(blocks.length > 0 || leftOut > 0)}${more}`, ...blocks].join("\n\n")}\n`
 }
 
 export function memoryFileEtag(body: string): string {
@@ -76,8 +84,11 @@ async function memoryFile(engine: Engine, auth: AuthContext, spaceId: string): P
     const body = await renderMemoryIndexFor(engine, auth, spaceId)
     return { body, etag: memoryIndexEtag(body) }
   }
-  const { sections } = await readMemoryContext(engine, auth, { purpose: "agent_start", budget_tokens: MEMORY_FILE_BUDGET_TOKENS }, [spaceId])
-  const body = renderMemoryFile(sections)
+  const { sections, omitted } = await readMemoryContext(
+    engine, auth, { purpose: "agent_start", budget_tokens: MEMORY_FILE_BUDGET_TOKENS }, [spaceId],
+    (kept) => countContextTokens(renderMemoryFile(kept, spaceId, WORST_LEFT_OUT)),
+  )
+  const body = renderMemoryFile(sections, spaceId, omitted.find((omission) => omission.reason === "budget")?.count ?? 0)
   return { body, etag: memoryFileEtag(body) }
 }
 

@@ -26,6 +26,9 @@ const (
 	backoffBase          = 500 * time.Millisecond
 	backoffCap           = 8 * time.Second
 	maxErrorBody         = 1 << 20
+	// slowLink is 0.5 Mbit/s in bytes per second: without a timeout of the caller's, a request that sends file bytes gets
+	// the time they take at this speed.
+	slowLink = 62_500
 )
 
 // operation describes one API operation, as the specification declares it.
@@ -59,6 +62,16 @@ type requestConfig struct {
 	maxRetries     *int
 	header         http.Header
 	idempotencyKey string
+}
+
+func newRequestConfig(opts []RequestOption) requestConfig {
+	cfg := requestConfig{}
+	for _, o := range opts {
+		if o != nil {
+			o(&cfg)
+		}
+	}
+	return cfg
 }
 
 // WithIdempotencyKey replaces the key the SDK generates for a write or for Search, Context, Answer and AnswerStream,
@@ -106,6 +119,7 @@ type transport struct {
 	baseURL       string
 	http          *http.Client
 	timeout       time.Duration
+	timeoutSet    bool // by WithTimeout
 	maxRetries    int
 	maxRetryAfter time.Duration
 	userAgent     string
@@ -272,6 +286,20 @@ func shouldRetry(e *Error, repeatable bool) bool {
 	return e.Status == 0 || e.Status >= 500 || e.Retryable != nil && *e.Retryable
 }
 
+// limits is the per-attempt timeout and the number of retries of one call that sends fileBytes bytes of a file.
+func (t *transport) limits(cfg requestConfig, fileBytes int) (timeout time.Duration, maxRetries int) {
+	timeout, maxRetries = t.timeout, t.maxRetries
+	if cfg.timeout > 0 {
+		timeout = cfg.timeout
+	} else if !t.timeoutSet {
+		timeout = max(timeout, time.Duration(fileBytes)*time.Second/slowLink)
+	}
+	if cfg.maxRetries != nil {
+		maxRetries = *cfg.maxRetries
+	}
+	return timeout, maxRetries
+}
+
 // do sends one logical call. The idempotency key is fixed before the first attempt, so a retry after a lost
 // response replays the result instead of writing again. With stream set, a successful response is returned with
 // its body open and the per-attempt clock stopped at the headers.
@@ -279,12 +307,7 @@ func (t *transport) do(ctx context.Context, r *request, opts []RequestOption, st
 	if t.refused != nil {
 		return nil, t.refused
 	}
-	cfg := requestConfig{}
-	for _, o := range opts {
-		if o != nil {
-			o(&cfg)
-		}
-	}
+	cfg := newRequestConfig(opts)
 	path, err := expandPath(r.op.path, r.pathParams)
 	if err != nil {
 		return nil, err
@@ -327,14 +350,11 @@ func (t *transport) do(ctx context.Context, r *request, opts []RequestOption, st
 		header.Set("Idempotency-Key", key)
 	}
 	repeatable := r.op.method == http.MethodGet || r.op.method == http.MethodHead || r.op.idempotencyKey || r.repeatable
-	timeout := t.timeout
-	if cfg.timeout > 0 {
-		timeout = cfg.timeout
+	fileBytes := 0
+	if r.op == opFilesWrite {
+		fileBytes = len(r.body)
 	}
-	maxRetries := t.maxRetries
-	if cfg.maxRetries != nil {
-		maxRetries = *cfg.maxRetries
-	}
+	timeout, maxRetries := t.limits(cfg, fileBytes)
 	for count := 0; ; count++ {
 		res, err := t.attempt(ctx, r, target, header, timeout, stream)
 		if err == nil {
@@ -347,11 +367,9 @@ func (t *transport) do(ctx context.Context, r *request, opts []RequestOption, st
 		if apiErr.hasRetryAfter && apiErr.RetryAfter > t.maxRetryAfter {
 			return nil, err
 		}
-		delay := t.backoff(count)
-		if apiErr.hasRetryAfter {
-			delay = apiErr.RetryAfter
-		}
-		if err := t.sleep(ctx, delay); err != nil {
+		// The backoff comes on top of Retry-After: a busy service names the same second to everyone it refuses, and
+		// without a random part they would all return at once and be refused again.
+		if err := t.sleep(ctx, apiErr.RetryAfter+t.backoff(count)); err != nil {
 			return nil, err
 		}
 	}

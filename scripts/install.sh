@@ -12,13 +12,15 @@
 # nothing outside its directory and Docker's own images and volumes, except when you answer yes to the question about
 # the skills (below). Run it again in the same place to start an
 # install that is already there, or with MIRABASE_VERSION set to a newer release to upgrade it: it backs the data up
-# first, keeps `.env` and moves the previous files aside (docs/self-hosting.md, "Upgrading").
+# first, keeps `.env` and moves the previous files aside (docs/self-hosting.md, "Upgrading"). When MIRABASE_IMAGE names
+# the engine image of another version, it stops before it changes anything and prints the line to change.
 #
 # Settings, from the environment:
 #   MIRABASE_DIR      where to put it (default: ./mirabase)
 #   MIRABASE_VERSION  a release such as 0.11.0 (default: the latest release; on an existing install, the one to upgrade to)
 #   MIRABASE_SOURCE   a .tar.gz of the repository to use instead of the release download: a path or a URL
 #   MIRABASE_PORT     the port of the API on 127.0.0.1 (default 4010); kept in the install's `.env`
+#   MIRABASE_ALLOW_DOWNGRADE=yes  replace the installed release with an older one (refused otherwise)
 #   MIRABASE_SETUP_MODELS=no   do not ask which model to use at the end (scripts/setup-models.sh asks later)
 #   MIRABASE_INSTALL_SKILLS=no   do not ask about the skills for your coding agent, and do not mention them
 #   MIRABASE_INSTALL_SKILLS=yes  install them for Claude Code without asking (the same as answering yes)
@@ -74,6 +76,7 @@ Settings, from the environment:
   MIRABASE_VERSION  a release such as 0.11.0 (default: the latest release; on an existing install, the one to upgrade to)
   MIRABASE_SOURCE   a .tar.gz of the repository to use instead of the release download: a path or a URL
   MIRABASE_PORT     the port of the API on 127.0.0.1 (default 4010); kept in the install's `.env`
+  MIRABASE_ALLOW_DOWNGRADE=yes  replace the installed release with an older one (refused otherwise)
   MIRABASE_SETUP_MODELS=no     do not ask which model to use at the end (scripts/setup-models.sh asks later)
   MIRABASE_INSTALL_SKILLS=no   do not ask about the skills for your coding agent, and do not mention them
   MIRABASE_INSTALL_SKILLS=yes  install them for Claude Code without asking (the same as answering yes)
@@ -153,6 +156,12 @@ check_prerequisites() {
   esac
 }
 
+dotenv_value() {
+  # dotenv_value NAME: what the install's `.env` sets NAME to (the last line counts, as for Compose).
+  [ -f "$dir/.env" ] || return 0
+  sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" "$dir/.env" | tail -n 1 | tr -d "\"'\r" | sed 's/[[:space:]].*$//'
+}
+
 check_port() {
   # Before anything is downloaded: the API's port is free, or the starter's own.
   port=${MIRABASE_PORT:-}
@@ -195,10 +204,26 @@ check_disk() {
 keep_port() {
   # A port chosen in the shell for this run is written to `.env`, so that later starts, from any shell, use it too.
   [ -n "${MIRABASE_PORT:-}" ] || return 0
-  if ! grep -Eq '^[[:space:]]*MIRABASE_PORT[[:space:]]*=' "$dir/.env" 2>/dev/null; then
+  kept=$(dotenv_value MIRABASE_PORT)
+  [ "$kept" != "$MIRABASE_PORT" ] || return 0
+  if [ -z "$kept" ]; then
+    # A last line without a line end would run on into the new one.
+    if [ -n "$(tail -c 1 "$dir/.env" 2>/dev/null)" ]; then echo >>"$dir/.env"; fi
     printf 'MIRABASE_PORT=%s\n' "$MIRABASE_PORT" >>"$dir/.env"
     say "Keeping MIRABASE_PORT=$MIRABASE_PORT in $dir/.env"
+    return 0
   fi
+  # The file can hold a provider key: the new one takes its mode (cp -p), and its place only when it is complete.
+  cp -p "$dir/.env" "$dir/.env.new.$$"
+  sed "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}MIRABASE_PORT[[:space:]]*=.*/MIRABASE_PORT=$MIRABASE_PORT/" "$dir/.env" >"$dir/.env.new.$$"
+  if [ -L "$dir/.env" ]; then
+    # A link stays one: the file it names is written.
+    cat "$dir/.env.new.$$" >"$dir/.env"
+    rm -f "$dir/.env.new.$$"
+  else
+    mv "$dir/.env.new.$$" "$dir/.env"
+  fi
+  say "Keeping MIRABASE_PORT=$MIRABASE_PORT in $dir/.env (it was $kept)"
 }
 
 latest_version() {
@@ -235,6 +260,97 @@ engine_image() {
   # engine_image FILE: the engine image FILE starts when MIRABASE_IMAGE is unset (the default of its image line).
   # shellcheck disable=SC2016 # the $ is the Compose file's, not the shell's
   sed -n 's/^ *image: \${MIRABASE_IMAGE:-\([^}]*\)}.*/\1/p' "$1" | head -n 1
+}
+
+other_engine() {
+  # other_engine REFERENCE VERSION: REFERENCE names an engine image, and not by the tag VERSION. `latest`, `local` or a
+  # bare digest do not say which engine they start, so they count as another one.
+  [ -n "$1" ] || return 1
+  tagged=${1%%@*}
+  [ "${tagged##*:}" != "$2" ]
+}
+
+engine_line() {
+  # engine_line REFERENCE VERSION: the `.env` line for VERSION, from the registry REFERENCE names when that has the
+  # engine image under its own name.
+  repository=${1%%@*}
+  case "${repository##*/}" in *:*) repository=${repository%:*} ;; esac
+  case "$repository" in */mirabase-engine) ;; *) repository="ghcr.io/$REPO-engine" ;; esac
+  printf 'MIRABASE_IMAGE=%s:%s\n' "$repository" "$2"
+}
+
+check_pinned_engine() {
+  # Compose starts the image MIRABASE_IMAGE names, not the release's own. Left on another version, an upgrade would put
+  # the new files in place and keep the old engine, so it stops here. The line is the person's: it is not changed for
+  # them.
+  pinned=$(dotenv_value MIRABASE_IMAGE)
+  where="$dir/.env"
+  if ! other_engine "$pinned" "$version"; then
+    pinned=${MIRABASE_IMAGE:-}
+    where="this shell"
+  fi
+  other_engine "$pinned" "$version" || return 0
+  say "MIRABASE_IMAGE in $where names the engine image to start: $pinned" >&2
+  say "Upgraded to $version, Mirabase would still run that engine. To upgrade, change it to" >&2
+  say "" >&2
+  say "  $(engine_line "$pinned" "$version")" >&2
+  say "" >&2
+  say "or remove it to start the image the release names, and run this again." >&2
+  die "the engine is set to another image than $version's. Nothing was changed"
+}
+
+older() {
+  # older A B: release A comes before release B (0.12.0-rc.2, 0.12.0-rc.10, 0.12.0). False when one of them is unknown.
+  printf '%s\n%s\n' "$1" "$2" | awk -F '[.-]' '
+    !/^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$/ { unknown = 1 }
+    { for (i = 1; i <= 3; i++) part[NR, i] = $i + 0; part[NR, 4] = NF > 3 ? $5 + 0 : 1e9 }
+    END {
+      if (unknown || NR != 2) exit 1
+      for (i = 1; i <= 4; i++) if (part[1, i] != part[2, i]) exit !(part[1, i] < part[2, i])
+      exit 1
+    }'
+}
+
+check_downgrade() {
+  # The data may have been migrated by the installed release, and an older engine refuses a schema it does not know. The
+  # way back is the backup made before the upgrade; the person can still ask for the older release by name.
+  older "$version" "$current" || return 0
+  [ "${MIRABASE_ALLOW_DOWNGRADE:-}" != yes ] || return 0
+  say "Mirabase $current is in $dir, and $version is older. The engine of $version may refuse the data that $current has" >&2
+  say "migrated." >&2
+  if [ -d "$dir.previous-$version" ]; then
+    say "To go back, restore the backup made before the upgrade, with the files of the release that made it (what was" >&2
+    say "written since is not in it):" >&2
+    say "" >&2
+    say "  cd $dir.previous-$version && ./scripts/self-host.sh restore --starter backup/<name>" >&2
+    say "" >&2
+  else
+    say "There is no backup made by $version here ($dir.previous-$version is not there)." >&2
+  fi
+  say "To run $version on the present data all the same, run this again with MIRABASE_ALLOW_DOWNGRADE=yes." >&2
+  die "$version is older than the installed $current. Nothing was changed"
+}
+
+check_one_machine_stack() {
+  # `.self-host/` holds the secrets of the one-machine stack (docker-compose.yml) when it was set up in this directory
+  # too. An upgrade replaces the directory, and its backup is the starter's alone: the secrets would stay behind, and
+  # the stack's next `up` would write new ones that do not open its data. Moving that stack is left to the person,
+  # because its own upgrade has steps of its own (docs/self-hosting.md, "Upgrading").
+  [ -e "$dir/.self-host" ] || return 0
+  say "$dir also holds .self-host/, the secrets of the one-machine stack (docker-compose.yml). This installer backs up" >&2
+  say "and upgrades only the starter; that stack cannot read its data without them. Give it a directory of its own," >&2
+  say "with the release it runs, and run this again:" >&2
+  say "" >&2
+  say "  git clone --branch v${current:-<its release>} https://github.com/$REPO.git $dir-self-host" >&2
+  say "  mv $dir/.self-host $dir-self-host/" >&2
+  if [ -e "$dir/docker-compose.override.yml" ]; then say "  mv $dir/docker-compose.override.yml $dir-self-host/" >&2; fi
+  if [ -f "$dir/.env" ]; then say "  cp -p $dir/.env $dir-self-host/" >&2; fi
+  say "  (cd $dir-self-host && ./scripts/self-host.sh up)" >&2
+  say "" >&2
+  say "Both stacks use port 4010 unless told otherwise: stop the starter first, or set another MIRABASE_PORT in the .env" >&2
+  say "of that directory. If you never used the one-machine stack, moving .self-host/ out of $dir is enough." >&2
+  say "" >&2
+  die "the one-machine stack was set up in $dir too. Nothing was changed"
 }
 
 check_engine_image() {
@@ -345,8 +461,18 @@ use_published_image() {
   # builds the image from the download (Compose alone would reuse a `mirabase-engine:local` left by an earlier install
   # and run the old engine). Later releases name their published image; it is pulled here so the start does not wait
   # on it, and when it cannot be pulled Compose builds it from the download (the image line keeps its `build:`).
-  reference=$(engine_image "$dir/$COMPOSE_FILE")
   prefetch
+  # An image chosen with MIRABASE_IMAGE is the one that starts: it is pulled in place of the release's own.
+  reference=${MIRABASE_IMAGE:-$(dotenv_value MIRABASE_IMAGE)}
+  if [ -n "$reference" ]; then
+    if docker image inspect "$reference" </dev/null >/dev/null 2>&1 || pull_image "$reference"; then
+      say "Using the engine image $reference (MIRABASE_IMAGE)"
+    else
+      say "Cannot pull the engine image $reference (MIRABASE_IMAGE); the first start builds it from the download"
+    fi
+    return 0
+  fi
+  reference=$(engine_image "$dir/$COMPOSE_FILE")
   if [ "$reference" != mirabase-engine:local ]; then
     if pull_image "$reference"; then
       say "Using the published engine image $reference"
@@ -374,14 +500,46 @@ unpack_release() {
   if [ -n "$version" ]; then printf '%s\n' "$version" >"$staging/.mirabase-version"; fi
 }
 
+new_backup() {
+  # new_backup BEFORE: the complete backup in "$dir/backup" that is not in BEFORE, the names listed there earlier.
+  # self-host.sh writes COMPLETE after the last volume is copied. Fails when there is none.
+  for place in "$dir"/backup/*/; do
+    [ -f "${place}COMPLETE" ] || continue
+    place=${place%/}
+    if ! printf '%s\n' "$1" | grep -Fqx -- "${place##*/}"; then
+      printf '%s\n' "$place"
+      return 0
+    fi
+  done
+  return 1
+}
+
 upgrade() {
   # Same place, newer release: back the data up with the installed release's own script, keep `.env`, move the old files
   # aside and start the new release on the same volumes (the starter's Compose project name is fixed). Its engine
   # migrates on start; going back means restoring the backup (docs/self-hosting.md, "Upgrading").
-  say "Upgrading Mirabase in $dir from ${current:-an earlier version} to $version"
+  change=Upgrading
+  if older "$version" "$current"; then change=Downgrading; fi
+  say "$change Mirabase in $dir from ${current:-an earlier version} to $version"
   command -v bash >/dev/null 2>&1 || die "the backup before an upgrade needs bash"
   say "Backing up the starter first (scripts/self-host.sh backup --starter); this stops it for a moment"
-  (cd "$dir" && bash scripts/self-host.sh backup --starter </dev/null) || die "the backup failed; nothing was upgraded"
+  # The backup starts the installed release again. When MIRABASE_IMAGE already names the new engine, that start is given
+  # the image that ran until now, so the new engine first meets the data after the backup and with its own files.
+  running=${MIRABASE_IMAGE:-$(dotenv_value MIRABASE_IMAGE)}
+  if [ -n "$running" ]; then
+    container=$(cd "$dir" && docker compose -f "$COMPOSE_FILE" ps -aq engine </dev/null 2>/dev/null | head -n 1)
+    [ -z "$container" ] || running=$(docker inspect --format '{{.Config.Image}}' "$container" </dev/null 2>/dev/null || true)
+  fi
+  before=$(ls "$dir/backup" 2>/dev/null || true)
+  status=0
+  (cd "$dir" && MIRABASE_IMAGE="$running" bash scripts/self-host.sh backup --starter </dev/null) || status=$?
+  if [ "$status" -ne 0 ]; then
+    # The backup also fails when the copies are whole and the installed release does not become healthy after them. That
+    # must not hold back the release that repairs it. Above 128 a signal ended it (Ctrl-C): the person wants to stop.
+    if [ "$status" -gt 128 ] || ! saved=$(new_backup "$before"); then die "the backup failed; nothing was upgraded"; fi
+    say "The backup is complete ($saved), but Mirabase ${current:+$current }did not start again after it (above)."
+    say "Going on with the upgrade, which replaces that release."
+  fi
   unpack_release
   if [ -f "$dir/.env" ]; then cp "$dir/.env" "$staging/.env"; fi
   previous="$dir.previous-${current:-unknown}"
@@ -421,8 +579,21 @@ main() {
   if [ -f "$dir/$COMPOSE_FILE" ]; then
     current=$(cat "$dir/.mirabase-version" 2>/dev/null || true)
     if [ -z "$version" ] || [ "$version" = "$current" ]; then
-      say "Mirabase ${current:+$current }is already in $dir; starting it"
+      pinned=${MIRABASE_IMAGE:-$(dotenv_value MIRABASE_IMAGE)}
+      if [ -n "$current" ] && other_engine "$pinned" "$current"; then
+        say "The files of Mirabase $current are already in $dir; starting them with the engine image $pinned,"
+        say "which MIRABASE_IMAGE names (in $dir/.env or this shell). To run the engine of $current instead, make a backup"
+        say "(./scripts/self-host.sh backup --starter in $dir), change it to the line below, and run this again:"
+        say ""
+        say "  $(engine_line "$pinned" "$current")"
+        say ""
+      else
+        say "Mirabase ${current:+$current }is already in $dir; starting it"
+      fi
     else
+      check_downgrade
+      check_one_machine_stack
+      check_pinned_engine
       check_disk
       upgrade
     fi
@@ -453,12 +624,16 @@ main() {
     say "The starter did not become healthy. Checking what is wrong (./scripts/self-host.sh doctor --starter):" >&2
     say "" >&2
     if command -v bash >/dev/null 2>&1 && [ -f "$dir/scripts/self-host.sh" ]; then
-      (cd "$dir" && bash scripts/self-host.sh doctor --starter </dev/null) >&2 || true
+      # Another starter may run on this machine: name this one, unless COMPOSE_PROJECT_NAME already does.
+      named=mirabase-quickstart
+      if [ -n "${COMPOSE_PROJECT_NAME:-}" ] || grep -Eq '^[[:space:]]*COMPOSE_PROJECT_NAME[[:space:]]*=' "$dir/.env" 2>/dev/null; then named=; fi
+      (cd "$dir" && bash scripts/self-host.sh doctor --starter ${named:+-p "$named"} </dev/null) >&2 || true
     fi
     say "" >&2
     say "Fix what is marked FAIL, then run the installer again: it starts what is there and downloads nothing twice." >&2
     say "The logs: cd $dir && docker compose -f $COMPOSE_FILE logs engine embed-model" >&2
     say "docs/troubleshooting.md in that directory lists the usual causes." >&2
+    say "Still stuck? Report it, without keys or personal data: https://github.com/$REPO/issues/new?template=bug_report.yml" >&2
     exit 1
   fi
 
@@ -600,7 +775,9 @@ issue_agent_key() {
   (
     eval "$(cd "$dir" && docker compose -f "$COMPOSE_FILE" exec -T engine node dist/starter/main.js env 2>/dev/null </dev/null)"
     [ -n "${MIRABASE_API_URL:-}" ] && [ -n "${MIRABASE_API_KEY:-}" ] || exit 1
-    auth="Authorization: Bearer $MIRABASE_API_KEY"
+    # The root key goes to curl on standard input, not on its command line, where other users of the machine could read
+    # it (as in scripts/self-host.sh).
+    api() { printf 'header = "Authorization: Bearer %s"\n' "$MIRABASE_API_KEY" | curl -fsS --noproxy '*' --config - "$@"; }
     json="Content-Type: application/json"
     if [ "$agent_access" = viewer ]; then
       caps='["knowledge:read"]'
@@ -610,13 +787,13 @@ issue_agent_key() {
       caps='["knowledge:read", "knowledge:write", "memory:confirm"]'
       member='{"role": "editor", "write_mode": "direct"}'
     fi
-    space_id=$(curl -fsS --noproxy '*' "$MIRABASE_API_URL/v2/spaces/default" -H "$auth" | jq -er .id) || exit 1
-    agent_id=$(curl -fsS --noproxy '*' -X POST "$MIRABASE_API_URL/v2/principals" -H "$auth" -H "$json" \
+    space_id=$(api "$MIRABASE_API_URL/v2/spaces/default" | jq -er .id) || exit 1
+    agent_id=$(api -X POST "$MIRABASE_API_URL/v2/principals" -H "$json" \
       -d '{"kind": "agent", "grant_capabilities": '"$caps"'}' | jq -er .id) || exit 1
-    token=$(curl -fsS --noproxy '*' -X POST "$MIRABASE_API_URL/v2/api-keys" -H "$auth" -H "$json" \
+    token=$(api -X POST "$MIRABASE_API_URL/v2/api-keys" -H "$json" \
       -d '{"actor_id": "'"$agent_id"'", "name": "claude-code", "grant_capabilities": '"$caps"', "allowed_space_ids": ["'"$space_id"'"]}' \
       | jq -er .token) || exit 1
-    curl -fsS --noproxy '*' -X PUT "$MIRABASE_API_URL/v2/spaces/$space_id/members/$agent_id" -H "$auth" -H "$json" -d "$member" >/dev/null || exit 1
+    api -X PUT "$MIRABASE_API_URL/v2/spaces/$space_id/members/$agent_id" -H "$json" -d "$member" >/dev/null || exit 1
     mkdir -p "$(dirname "$agent_env")" || exit 1
     umask 077
     {

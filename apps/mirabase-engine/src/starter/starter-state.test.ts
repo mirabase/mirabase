@@ -1,9 +1,11 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { inspect } from "node:util"
 
 import { afterEach, beforeEach, expect, test } from "vitest"
 
+import { resolveApiKeySealRing, resolveWebhookSecretKey } from "../developer-api/config.js"
 import { starterApiUrl, starterBanner, starterForm, usesStandInModel } from "./starter-serve.js"
 import { applySecrets, loadOrCreateSecrets, readCredentials, readSecrets, shellQuote, writeCredentials } from "./starter-state.js"
 
@@ -39,6 +41,21 @@ test("a damaged secrets file stops the start instead of being replaced", async (
   await expect(loadOrCreateSecrets(dir)).rejects.toThrow(/not a starter secrets file/u)
 })
 
+test("a starter file that is not JSON is named, and nothing of its text is repeated", async () => {
+  const text = "op-key-0123456789"
+  for (const damaged of [text, `[${text}`, `{"operatorKey":"${text}`]) {
+    for (const [file, read] of [["secrets.json", readSecrets], ["secrets.json", loadOrCreateSecrets], ["credentials.json", readCredentials]] as const) {
+      await writeFile(join(dir, file), damaged)
+      const error = await read(dir).then(() => undefined, (reason: unknown) => reason)
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toBe(`${join(dir, file)} is not valid JSON`)
+      // Node quotes the start of the text in its own error, and `op-key` would be in the stack or the cause too.
+      expect(inspect(error)).not.toContain("op-key")
+      expect(await readFile(join(dir, file), "utf8")).toBe(damaged)
+    }
+  }
+})
+
 test("a variable the deployment sets wins over the generated secret", async () => {
   const { secrets } = await loadOrCreateSecrets(dir)
   const env: NodeJS.ProcessEnv = { MIRABASE_OBJECT_STORE_KEY_SECRET: "operator-managed", MIRABASE_API_KEY: " " }
@@ -66,6 +83,32 @@ test("the seal ring is generated, added to a file written before it, and can be 
   const off: NodeJS.ProcessEnv = { MIRABASE_API_KEY_SEAL_KEYS: "" }
   applySecrets(off, upgraded.secrets)
   expect(off["MIRABASE_API_KEY_SEAL_KEYS"]).toBe("")
+})
+
+test("the webhook key is generated, added to an older file beside its other secrets, and can be turned off", async () => {
+  const { secrets } = await loadOrCreateSecrets(dir)
+  expect(Buffer.from(secrets.webhookSecretKey ?? "", "base64")).toHaveLength(32)
+  expect(secrets.apiKeySealKeys).not.toContain(secrets.webhookSecretKey)
+  const env: NodeJS.ProcessEnv = { MIRABASE_DEVELOPER_API: "on" }
+  applySecrets(env, secrets)
+  // The engine takes the generated values as they are.
+  expect(resolveWebhookSecretKey(env)?.toString("base64")).toBe(secrets.webhookSecretKey)
+  expect(resolveApiKeySealRing(env)).toBeDefined()
+
+  const { webhookSecretKey: _key, ...older } = secrets
+  await writeFile(join(dir, "secrets.json"), JSON.stringify(older), { mode: 0o600 })
+  const upgraded = await loadOrCreateSecrets(dir)
+  expect(upgraded).toMatchObject({ created: false, secrets: older })
+  expect(upgraded.secrets.webhookSecretKey).toMatch(/^[A-Za-z0-9+/]{43}=$/u)
+  expect((await stat(join(dir, "secrets.json"))).mode & 0o777).toBe(0o600)
+  // Kept from then on: a new key could not open the signing secrets of the webhooks made with this one.
+  expect((await loadOrCreateSecrets(dir)).secrets).toEqual(upgraded.secrets)
+
+  for (const value of ["", "operator-managed"]) {
+    const set: NodeJS.ProcessEnv = { MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY: value }
+    applySecrets(set, upgraded.secrets)
+    expect(set["MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY"]).toBe(value)
+  }
 })
 
 test("shellQuote keeps spaces, dollars and quotes literal in a POSIX shell", () => {

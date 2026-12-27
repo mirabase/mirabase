@@ -8,6 +8,7 @@ import {
   type DeveloperMcpTool,
 } from "../cloud-api/mcp/developer-tools.js"
 import { LEAN_MCP_TOOLS } from "../cloud-api/mcp/lean-tools.js"
+import { MANAGE_MCP_TOOLS } from "../cloud-api/mcp/manage-tools.js"
 
 // `x-mirabase-mcp-tools` in the developer API spec (on `Mcp_rpc`) is generated here from the real tool definitions:
 // name, description, `inputSchema` (`z.toJSONSchema`), `outputSchema` and `annotations` are identical to what
@@ -88,6 +89,9 @@ function generated(): string {
     "",
     "  /** The `x-mirabase-mcp-lean-tools` catalogue on `POST /mcp/lean` (MCP v2, design 02 §2). */",
     `  const DevLeanMcpToolCatalogue = ${render(LEAN_MCP_TOOLS.map((tool) => entry(tool)), "  ")};`,
+    "",
+    "  /** The `x-mirabase-mcp-manage-tools` catalogue on `POST /mcp`: what a management key lists instead. */",
+    `  const DevManageMcpToolCatalogue = ${render(MANAGE_MCP_TOOLS.map((tool) => entry(tool)), "  ")};`,
     "}",
     "",
   ].join("\n")
@@ -102,7 +106,13 @@ test("the compiled developer spec carries the catalogue", () => {
   const yaml = readFileSync(COMPILED, "utf8")
   expect(yaml.split("\n").filter((line) => line.trim() === "x-mirabase-mcp-tools:")).toHaveLength(1)
   const names = [...yaml.matchAll(/^\s+- name: (mira\.[a-z.]+)$/gmu)].map((match) => match[1])
-  expect(names).toEqual(catalogue().map((tool) => (tool as { readonly name: string }).name))
+  // The ordinary catalogue and the management one are on the same operation and never mix.
+  expect(yaml.split("\n").filter((line) => line.trim() === "x-mirabase-mcp-manage-tools:")).toHaveLength(1)
+  const manage = MANAGE_MCP_TOOLS.map((tool) => tool.name)
+  const ordinary = catalogue().map((tool) => (tool as { readonly name: string }).name)
+  expect(names.filter((name) => !manage.some((tool) => tool === name))).toEqual(ordinary)
+  expect(names.filter((name) => manage.some((tool) => tool === name))).toEqual(manage)
+  expect(ordinary.filter((name) => manage.some((tool) => tool === name))).toEqual([])
   expect(yaml.split("\n").filter((line) => line.trim() === "x-mirabase-mcp-lean-tools:")).toHaveLength(1)
   const lean = [...yaml.matchAll(/^\s+- name: (mira_[a-z_]+)$/gmu)].map((match) => match[1])
   expect(lean).toEqual(LEAN_MCP_TOOLS.map((tool) => tool.name))

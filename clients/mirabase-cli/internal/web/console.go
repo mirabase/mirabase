@@ -15,9 +15,10 @@ import (
 // edition of apps/developer-console). scripts/build-console.mjs writes it to console/dist before the CLI is built; a
 // binary built without it holds only this folder's README and serves the classic dashboard.
 //
-// The page is served under the same rules as the classic dashboard (see the package comment): loopback Host, a token
-// in the served page that every /api/ request must carry, no inline script. It never holds the API key: its requests go
-// to /api/mirabase/…, which this process forwards with the key.
+// The page is served under the same rules as the classic dashboard (see the package comment): loopback Host, pages only
+// for the browser that opened the printed link, a token in the served page that every /api/ request must carry, no
+// inline script. It never holds the API key: its requests go to /api/mirabase/…, which this process forwards with the
+// key.
 //
 //go:embed all:console
 var embeddedConsole embed.FS
@@ -107,6 +108,9 @@ func (s *Server) handleConsole(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	ext := path.Ext(name)
 	if name == "" || name == "index.html" || ext == "" {
+		if !s.mayReadPage(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(s.consoleIndex())
 		return

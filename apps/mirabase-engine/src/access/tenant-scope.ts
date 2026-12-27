@@ -3,7 +3,8 @@ import type { Db, Queryable, Transaction } from "@mirabase/database"
 import type { Engine } from "../engine.js"
 import { withEngineTenant } from "../engine.js"
 import { EngineError } from "../engine-error.js"
-import { lockLiveApiKey, type AuthContext } from "./auth/index.js"
+import { unauthorized } from "./auth/errors.js"
+import { isTenantRoot, lockLiveApiKey, type AuthContext } from "./auth/index.js"
 import {
   entryReadScopeSql,
   readRootAccess,
@@ -121,6 +122,8 @@ type WritableSpaceRole = Extract<SpaceAccessRole, "owner" | "editor">
 export async function recheckApiKey(queryable: Queryable, auth: AuthContext): Promise<void> {
   if (auth.api_key === undefined) return
   await lockLiveApiKey(queryable, auth.tenant_id, auth.principal_id, auth.api_key.key_id)
+  // A management key of a former Owner stops here too, not only at the next request.
+  if (auth.api_key.management !== undefined && !await isTenantRoot(queryable, auth.tenant_id, auth.principal_id)) throw unauthorized()
 }
 
 async function readSpaceAccessRole(

@@ -185,14 +185,14 @@ describe("status by version: a missing recognition step", () => {
 })
 
 describe("edits interleaved with processing", () => {
-  test("a second version arriving before the first is processed leaves the first in a final state (superseded, discarded, or processed and not current), never accepted", async () => {
+  test("a second version arriving before the first is processed leaves the first in a final state (superseded, or processed and not current), never accepted", async () => {
     const w = await open(FILE_ENV)
     const first = await w.files.write("/race/a.md", "first body")
     const second = await w.files.write("/race/a.md", "second body")
     await processUntilIdle(w.fixture.engine)
     const one = await body<Json>(await versionStatus(w, first.version_id))
     expect(one["terminal"]).toBe(true)
-    expect(["superseded", "discarded", "processed"]).toContain(one["state"])
+    expect(["superseded", "processed"]).toContain(one["state"])
     expect(one["is_current"]).toBe(false)
     expect(await body(await versionStatus(w, second.version_id))).toMatchObject({ state: "processed", is_current: true })
   })
@@ -315,9 +315,32 @@ describe("processing events (MIRABASE_DEVELOPER_PROCESSING_EVENTS=on)", () => {
   })
 })
 
+describe("events on by default: Prefer: wait still waits for the index", () => {
+  test("a short text, found by its words at once, does not end the wait of a write or a batch before it is published", async () => {
+    const w = await open(FILE_ENV)
+    const write = Promise.resolve(w.files.put("/wait/short.md", "short text\n", { prefer: "wait=10" }))
+    let ended = false
+    void write.then(() => { ended = true })
+    await new Promise((resolve) => { setTimeout(resolve, 400) })
+    expect(ended).toBe(false)
+    await processUntilIdle(w.fixture.engine)
+    const response = await write
+    expect(response.headers.get("preference-applied")).toBe("wait=10")
+    expect(await response.json()).toMatchObject({ entry: { knowledge: { state: "indexed" } } })
+
+    const batch = w.files.batch([{ op: "put", path: "/wait/batch.md", content: "another short text\n" }], { prefer: "wait=10" })
+    let batchEnded = false
+    void batch.then(() => { batchEnded = true })
+    await new Promise((resolve) => { setTimeout(resolve, 400) })
+    expect(batchEnded).toBe(false)
+    await processUntilIdle(w.fixture.engine)
+    expect((await batch).headers.get("preference-applied")).toBe("wait=10")
+  })
+})
+
 describe("flag off: change feed, webhook and Prefer are unchanged", () => {
   test("no processing event is stored; ops is an unknown parameter; subscribing to new events returns 422; for=processed is ignored", async () => {
-    const w = await open(FILE_ENV)
+    const w = await open({ ...FILE_ENV, MIRABASE_DEVELOPER_PROCESSING_EVENTS: "off", MIRABASE_DEVELOPER_MEMORY_EVENTS: "off" })
     const pending = Promise.resolve(w.files.put("/off/a.md", "# Off\n\noff switch.\n", { prefer: "wait=5; for=processed" }))
     await new Promise((resolve) => { setTimeout(resolve, 200) })
     await processUntilIdle(w.fixture.engine)

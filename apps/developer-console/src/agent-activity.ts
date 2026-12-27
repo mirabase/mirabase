@@ -1,7 +1,7 @@
 /**
- * What agents and code did in this account: the requests made with a key or over MCP, from the request log. The
- * Overview's recent activity and its "since your last visit" read them here. The person's own page views are not among
- * them: they would push everything an agent did out of a short list.
+ * What agents and code did in this account: the requests made with a key or over MCP, from the request log, and how
+ * many there were in a week, from the usage counters. Home's Activity and its Space rail read them here. The person's
+ * own page views are not among them: they would push everything an agent did out of a short list.
  */
 import { useEffect, useState } from "react"
 
@@ -11,7 +11,7 @@ import { clientOfName, connectClient, localText } from "./connect-clients.ts"
 import type { Language } from "./i18n.ts"
 import { keptRead, keptWrite } from "./kept.ts"
 import { observeLookup } from "./observe/strings.ts"
-import type { RequestLog } from "./observe/types.ts"
+import type { RequestLog, RequestLogFilters } from "./observe/types.ts"
 
 /** What a request did, by its route: the names of `activity.action.*`. */
 const ACTIONS = [
@@ -70,11 +70,11 @@ export type AgentRequests =
   /** `from`: everything since this time was read; earlier rows may be missing. `undefined`: the whole log was read. */
   | { readonly state: "ready"; readonly rows: readonly RequestLog[]; readonly from: string | undefined }
 
-async function readKind(api: Pick<Api, "requestLogs">, auth: "api_key" | "token", since: string | undefined): Promise<{ readonly rows: readonly RequestLog[]; readonly from: string | undefined }> {
+async function readKind(api: Pick<Api, "requestLogs">, filters: Pick<RequestLogFilters, "auth" | "client">, since: string | undefined): Promise<{ readonly rows: readonly RequestLog[]; readonly from: string | undefined }> {
   const rows: RequestLog[] = []
   let cursor: string | undefined
   for (let page = 0; page < PAGES; page += 1) {
-    const read = await api.requestLogs({ auth }, cursor)
+    const read = await api.requestLogs(filters, cursor)
     rows.push(...read.data)
     cursor = read.next_cursor
     if (cursor === undefined) return { rows, from: undefined }
@@ -85,12 +85,19 @@ async function readKind(api: Pick<Api, "requestLogs">, auth: "api_key" | "token"
   return { rows, from: rows.at(-1)?.created_at }
 }
 
-/** The newest agent requests, read back at least to `since` when it is given (or `PAGES` pages). */
+/**
+ * The newest agent requests, read back at least to `since` when it is given (or `PAGES` pages). With `cli` the log also
+ * holds every request of this console, the ones that wait for changes (`live.ts`) among them, under a person's key.
+ * MCP calls are then read on their own as well, so that an open console does not push them off the pages.
+ */
 export async function readAgentRequests(api: Pick<Api, "requestLogs">, since: string | undefined, cli: boolean): Promise<Extract<AgentRequests, { state: "ready" }>> {
-  const kinds = await Promise.all([readKind(api, "api_key", since), readKind(api, "token", since)])
+  const kinds = await Promise.all([
+    readKind(api, { auth: "api_key" }, since), readKind(api, { auth: "token" }, since),
+    ...(cli ? [readKind(api, { auth: "api_key", client: "mcp" }, since)] : []),
+  ])
   const from = kinds.map((kind) => kind.from).filter((at): at is string => at !== undefined).sort().at(-1)
   const rows = agentRequests(kinds.flatMap((kind) => kind.rows), cli)
-  const newestFirst = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const newestFirst = [...new Map(rows.map((row) => [row.id, row])).values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
   return { state: "ready", rows: newestFirst, from }
 }
 
