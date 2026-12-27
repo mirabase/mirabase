@@ -25,7 +25,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
+- Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
+- MCP: a Zed host guide and a `settings.json` fragment under `integrations/mcp/hosts/zed/`. Zed does not expand environment variables in headers, so the guide keeps the key in your own Zed settings, never in a project's `.zed/settings.json`.
 
 ### Changed
 
@@ -35,6 +38,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
+  with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
+  `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
+  batch before uploading any of its parts (rejecting out-of-range, unrequested, empty, conflicting or overlapping
+  entries with non-retryable `invalid_response`, and failing with `upload_incomplete` when a requested part is missing),
+  rejects empty or white-space-only `ETag` headers on part `PUT`s with `upload_part_no_etag`, and completes in ascending
+  part-number order.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
@@ -42,6 +52,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Integrations: the LangChain loaders (Python and JavaScript) and the LlamaIndex reader now put `snapshot` in the
   metadata of each document loaded with a snapshot, as they already did `branch`, so the files of a snapshot can be told
   from the current ones in an index. The LlamaIndex reader keeps it out of the text that is embedded or sent to a model.
+- Console: the command palette finds commands whether or not you type their accents, so `anadir` finds "Añadir memoria".
+- CLI: `mirabase space`, `key`, `team` and `git` now name an unknown subcommand before the usage, as `mirabase branch`
+  already did, and `git` does so before it asks for `--space`.
 
 ## [0.12.0] - 2026-12-26
 
