@@ -514,8 +514,21 @@ jobs:
           echo "95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73  kubeconform.tar.gz" | sha256sum --check --strict
           tar -xzf kubeconform.tar.gz kubeconform
           # Against the oldest Kubernetes Chart.yaml accepts (kubeVersion) and against the latest schemas.
-          ./kubeconform -strict -summary -kubernetes-version 1.28.0 rendered.yaml rendered-options.yaml
-          ./kubeconform -strict -summary rendered.yaml rendered-options.yaml
+          # It downloads the schemas from GitHub, which sometimes refuses. Only then try again, with those it has in `schemas`.
+          mkdir schemas
+          conform() {
+            for wait in 15 30 60 0; do
+              if ./kubeconform -strict -summary -cache schemas "$@" rendered.yaml rendered-options.yaml >conform.txt 2>&1; then
+                cat conform.txt; return 0
+              fi
+              cat conform.txt
+              grep -q 'failed downloading schema' conform.txt || return 1
+              sleep "$wait"
+            done
+            return 1
+          }
+          conform -kubernetes-version 1.28.0
+          conform
       - name: Every refused value names the setting to fix
         run: bash deploy/helm/mirabase/ci/guards.sh
       - name: Helm guards rolling upgrades and still supports stopped upgrades and first installs
