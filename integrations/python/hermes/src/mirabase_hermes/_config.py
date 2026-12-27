@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +32,12 @@ def read_config(home: Path) -> dict[str, Any]:
 def claim(home: Path, config: dict[str, Any]) -> None:
     """Record that the settings belong to the profile at ``home``."""
     path = config_path(home)
-    # Replaced in one step: a crash leaves the old file or the new one, never half of one.
-    new = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    new.write_text(json.dumps({**config, "home": str(home.resolve())}, indent=2) + "\n", encoding="utf-8")
-    new.replace(path)
+    # Replaced in one step: a crash leaves the old file or the new one, never half of one. Sessions can start at once,
+    # in threads of one process too, so each writes a file of its own.
+    descriptor, new = tempfile.mkstemp(dir=path.parent)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(json.dumps({**config, "home": str(home.resolve())}, indent=2) + "\n")
+    os.replace(new, path)
 
 
 def copied_from(home: Path, config: dict[str, Any]) -> str | None:

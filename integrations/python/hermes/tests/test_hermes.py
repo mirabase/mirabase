@@ -3,7 +3,9 @@ import shutil
 import stat
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 
 import pytest
@@ -13,7 +15,7 @@ from fakes import body, receipt
 from plugins.memory import load_memory_provider
 
 import mirabase_hermes
-from mirabase_hermes import MirabaseMemoryProvider, _outbox, _provider
+from mirabase_hermes import MirabaseMemoryProvider, _config, _outbox, _provider
 from mirabase_hermes._outbox import Outbox
 
 SEARCH = "/v2/retrieval/search"
@@ -191,6 +193,31 @@ def test_the_first_use_records_the_profile_and_keeps_the_settings(profile):
     profile.provider().shutdown()
     assert profile.config() == {"space": "spc_personal", "owners": ["telegram:42"], "home": str(profile.home)}
     assert MirabaseMemoryProvider().is_available()
+
+
+def test_sessions_that_start_at_once_all_record_the_profile(profile):
+    threads = 4
+    settings, at_once = profile.config(), Barrier(threads)
+
+    def claim(_: int) -> None:
+        for _ in range(25):
+            at_once.wait(timeout=5)
+            _config.claim(profile.home, settings)
+
+    with ThreadPoolExecutor(threads) as pool:
+        list(pool.map(claim, range(threads)))
+    assert profile.config() == {**settings, "home": str(profile.home)}
+    assert [path.name for path in (profile.home / "mirabase").iterdir()] == ["config.json"]
+
+
+@pytest.mark.parametrize("home", ["", None])
+def test_an_empty_home_counts_as_a_missing_one(server, profile, tmp_path, home):
+    profile.configure(space="spc_personal", home=home)
+    assert MirabaseMemoryProvider().is_available()
+    profile.provider().shutdown()
+    assert profile.config()["home"] == str(profile.home)
+    use(copy_of(profile, tmp_path / "copy").provider())
+    assert server.requests == []
 
 
 def test_a_copied_profile_recalls_saves_and_sends_nothing(server, unsent, tmp_path, monkeypatch):

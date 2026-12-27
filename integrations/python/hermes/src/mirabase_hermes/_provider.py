@@ -139,7 +139,7 @@ class MirabaseMemoryProvider(MemoryProvider):
             api_key=get_secret("MIRABASE_API_KEY"), base_url=get_secret("MIRABASE_API_URL") or None, max_retries=0
         ).space(self._space)
         outbox = Outbox(home / "mirabase" / "outbox.db")
-        if "home" not in config:
+        if not config.get("home"):
             # First use here. A copy may have brought turns of the original's Space along.
             outbox.keep_only(self._space)
             _config.claim(home, config)

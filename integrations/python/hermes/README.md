@@ -64,8 +64,9 @@ calls, tool results and interrupted turns are not sent.
 
 **Profiles.** Each profile uses the one Space its own config names. At the first use, the provider adds the profile's
 folder to that file as `"home"`. In a copied or imported profile the two do not match: memory is off there and nothing
-is sent, not even turns the original left unsent. Hermes then says so. Name another Space in the copy, or keep the same
-one to share it, and remove the `"home"` line to turn memory on. Do the same after you move a profile to another folder.
+is sent, not even turns the original left unsent. A Hermes newer than 0.19.0 then says so; 0.19.0 only writes a debug
+log line, so memory is off there without a message. Name another Space in the copy, or keep the same one to share it,
+and remove the `"home"` line to turn memory on. Do the same after you move a profile to another folder.
 
 - `hermes profile create --clone` and `--clone-all` copy `.env`, and with it the key. The clone starts without a Space;
   give it a key of its own too.
