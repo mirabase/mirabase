@@ -61,6 +61,7 @@ function fakeSpace() {
           path: change.path,
           created_at: "2026-12-24T00:00:00Z",
         }));
+      if (data.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
       return Response.json({ data, cursor: `c${seq}`, has_more: false });
     }
 
@@ -120,3 +121,24 @@ test("an expired cursor resyncs from the current files instead of stopping", asy
   assert.equal(space.reviewWrites.length, 1);
   assert.notEqual(store.cursor, "expired");
 });
+
+test("stopping before the first change still handles a change made while down, once", async () => {
+  const space = fakeSpace();
+  const store = memoryStore();
+  const first = new AbortController();
+  const seeding = runReviewer(space.reviewer, { store, signal: first.signal, log: () => {} });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  first.abort();
+  assert.equal(await seeding, 0);
+  assert.notEqual(store.cursor, undefined);
+  space.write(DRAFT_PATH, "# Launch plan\n\nLaunch on Friday.\n", "writer");
+  assert.equal(await runReviewer(space.reviewer, { store, maxReviews: 1, log: () => {} }), 1);
+  assert.equal(space.reviewWrites.length, 1);
+  const again = new AbortController();
+  const rerun = runReviewer(space.reviewer, { store, signal: again.signal, log: () => {} });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  again.abort();
+  assert.equal(await rerun, 0);
+  assert.equal(space.reviewWrites.length, 1);
+});
+
