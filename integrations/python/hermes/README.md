@@ -54,8 +54,9 @@ A search that fails or takes longer than 3 seconds recalls nothing, and three fa
 **Save.** After a turn, your message and the final reply are written to `mirabase/outbox.db` in the profile's home,
 readable only by you, and sent to Mirabase in the background. A turn is removed from the file once it is stored, so
 closing Hermes or losing the connection does not lose it: what is left is sent later, or at the next start, and is
-stored once. After 7 days, or beyond 1,000 turns, the oldest are dropped. Hermes tells you when turns are dropped and
-when Mirabase rejects the key.
+stored once. A turn Mirabase fails on five times lets the later ones go first and is tried again after them. After 7
+days, or beyond 1,000 turns, the oldest are dropped. Hermes tells you when turns are dropped, with the reason if
+Mirabase refused one, and when Mirabase rejects the key.
 
 **What leaves your machine:** your message (also as the search before a turn), the final reply, their time and the
 session id. Before anything is written to the outbox or sent, keys, passwords and phone numbers that Hermes's redaction

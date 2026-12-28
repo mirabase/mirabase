@@ -170,10 +170,11 @@ class MirabaseMemoryProvider(MemoryProvider):
         if self._problem is not None and not self._told:
             self._told = True
             self._tell(f"Mirabase is not saving this conversation: {self._problem} Unsaved turns are kept for 7 days.")
-        dropped = 0 if self._told_dropped else self._outbox.dropped()
+        dropped, reason = (0, None) if self._told_dropped else self._outbox.dropped()
         if dropped:
             self._told_dropped = True
-            self._tell(f"Mirabase memory: {dropped} unsaved turn{'s were' if dropped > 1 else ' was'} dropped.")
+            why = f" Mirabase refused {'at least one' if dropped > 1 else 'it'}: {reason}" if reason else ""
+            self._tell(f"Mirabase memory: {dropped} unsaved turn{'s were' if dropped > 1 else ' was'} dropped.{why}")
             self._outbox.forget_dropped(dropped)
 
     def _tell(self, text: str) -> None:
@@ -269,13 +270,13 @@ class MirabaseMemoryProvider(MemoryProvider):
         except MirabaseError as error:
             if error.status in _INVALID:
                 _log.warning("Mirabase refused a turn, which is dropped: %s", error)
-                self._outbox.drop(turn)
+                self._outbox.refused(turn, str(error))
                 return True
             if error.status in _REJECTED and self._problem is None:
                 self._problem = str(error).rstrip(".") + "."
                 self._told = False
             _log.warning("Mirabase could not store a turn yet: %s", error)
-            self._outbox.put_back(turn)
+            self._outbox.put_back(turn, failed=error.status == 500)
             return False
         self._outbox.stored(turn)
         self._problem = None

@@ -1,5 +1,6 @@
 import json
 import shutil
+import sqlite3
 import stat
 import subprocess
 import time
@@ -242,7 +243,7 @@ def test_a_copy_with_a_space_of_its_own_leaves_the_originals_turns_alone(server,
     use(copy.provider())
     [sent] = [request for request in server.requests if request.path.endswith("/ingest")]
     assert sent.path == ingest("spc_copy") and b"salary" not in sent.body
-    assert not copy.outbox().pending("spc_personal") and copy.outbox().dropped() == 0
+    assert not copy.outbox().pending("spc_personal") and copy.outbox().dropped() == (0, None)
     assert copy.config()["home"] == str(copy.home)
 
 
@@ -391,7 +392,63 @@ def test_a_turn_the_service_refuses_does_not_hold_up_the_next(server, profile):
     eventually(lambda: len(server.to("POST", ingest("spc_personal"))) == 2)
     manager.on_turn_start(3, "Hello")
     manager.shutdown_all()
-    assert profile.notices == ["Mirabase memory: 1 unsaved turn was dropped."]
+    [notice] = profile.notices
+    assert notice.startswith("Mirabase memory: 1 unsaved turn was dropped. Mirabase refused it: ")
+    assert "validation_error" in notice
+
+
+def test_the_reason_for_a_refused_turn_is_told_at_the_next_start(server, profile):
+    server.route("POST", ingest("spc_personal"), api_error(422, "validation_error"))
+    manager = profile.open()
+    manager.sync_all("First.", "One.")
+    manager.shutdown_all()
+    manager = profile.open("s2")
+    manager.on_turn_start(1, "Hello")
+    assert "validation_error" in profile.notices[0]
+    manager.shutdown_all()
+    # Told once: a turn dropped later for another reason does not repeat it.
+    assert profile.outbox().dropped() == (0, None)
+
+
+def test_a_turn_that_always_fails_lets_the_later_ones_go_first(server, profile):
+    server.route(
+        "POST",
+        ingest("spc_personal"),
+        lambda request: api_error(500, "internal_error") if b"first" in request.body else {"json": receipt},
+    )
+    for session in ("first", "second"):
+        profile.outbox().add("spc_personal", {**BATCH, "session_id": session})
+    tries = _outbox.TRIES_BEFORE_LATER_TURNS
+    manager = profile.open()
+    eventually(lambda: len(server.to("POST", ingest("spc_personal"))) >= tries + 2)
+    manager.shutdown_all()
+    sent = server.to("POST", ingest("spc_personal"))
+    # It is kept, and tried again as the same write.
+    assert [body(r)["session_id"] for r in sent[: tries + 2]] == ["first"] * tries + ["second", "first"]
+    assert len({r.headers["Idempotency-Key"] for r in sent}) == 2
+    assert profile.outbox().pending("spc_personal") and profile.outbox().dropped() == (0, None)
+
+
+def test_an_outage_does_not_change_the_order(server, profile, monkeypatch):
+    monkeypatch.setattr(_provider, "_LAST_RETRY_SECONDS", 0.02)
+    for _ in range(_outbox.TRIES_BEFORE_LATER_TURNS + 2):
+        server.queue("POST", ingest("spc_personal"), api_error(503, "unavailable"))
+    server.route("POST", ingest("spc_personal"), {"json": receipt})
+    for session in ("first", "second"):
+        profile.outbox().add("spc_personal", {**BATCH, "session_id": session})
+    manager = profile.open()
+    eventually(lambda: not profile.outbox().pending("spc_personal"))
+    manager.shutdown_all()
+    assert [body(r)["session_id"] for r in server.to("POST", ingest("spc_personal"))[-2:]] == ["first", "second"]
+
+
+def test_an_outbox_from_before_tries_were_counted_still_works(profile):
+    outbox = profile.outbox()
+    outbox.add("spc_personal", BATCH)
+    with sqlite3.connect(profile.home / "mirabase" / "outbox.db") as db:
+        db.execute("ALTER TABLE turns DROP COLUMN tries")
+    turn = profile.outbox().take("spc_personal")
+    assert turn is not None and turn.batch == BATCH
 
 
 def test_dropped_turns_are_told_once_and_the_rest_at_the_next_start(server, profile, monkeypatch):
@@ -415,15 +472,15 @@ def test_turns_beyond_the_limits_are_dropped_and_counted(profile, monkeypatch):
     outbox = profile.outbox()
     for n in range(3):
         outbox.add("spc_personal", {**BATCH, "session_id": f"s{n}"})
-    assert outbox.dropped() == 1
+    assert outbox.dropped() == (1, None)
     oldest = outbox.take("spc_personal")
     assert oldest is not None and oldest.batch["session_id"] == "s1"
     monkeypatch.setattr(_outbox, "MAX_AGE_SECONDS", 0.0)
     time.sleep(0.01)
     assert outbox.take("spc_personal") is None
-    assert outbox.dropped() == 3
+    assert outbox.dropped() == (3, None)
     outbox.forget_dropped(3)
-    assert outbox.dropped() == 0
+    assert outbox.dropped() == (0, None)
 
 
 def test_a_turn_is_sent_by_one_process_at_a_time_and_only_to_its_space(profile, monkeypatch):
