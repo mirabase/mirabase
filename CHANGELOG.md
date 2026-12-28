@@ -23,6 +23,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Migrations
+
+This release needs a stop-the-world upgrade: core migration 25 `account-memory-default-space` is not declared backward
+compatible, so `node dist/migrate-rolling.js` refuses it. Stop every engine process, run `node dist/migrate.js`, then
+start the new version. The migration replaces one database function, `assert_one_active_default_space`: the hidden Space
+that holds a person's account memories no longer counts as a Space that needs a default beside it. It reads and changes
+no rows, so it takes no time worth planning for. An engine from before it refuses to start on the migrated database.
+
 ### Added
 
 - `@mirabase/opencode` (`integrations/js/opencode/`, in development, #423): an OpenCode plugin that gives every
@@ -69,6 +77,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   for good. Its reply says so and carries `restorable: false`, and the descriptions of `mira_forget`,
   `mira.memory.forget` and `mira.memory.restore`, the forget line in the instructions and the docs name the exception
   (#512).
+- MCP: a caller that is only a `viewer` in every Space its key reaches is no longer shown tools it cannot use.
+  `tools/list` on `/mcp`, `/mcp/full` and `/mcp/lean` and the handshake instructions went by the key's capabilities
+  alone, so a key that may write listed the write tools and calls to them were refused with 403. These tools are now
+  left out. A person who is only a viewer keeps the tools that work on their own account memory. A caller that is owner
+  or editor of at least one of its Spaces gets the same list as before, and which tools can be called has not changed.
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
   repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
 - `@mirabase/migrate`: `agents` no longer takes a version, an address or an amount at the start of a line for a numbered
@@ -90,6 +103,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- A person who owns no Space can save account memories. `POST /v2/memories` with `scope: "account"`, and
+  `mira.memory.remember` over MCP, answered 500 `internal_error` for everyone added with `POST /v2/principals` or on the
+  console's Members page until they owned a Space, also when they were an editor of someone else's. Saving one still
+  gives them no Space of their own: `default` resolves as before, and the first Space they create is their default.
 
 ## [0.12.0] - 2026-12-26
 
