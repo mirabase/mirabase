@@ -149,7 +149,7 @@ Agent 按路径写入文件，每次写入都保留一个版本。Mirabase 解�
 <a id="what-does-mirabase-cost-to-run"></a>
 ### 运行 Mirabase 要花多少钱？
 
-引擎没有许可费，你只需承担机器和所接入模型的费用。本地模型没有按次费用（[使用本地模型](../local-models.md)）。Mirabase Cloud 的免费版无需绑卡，配额用完时停止需要该配额的操作，不会转为收费；付费套餐尚未开放。当前配额和价格见 [mirabase.io/pricing](https://mirabase.io/zh/pricing)。
+引擎没有许可费，你只需承担机器和所接入模型的费用。本地模型没有按次费用（[使用本地模型](local-models.md)）。Mirabase Cloud 的免费版无需绑卡，配额用完时停止需要该配额的操作，不会转为收费；付费套餐尚未开放。当前配额和价格见 [mirabase.io/pricing](https://mirabase.io/zh/pricing)。
 
 <a id="will-i-run-into-usage-limits"></a>
 ### 会遇到用量限制吗？
