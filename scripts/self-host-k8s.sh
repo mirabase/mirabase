@@ -46,6 +46,35 @@ while [ $# -gt 0 ]; do
     *) ARGS+=("$1"); shift ;;
   esac
 done
+
+usage() { sed -n '2,/^set /p' "$0" | sed -n 's/^# \{0,1\}//p'; }
+
+# `--help` after a command, and a word the command does not take, are answered here, before kubectl is called:
+# `backup --help` used to stop the engine and make a backup, and `backup --onlin` did the same without a word.
+for arg in ${ARGS[@]+"${ARGS[@]}"}; do
+  case "$arg" in -h|--help) usage; exit 0 ;; esac
+done
+case "$COMMAND" in
+  doctor|backup)
+    [ ${#ARGS[@]} -eq 0 ] || die "$COMMAND: unexpected argument '${ARGS[0]}' (see --help)" ;;
+  restore)
+    [ ${#ARGS[@]} -le 1 ] || die "restore: unexpected argument '${ARGS[1]}' (see --help)" ;;
+  reindex)
+    expect_tenant=no
+    for arg in ${ARGS[@]+"${ARGS[@]}"}; do
+      if [ "$expect_tenant" = yes ]; then expect_tenant=no; continue; fi
+      case "$arg" in
+        --all) ;;
+        --tenant) expect_tenant=yes ;;
+        --tenant=*) ;;
+        *) die "reindex: unexpected argument '$arg' (see --help)" ;;
+      esac
+    done
+    [ "$expect_tenant" = no ] || die "reindex: --tenant needs a tenant id" ;;
+  -h|--help|"") usage; exit 0 ;;
+  *) die "usage: scripts/self-host-k8s.sh [doctor|backup|restore|reindex] [--release NAME] [--namespace NS]" ;;
+esac
+
 [[ $RELEASE =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "--release: a Helm release name (lower-case letters, digits, hyphens)"
 
 kc() {
@@ -489,6 +518,5 @@ case "$COMMAND" in
   backup) backup ;;
   restore) restore ;;
   reindex) reindex ;;
-  -h|--help|"") sed -n '2,/^set /p' "$0" | sed -n 's/^# \{0,1\}//p' ;;
   *) die "usage: scripts/self-host-k8s.sh [doctor|backup|restore|reindex] [--release NAME] [--namespace NS]" ;;
 esac
