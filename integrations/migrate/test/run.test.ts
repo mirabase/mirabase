@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -440,6 +440,66 @@ describe("the state file", () => {
     reopened.record({ k: "earlier", d: "a" });
     expect(reopened.recordCount(item)).toBe(6);
     expect(StateLog.read(file).recordCount(item)).toBe(6);
+  });
+
+  test.each([
+    ["cut short", '{"k":"b","sid":"x', ["a"]],
+    ["cut short inside a character", Buffer.from('{"k":"b","sid":"é').subarray(0, -1), ["a"]],
+    ["cut short and followed by a newline", '{"k":"b","sid":"x\n', ["a"]],
+    ["that lacks only its newline", '{"k":"b"}', ["a", "b"]],
+  ])("a last line %s does not spoil what an import or undo writes next", (_, tail, kept) => {
+    const file = join(tmp(), "state.json");
+    const keys = () => [...StateLog.read(file).records()].map((record) => record.k);
+    ledger(file).record({ k: "a" });
+    appendFileSync(file, tail);
+    const bytes = readFileSync(file);
+    expect(keys()).toEqual(kept);
+    expect(readFileSync(file)).toEqual(bytes);
+
+    const state = ledger(file);
+    state.record({ k: "c" });
+    state.record({ k: "d" });
+    expect(keys()).toEqual([...kept, "c", "d"]);
+
+    writeFileSync(file, bytes);
+    const read = StateLog.read(file);
+    for (const key of kept) read.appendUndone(key);
+    read.appendUndone("c");
+    expect(keys()).toEqual([]);
+  });
+
+  test.each([
+    ["without its newline", (header: string) => header.trimEnd()],
+    ["after a byte order mark", (header: string) => `\uFEFF${header}`],
+  ])("a header %s is kept when the first record is written", (_, change) => {
+    const file = join(tmp(), "state.json");
+    ledger(file);
+    writeFileSync(file, change(readFileSync(file, "utf8")));
+    ledger(file).record({ k: "a" });
+    expect([...StateLog.read(file).records()]).toEqual([{ k: "a" }]);
+  });
+
+  test("a write that failed halfway does not spoil the next one", () => {
+    const file = join(tmp(), "state.json");
+    const state = ledger(file);
+    state.record({ k: "a" });
+    // A folder in the log's place makes the write fail; the cut line stands for what a full disk leaves.
+    renameSync(file, `${file}.aside`);
+    mkdirSync(file);
+    expect(() => state.record({ k: "b" })).toThrow();
+    rmdirSync(file);
+    renameSync(`${file}.aside`, file);
+    appendFileSync(file, '{"k":"b');
+    state.record({ k: "b" });
+    expect([...StateLog.read(file).records()]).toEqual([{ k: "a" }, { k: "b" }]);
+  });
+
+  test("a line cut short before the last one is refused", () => {
+    const file = join(tmp(), "state.json");
+    ledger(file);
+    appendFileSync(file, '{"k":"a\n{"k":"b"}\n');
+    expect(() => ledger(file)).toThrow("line 2 is not valid JSON");
+    expect(() => StateLog.read(file)).toThrow("line 2 is not valid JSON");
   });
 
   test("counts the records written when a version 1 log is upgraded", () => {
