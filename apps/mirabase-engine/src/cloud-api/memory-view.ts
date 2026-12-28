@@ -60,6 +60,8 @@ export type MemoryListQuery = {
    * same empty list as one without memories.
    */
   readonly entryId?: string
+  /** Internal to file cards. The ungrouped list must describe this version, even before the next extraction. */
+  readonly cardVersionId?: string
   /**
    * Only memories whose text contains this string (case-insensitive literal match, not semantic search; for that use
    * `search` with `include: ["memory"]`).
@@ -286,6 +288,7 @@ type FactBranchInput = {
   readonly spaceId?: string | undefined
   /** Only facts of entries in these Spaces (retrieval reads several at once). */
   readonly spaceIds?: readonly string[]
+  readonly cardVersionId?: string | undefined
   /** Adds the `cell` and `statement_key` columns used for grouping. */
   readonly grouping?: boolean
   /** Excludes facts under an effective dormant mark (`RECENT.md`). */
@@ -297,6 +300,23 @@ type FactBranchInput = {
   readonly createdWithin?: string
   /** Reads the facts as they stood at a moment. The admission clause is unchanged; this only narrows and relabels. */
   readonly at?: MemoryAsOf | undefined
+}
+
+/**
+ * A fact can need several quotes. Each must still support it in the version the card describes, even when the
+ * extraction ledger lags behind. A restatement retires old quotes, which neither support nor veto the new wording.
+ * Use the ledger for legacy facts without provenance or a version on the source.
+ */
+function cardFactSql(params: unknown[], versionId: string): string {
+  const version = `$${params.push(versionId)}`
+  return `(
+    SELECT CASE WHEN count(*) = 0 THEN ledger.version_id = ${version}
+                ELSE COALESCE(bool_and(p.state = 'live' AND COALESCE(p.version_id, ledger.version_id) = ${version})
+                              FILTER (WHERE p.state <> 'retired'), FALSE) END
+      FROM memory_provenance p
+     WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
+       AND p.entry_id = e.id AND p.origin = 'source'
+  )`
 }
 
 /**
@@ -356,6 +376,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     // Distilled from text a newer write replaced, whose own processing failed: in no list, search or profile until the
     // new text is processed. The read by id, and with it every action on the memory, still finds it.
     ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`]),
+    ...(input.cardVersionId === undefined ? [] : [cardFactSql(params, input.cardVersionId)]),
     ...(input.createdWithin === undefined ? [] : [`f.created_at > now() - ${input.createdWithin}`]),
     ...asOfEntryClauses(at, "f.created_at"),
     ...(at === undefined ? [] : [
@@ -783,7 +804,7 @@ function listBranches(params: unknown[], auth: AuthContext, query: MemoryListQue
     ? [ungroupedBranch(accountBranch(params, auth, undefined), grouped)] : []
   const entries = ungroupedBranch(entryBranch(params, auth, { spaceId, at }), grouped)
   const moment = asOfCtes(params, auth, at, { spaceId })
-  if (!grouped) return { ctes: moment, branches: [...account, entries, factBranch(params, auth, { spaceId, at })] }
+  if (!grouped) return { ctes: moment, branches: [...account, entries, factBranch(params, auth, { spaceId, at, cardVersionId: query.cardVersionId })] }
   const facts = groupedFactSql(params, auth, { spaceId, at })
   return { ctes: [...moment, ...facts.ctes], branches: [...account, entries, ...facts.branches] }
 }

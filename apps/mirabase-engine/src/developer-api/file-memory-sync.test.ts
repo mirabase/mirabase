@@ -171,7 +171,104 @@ function rewordingDistiller(): FactExtractor {
 
 const PLAN = (ttl: number, extra = "") => `# Cache plan\n\nThe Redis cache TTL is ${String(ttl)} seconds.\nThe session store uses Postgres.\n${extra}`
 
+/** Publish an edit without running the next distillation. */
+async function publishEdit(o: Opened, path: string, text: string): Promise<string> {
+  const { entry, version } = await write(o, path, text)
+  const published = async () => (await o.fixture.admin.query(
+    "SELECT 1 FROM entries WHERE id = $1 AND current_version_id = $2", [entry, version],
+  )).rows.length === 1
+  for (let step = 0; step < 30 && !await published(); step++) {
+    expect(await processOneJob(o.fixture.engine, undefined, { classes: [0] })).toBe(true)
+  }
+  expect(await published()).toBe(true)
+  return version
+}
+
 describe("file → memory sync matrix", () => {
+  test("a file card keeps only facts supported by the version it describes while extraction catches up", async () => {
+    const o = await open()
+    const path = "/launch.md"
+    const oldDate = "The product launch is on March 3."
+    const newDate = "The product launch is on April 8."
+    const unchanged = "The session store uses Postgres."
+    const { entry, version } = await sync(o, path, oldDate + "\n" + unchanged)
+    const reviewed = (await memories(o)).find((item) => item.entry_id === entry && item.text === oldDate)
+    if (!reviewed) throw new Error("missing launch memory")
+    const review = `/v2/memories/${encodeURIComponent(reviewed.id)}`
+    if (reviewed.status === "candidate") await ok(o, "POST", review + "/review", { decision: "confirm" })
+    const routes = [`/v2/entries/${entry}/card`, `/v2/spaces/${TREE_SPACE}/files/card?path=${encodeURIComponent(path)}`]
+    const facts = async (route: string, expectedVersion: string) => {
+      const card = await ok(o, "GET", route)
+      expect(card["version_id"]).toBe(expectedVersion)
+      return (card["key_facts"] as { text: string }[]).map((item) => item.text).sort()
+    }
+    for (const route of routes) expect(await facts(route, version)).toEqual([oldDate, unchanged])
+    const next = await publishEdit(o, path, newDate + "\n" + unchanged)
+    expect(await ok(o, "GET", review)).toMatchObject({ text: oldDate, status: "confirmed" })
+    const support = await o.fixture.admin.query(
+      "SELECT state FROM memory_provenance WHERE entry_id = $1 AND memory_id = $2 AND origin = 'source'", [entry, reviewed.id],
+    )
+    expect(support.rows).toEqual([{ state: "stale" }])
+    for (const route of routes) expect.soft(await facts(route, next)).toEqual([unchanged])
+    await processUntilIdle(o.fixture.engine)
+    for (const route of routes) expect(await facts(route, next)).toEqual([newDate, unchanged])
+  }, 120_000)
+
+  test("a file card needs both quotes when only one states the date", async () => {
+    const scheduled = "The product launch has been scheduled."
+    const date = "The date is March 3."
+    const statement = "The product launch is on March 3."
+    const o = await open(ENV, {
+      configured: true,
+      extractFacts: async (prompt) => {
+        const { id } = promptEvent(prompt)
+        const sources = [scheduled, date].map(quote => ({ rawEventId: id, quote }))
+        const fact = { id: "launch", kind: "decision", statement, sources }
+        return { kind: "generated", json: JSON.stringify({ memoryFacts: [fact], episodeRelations: [] }) }
+      },
+    })
+    const path = "/launch.md"
+    const { entry } = await sync(o, path, scheduled + "\n" + date)
+    const route = `/v2/entries/${entry}/card`
+    expect((await ok(o, "GET", route))["key_facts"]).toMatchObject([{ text: statement }])
+    const version = await publishEdit(o, path, scheduled + "\nThe date is April 8.")
+    const rows = await o.fixture.admin.query(
+      `SELECT array_agg(state ORDER BY state) AS states FROM memory_provenance
+        WHERE entry_id = $1 AND origin = 'source' GROUP BY memory_id`, [entry],
+    )
+    expect(rows.rows).toEqual([{ states: ["live", "stale"] }])
+    expect(await ok(o, "GET", route)).toMatchObject({ version_id: version, key_facts: [] })
+  }, 120_000)
+
+  test("a file card accepts legacy sources for the extraction version but never an explicitly stale quote", async () => {
+    const o = await open()
+    const legacy = "The API is stable."
+    const unversioned = "The index is ready."
+    const stale = "The release is on Monday."
+    const retired = "The plan is final."
+    const { entry } = await sync(o, "/legacy.md", [legacy, unversioned, stale, retired].join("\n"))
+    const byText = new Map((await memories(o)).map(item => [item.text, item.id]))
+    expect(byText.size).toBe(4)
+    await o.fixture.admin.query("DELETE FROM memory_provenance WHERE entry_id = $1 AND memory_id = $2", [entry, byText.get(legacy)])
+    await o.fixture.admin.query(
+      `UPDATE memory_provenance SET version_id = NULL,
+              state = CASE memory_id WHEN $2 THEN 'stale' WHEN $3 THEN 'retired' ELSE 'live' END
+        WHERE entry_id = $1`, [entry, byText.get(stale), byText.get(retired)],
+    )
+    // A previous quote retired by a restatement does not veto the remaining live source.
+    await o.fixture.admin.query(
+      `INSERT INTO memory_provenance (tenant, memory_kind, memory_id, entry_id, quote_hash, state, reason)
+       SELECT tenant, memory_kind, $2, entry_id, quote_hash, 'retired', 'restated' FROM memory_provenance
+        WHERE entry_id = $1 AND memory_id = $3`, [entry, byText.get(unversioned), byText.get(retired)],
+    )
+    const route = `/v2/entries/${entry}/card`
+    const card = await ok(o, "GET", route)
+    expect((card["key_facts"] as { text: string }[]).map(item => item.text).sort()).toEqual([legacy, unversioned])
+    expect(await texts(o, entry)).toEqual([legacy, unversioned, retired, stale])
+    const version = await publishEdit(o, "/legacy.md", "The release is on Thursday.")
+    expect(await ok(o, "GET", route)).toMatchObject({ version_id: version, key_facts: [] })
+  }, 120_000)
+
   test("create: an English design doc yields English memories about the document, without classification", async () => {
     const o = await open()
     const { entry, version } = await sync(o, "/docs/plan.md", PLAN(300))

@@ -28,8 +28,8 @@ import { describedVersionId, readDeveloperEntry, type DeveloperEntry } from "./d
  * - the Entry itself is read with `readDeveloperEntry` (read roots, Space narrowing, metadata scope, agent-private
  *   memories), after the route has resolved the path or id under the same rules as `GET files` / `GET /v2/entries/{id}`;
  * - the outline and table are read with the version-visibility reads of the text and table views;
- * - `key_facts` is `GET /v2/memories?entry_id=` (`listDeveloperMemories`), so a memory the caller could not list is not
- *   on the card;
+ * - `key_facts` uses the visibility of `GET /v2/memories?entry_id=` (`listDeveloperMemories`). A file also checks
+ *   that the version described by the card supports the fact;
  * - every `related` Entry is read again with `readDeveloperEntry`; one the caller cannot read is left out, not named.
  *
  * The card describes the version search serves (`current_version_id`), falling back to the latest while the first
@@ -204,7 +204,9 @@ export async function readFileCard(engine: Engine, auth: AuthContext, entry: Dev
   // and outline were made from the unmasked text, so they are withheld rather than shown.
   const withheld = (await conversationsWithForgetRequests(engine, auth, [entry])).has(entry.id)
   const outline = withheld ? undefined : await readVisibleDocumentOutline(db, auth, entry.id, versionId)
-  const memories = await listDeveloperMemories(engine, auth, { limit: CARD_KEY_FACTS, entryId: entry.id })
+  const memories = await listDeveloperMemories(engine, auth, {
+    limit: CARD_KEY_FACTS, entryId: entry.id, ...(entry.source_type === "file" ? { cardVersionId: versionId } : {}),
+  })
   const memory = await readMemoryProcessing(db, distillAvailability(engine), { tenant: auth.tenant_id, entryId: entry.id, versionId })
   const memoryState = memory === undefined ? "none" : forAudience(memory, auth).state
   const pending = !withheld && entry.summary === undefined && await summaryPending(db, engine, auth, entry)

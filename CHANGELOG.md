@@ -49,6 +49,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- File cards now limit `key_facts` to memories supported by the displayed file version. A changed date can be
+  absent until the next extraction. The memory's review status stays available separately (#698).
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and

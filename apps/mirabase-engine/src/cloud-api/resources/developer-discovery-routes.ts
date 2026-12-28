@@ -194,7 +194,7 @@ unreadable at every moment, and a forgotten memory never comes back.
 
 \`GET .../files/card?path=\` (and \`GET /v2/entries/{id}/card\`) tells you what a file holds without reading it:
 \`summary\` (also on \`view=meta\`), \`outline\` (headings with \`anchor.char_start\`, usable as the \`offset\` of a text
-read), up to 20 \`key_facts\` (the memories \`GET /v2/memories?entry_id=\` lists to you), \`table\` (columns with types and
+read), up to 20 \`key_facts\` (visible memories supported by the version on the card), \`table\` (columns with types and
 the row count), \`related\` files (\`copied_from\`, \`superseded_by\`, \`supersedes\`, \`derived_from\`; ones you cannot
 read are left out) and \`state\`: \`card_complete\` is false while a part is still being produced, and \`outline:
 "not_recorded"\` means the file was parsed before outlines were recorded (reprocess it). Nothing is generated on read.
