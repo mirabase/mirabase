@@ -42,6 +42,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- CLI: `mirabase unmount`, `mirabase version` (`--version`) and `mirabase help` (`-h`/`--help`) now reject unknown flags
+  and unexpected operands with exit code 2 (keeping `mirabase help <command>` working for known commands), `unmount`
+  accepts `--` and resolves `-`-prefixed relative paths before calling `fusermount`, and `version --help` prints its
+  usage.
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

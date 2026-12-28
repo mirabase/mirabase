@@ -7,11 +7,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -117,9 +119,11 @@ func main() {
 	case "completion":
 		code, err = cmdCompletion(args, os.Stdout)
 	case "version", "--version":
-		fmt.Println("mirabase " + version)
-	case "help", "-h", "--help":
-		fmt.Println(usage)
+		err = cmdVersion(args)
+	case "help":
+		err = cmdHelp(args)
+	case "-h", "--help":
+		err = cmdHelpFlag(args)
 	default:
 		fmt.Fprintf(os.Stderr, "mirabase: unknown command %q\n\n%s\n", os.Args[1], usage)
 		os.Exit(2)
@@ -376,18 +380,77 @@ func noticeIgnored() {
 		ignore.DefaultsSummary, ignore.SecretsSummary, ignore.FileName)
 }
 
+// parseFlagless parses a command that defines no flags of its own, handling -h/--help and --.
+func parseFlagless(name, usageText string, args []string) (pos []string, helped bool, err error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Println(usageText)
+			return nil, true, nil
+		}
+		return nil, false, usageError{fmt.Errorf("%w\n\n%s", err, usageText)}
+	}
+	return fs.Args(), false, nil
+}
+
+const versionUsage = "Usage: mirabase version\n\nPrint the version."
+
+func cmdVersion(args []string) error {
+	pos, helped, err := parseFlagless("version", versionUsage, args)
+	if err != nil || helped {
+		return err
+	}
+	if len(pos) != 0 {
+		return usageError{fmt.Errorf("unexpected argument %q\n\n%s", pos[0], versionUsage)}
+	}
+	fmt.Println("mirabase " + version)
+	return nil
+}
+
+func cmdHelp(args []string) error {
+	pos, helped, err := parseFlagless("help", usage, args)
+	if err != nil || helped {
+		return err
+	}
+	switch len(pos) {
+	case 0:
+		fmt.Println(usage)
+		return nil
+	case 1:
+		if slices.Contains(commandNames(nil), pos[0]) {
+			fmt.Println(usage)
+			return nil
+		}
+		return usageError{fmt.Errorf("unknown command %q\n\n%s", pos[0], usage)}
+	default:
+		return usageError{fmt.Errorf("unexpected argument %q\n\n%s", pos[1], usage)}
+	}
+}
+
+func cmdHelpFlag(args []string) error {
+	pos, helped, err := parseFlagless("help", usage, args)
+	if err != nil || helped {
+		return err
+	}
+	if len(pos) != 0 {
+		return usageError{fmt.Errorf("unexpected argument %q\n\n%s", pos[0], usage)}
+	}
+	fmt.Println(usage)
+	return nil
+}
+
 const unmountUsage = "Usage: mirabase unmount <dir>\n\nUnmount a directory mounted with mirabase mount."
 
 func cmdUnmount(args []string) error {
-	// Only the flags ask for help: <dir> is a path, so "unmount help" unmounts ./help, as "mount help" mounts it.
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println(unmountUsage)
-		return nil
+	pos, helped, err := parseFlagless("unmount", unmountUsage, args)
+	if err != nil || helped {
+		return err
 	}
-	if len(args) != 1 {
+	if len(pos) != 1 {
 		return usageError{errors.New("usage: mirabase unmount <dir>")}
 	}
-	return unmount(args[0])
+	return unmount(pos[0])
 }
 
 // workspaceDirHelp says how a local directory maps to a Space and when its changes reach main; sync and mount share it.

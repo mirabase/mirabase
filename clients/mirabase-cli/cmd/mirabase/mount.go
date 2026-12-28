@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,10 +28,22 @@ func workspaceHasPending(sd string) (int, error) {
 	return len(ops), err
 }
 
+// unmountTarget keeps a relative name starting with "-" from being parsed as an option by fusermount.
+func unmountTarget(dir string) string {
+	if !strings.HasPrefix(dir, "-") {
+		return dir
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return "." + string(filepath.Separator) + dir
+}
+
 func unmount(dir string) error {
+	target := unmountTarget(dir)
 	for _, tool := range []string{"fusermount3", "fusermount"} {
 		if p, err := exec.LookPath(tool); err == nil {
-			out, err := exec.Command(p, "-u", "-z", dir).CombinedOutput()
+			out, err := exec.Command(p, "-u", "-z", target).CombinedOutput()
 			if err != nil {
 				return fmt.Errorf("%s: %w: %s", tool, err, out)
 			}
