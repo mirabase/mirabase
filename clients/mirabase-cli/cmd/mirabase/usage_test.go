@@ -47,6 +47,15 @@ func TestUsageErrorsExitWith2(t *testing.T) {
 		{"mount without space", func() error { return cmdMount(ctx, []string{"dir"}) }},
 		{"unmount without dir", func() error { return cmdUnmount(nil) }},
 		{"unmount two dirs", func() error { return cmdUnmount([]string{"a", "b"}) }},
+		{"unmount unknown flag", func() error { return cmdUnmount([]string{"--bogus"}) }},
+		{"unmount dir with trailing unknown flag", func() error { return cmdUnmount([]string{"dir", "--bogus"}) }},
+		{"version unknown flag", func() error { return cmdVersion([]string{"--bogus"}) }},
+		{"version extra operand", func() error { return cmdVersion([]string{"extra"}) }},
+		{"help unknown flag", func() error { return cmdHelp([]string{"--bogus"}) }},
+		{"help unknown command", func() error { return cmdHelp([]string{"notacommand"}) }},
+		{"help known command plus extra operand", func() error { return cmdHelp([]string{"sync", "extra"}) }},
+		{"help flag unknown flag", func() error { return cmdHelpFlag([]string{"--bogus"}) }},
+		{"help flag extra operand", func() error { return cmdHelpFlag([]string{"extra"}) }},
 		{"branch without subcommand", func() error { return cmdBranch(ctx, nil) }},
 		{"branch unknown subcommand", func() error { return cmdBranch(ctx, []string{"bogus", "--space", "s"}) }},
 		{"branch without space", func() error { return cmdBranch(ctx, []string{"list"}) }},
@@ -183,6 +192,39 @@ func TestUnmountHelpWordIsADirectory(t *testing.T) {
 	var usage usageError
 	if err == nil || errors.As(err, &usage) {
 		t.Fatalf("unmount help (nothing mounted): error %v, want an unmount error", err)
+	}
+}
+
+func TestUnmountDoubleDashAllowsDashPrefixedDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	err := cmdUnmount([]string{"--", "-dash-dir"})
+	var usage usageError
+	if err == nil || errors.As(err, &usage) {
+		t.Fatalf("unmount -- -dash-dir: error %v, want an unmount error rather than usage error", err)
+	}
+}
+
+func TestVersionAndHelpCommands(t *testing.T) {
+	var err error
+	out := captureStdout(t, func() { err = cmdVersion(nil) })
+	if err != nil || strings.TrimSpace(out) != "mirabase "+version {
+		t.Fatalf("version: err=%v out=%q", err, out)
+	}
+	for _, arg := range []string{"--help", "-h"} {
+		out = captureStdout(t, func() { err = cmdVersion([]string{arg}) })
+		if err != nil || !strings.Contains(out, "Usage: mirabase version") {
+			t.Fatalf("version %s: err=%v out=%q", arg, err, out)
+		}
+	}
+	for _, args := range [][]string{nil, {"--help"}, {"-h"}, {"sync"}, {"version"}} {
+		out = captureStdout(t, func() { err = cmdHelp(args) })
+		if err != nil || !strings.Contains(out, "Usage:") {
+			t.Fatalf("help %v: err=%v out=%q", args, err, out)
+		}
+	}
+	out = captureStdout(t, func() { err = cmdHelpFlag(nil) })
+	if err != nil || !strings.Contains(out, "Usage:") {
+		t.Fatalf("--help: err=%v out=%q", err, out)
 	}
 }
 
