@@ -27,7 +27,7 @@ project=${COMPOSE_PROJECT_NAME:-}
 args=("$@")
 has() { local a; for a in "${args[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
 case "$1" in
-  info) case "$*" in *MemTotal*) echo 8000000000 ;; *) echo 27.0.0 ;; esac ;;
+  info) case "$*" in *MemTotal*) [ -f "$state/mem_total" ] && cat "$state/mem_total" || echo 8000000000 ;; *) echo 27.0.0 ;; esac ;;
   version) echo 27.0.0 ;;
   compose)
     shift
@@ -204,6 +204,18 @@ echo "mine 4660 $pwd_real compose.quickstart.yml" >>"$state/running"
 echo "4660 key-mine" >>"$state/accepts"
 run doctor --starter
 expect 8c "the root key of Compose project 'mine' (read from its engine) is accepted by port 4660"
+
+# 8d. `doctor --starter` suggests compose.quickstart.small.yml when Docker has less than 6 GiB of memory.
+reset
+echo 3000000000 >"$state/mem_total"
+run doctor --starter
+expect 8d "docker compose -f compose.quickstart.yml -f compose.quickstart.small.yml up -d --wait"
+echo 1500000000 >"$state/mem_total"
+run doctor --starter
+expect 8d "small-memory starter profile needs 2 GiB (compose.quickstart.small.yml)"
+rm -f "$state/mem_total"
+run doctor --starter
+refuse 8d "compose.quickstart.small.yml"
 
 # 9. `upgrade-env` adds a key ring for showing API keys again once, keeps a line the operator wrote, and with
 # MIRABASE_KEY_REVEAL=off writes it commented out.

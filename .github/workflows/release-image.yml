@@ -238,6 +238,13 @@ jobs:
         run: |
           docker compose -f compose.quickstart.yml pull --quiet postgres embed-model embeddings
           timeout 180 scripts/quickstart-smoke.sh --down
+      - name: Small-memory starter profile on the built image
+        env:
+          MIRABASE_IMAGE: ${{ env.LOCAL }}
+          MIRABASE_EMBEDDING: hash
+        run: |
+          docker compose -f compose.quickstart.yml -f compose.quickstart.small.yml config >/dev/null
+          timeout 180 scripts/quickstart-smoke.sh -f compose.quickstart.small.yml --down
       - name: Export the checked image as a file (with SBOM and provenance)
         if: needs.plan.outputs.publish == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

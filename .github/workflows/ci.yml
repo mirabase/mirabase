@@ -859,6 +859,16 @@ jobs:
           node integrations/scripts/sdk.mjs
           pnpm -C examples --filter example-open-multi-agent install
           pnpm -C examples/open-multi-agent test:engine
+      - name: Small-memory starter profile (2 GiB total container limits, bundled embedding model)
+        env:
+          MIRABASE_IMAGE: mirabase-engine:ci
+        run: |
+          set -euo pipefail
+          rm -f .env
+          docker compose -f compose.quickstart.yml -f compose.quickstart.small.yml config >/dev/null
+          docker compose -f compose.quickstart.yml down --remove-orphans
+          docker volume rm mirabase-quickstart_pgdata mirabase-quickstart_storage >/dev/null 2>&1 || true
+          timeout 180 scripts/quickstart-smoke.sh -f compose.quickstart.small.yml --down
       - name: Remove the starter
         if: always()
         run: docker compose -f compose.quickstart.yml down -v
@@ -881,7 +891,7 @@ jobs:
           shellcheck --severity=warning \
             scripts/install.sh scripts/install.test.sh scripts/self-host.sh scripts/self-host-k8s.sh scripts/self-host-aws.sh \
             scripts/setup-models.sh scripts/lib/model-presets.sh scripts/lib/docker-check.sh \
-            scripts/self-host-smoke.sh scripts/self-host.test.sh scripts/quickstart-smoke.sh \
+            scripts/self-host-smoke.sh scripts/self-host.test.sh scripts/quickstart-smoke.sh scripts/measure-starter.sh \
             deploy/embeddings/fetch-model.sh \
             scripts/dev/setup.sh scripts/dev/stack.sh scripts/dev/start-api.sh scripts/dev-certs.sh \
             scripts/setup-hooks.sh scripts/hooks/lint.sh .githooks/pre-commit scripts/lib/fetch-ports.sh \

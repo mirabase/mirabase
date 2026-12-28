@@ -80,6 +80,35 @@ On its first start the engine (`dist/starter/main.js`) does what the [manual ste
 
 **Limits.** One engine process on one machine, and one disk with no replication. Exact dense search scores every chunk in the query's scope: in our test on an Apple M-series laptop with 1,024-dimension vectors, a warm query took tens of milliseconds at 50,000 chunks; the first query after a start reads and parses the vectors once and takes seconds, and the cache holds about 4 KB per chunk. A scope larger than `MIRABASE_PG_DENSE_MAX_POINTS` (50,000 by default) fails the dense branch and search reports a degraded, text-only result. In a Space with more files than that, a new file no longer hides an older near-identical one (`relations: "skipped"` in the version status), and editing or reprocessing a file brings back the older copy it had hidden. Past that, move to [Docker Compose](#docker-compose-one-machine) with the vector index.
 
+### Small machines
+
+When a machine has less than the 6 GiB the default starter asks for — an 8 GB laptop with other applications open, a 4 GB single-board computer, or a 2–4 GB cloud VM — start the starter with the small-memory overlay (`compose.quickstart.small.yml`):
+
+```bash
+docker compose -f compose.quickstart.yml -f compose.quickstart.small.yml up -d --wait
+```
+
+Its container memory limits add up to **2 GiB (2,048 MiB)**: `embeddings` 1,024 MiB, `engine` 704 MiB, `postgres` 256 MiB and `stub-model` 64 MiB. It keeps the bundled `Qwen3-Embedding-0.6B-Q8_0.gguf` model and produces identical vectors to the default starter (so switching profiles does not re-embed), lowering concurrency and buffer sizes instead of dropping features:
+
+- `embeddings` runs llama.cpp with `--ctx-size 1024 --batch-size 512 --ubatch-size 512 --parallel 1`.
+- `postgres` caps `shared_buffers=32MB`, `work_mem=2MB`, `maintenance_work_mem=32MB`, `max_connections=30` and `effective_cache_size=128MB`.
+- `engine` caps the V8 heap (`NODE_OPTIONS=--max-old-space-size=384`), runs one worker per lane (`MIRABASE_WORKERS=1`, `MIRABASE_ENRICH_WORKERS=1`, `MIRABASE_MEDIA_WORKERS=1`, `MIRABASE_DB_POOL_SIZE=7`), one document parser (`MIRABASE_EXTRACTION_THREADS=1`, `MIRABASE_EXTRACTION_MEMORY_MB=256`) and smaller embedding batches (`MIRABASE_EMBED_BATCH_LIMIT=4`, `MIRABASE_EMBED_MAX_INFLIGHT=1`).
+
+Measured with `scripts/measure-starter.sh -f compose.quickstart.small.yml` on Apple Silicon (`aarch64`, OrbStack, warm image and model cache, importing 200 Markdown files / 402 chunks):
+
+| Metric | Default starter (8.5 GiB limits) | Small profile (2 GiB limits) |
+|---|---|---|
+| Startup / first search | 14 s / 15 s | 14 s / 15 s |
+| 200 Markdown files indexed | 60 s (6.70 chunks/s) | 59 s (6.81 chunks/s) |
+| `embeddings` peak (working set / cgroup) | 558.5 / 805.8 MiB | 689.1 / 739.6 MiB |
+| `engine` peak (working set / cgroup) | 354.0 / 483.3 MiB | 217.5 / 389.3 MiB |
+| `postgres` peak (working set / cgroup) | 192.8 / 304.5 MiB | 162.2 / 256.0 MiB |
+| `stub-model` peak (working set / cgroup) | 21.7 / 99.6 MiB | 14.8 / 24.1 MiB |
+| Sum of container peaks (working set / cgroup) | 1,127.0 / 1,693.2 MiB | 1,083.6 / 1,409.0 MiB |
+| OOM kills or restarts | 0 | 0 |
+
+`./scripts/self-host.sh doctor --starter` suggests this overlay automatically when Docker reports less than 6 GiB of memory.
+
 ### The all-in-one image
 
 The `mirabase/mirabase` image runs the same starter in one container: the engine, PostgreSQL and the embedding model, with its data in one volume. Like the starter, it is for trying Mirabase, not for real data.
@@ -783,6 +812,7 @@ your parsing load sets the real numbers.
 | | Measured | Plan for |
 |---|---|---|
 | Memory at rest | engine 260 MiB, PostgreSQL 120 MiB, Qdrant 160 MiB, SeaweedFS 35 MiB: about 575 MiB; the embedding model adds about 1.5 GiB once it has embedded something (under 1 MiB when another embedder is configured) | 6 GiB for Docker with the bundled embedding model; 4 GiB with `MIRABASE_EMBEDDING=hash` or a hosted embedder |
+| Starter small-memory profile (`compose.quickstart.small.yml`) | 200 Markdown files (402 chunks) on arm64 with the bundled embedding model: working-set peak sum 1,084 MiB (cgroup peak 1,409 MiB), 14 s start, 6.81 chunks/s, 0 OOM kills ([Small machines](#small-machines)) | 2 GiB of container memory limits (2,048 MiB total) with the bundled embedding model |
 | Memory while parsing | each document parse runs in a worker thread with a 1 GiB heap budget (`MIRABASE_EXTRACTION_MEMORY_MB`; V8's own limit is one eighth higher, at least 64 MiB) and, for buffers outside the heap, half of the budget plus three times the file's size; two run at a time by default (`MIRABASE_EXTRACTION_THREADS`). A parse that needs more fails as `document_too_large`. Memory that a native Office converter allocates itself is not counted; LibreOffice converts older Office formats in its own process | 8 GiB when you upload Office files and PDFs in bulk |
 | API and worker apart | API process 170 MiB, worker process 290 MiB at rest | |
 | Disk for images | engine 2.05 GB, the other images 0.9 GB, the embedding server's image about 0.3 GB to download and its model 0.6 GB; building also keeps a few GB of build cache | 12 GB free before the first build |

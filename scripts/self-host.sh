@@ -1076,9 +1076,11 @@ doctor() {
   if command -v jq >/dev/null 2>&1; then ok "jq is installed (the documentation's examples use it; the scripts do not)"; else warn "jq is not installed: the scripts work without it, the examples in the documentation print JSON with it"; fi
   mem_bytes=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
   # The documentation asks for 6 GiB (Docker reports a little less than what it was given); 4 GiB is enough without
-  # the bundled embedding model.
+  # the bundled embedding model. For the starter, compose.quickstart.small.yml runs with the bundled model in 2 GiB.
   if [ "$mem_bytes" -ge 5800000000 ]; then ok "Docker has $((mem_bytes / 1073741824)) GiB of memory"
+  elif [ "$STACK" = starter ] && [ "$mem_bytes" -ge 1900000000 ]; then warn "Docker has $((mem_bytes / 1048576)) MiB of memory: less than the 6 GiB the default starter expects; use the small-memory profile instead: docker compose -f compose.quickstart.yml -f compose.quickstart.small.yml up -d --wait (docs/self-hosting.md, 'Small machines')"
   elif [ "$mem_bytes" -ge 3800000000 ]; then warn "Docker has $((mem_bytes / 1048576)) MiB of memory: enough with MIRABASE_EMBEDDING=hash or a hosted embedder; with the bundled embedding model give it 6 GiB (8 GiB when you upload Office files and PDFs in bulk)"
+  elif [ "$STACK" = starter ]; then warn "Docker has $((mem_bytes / 1048576)) MiB of memory; the small-memory starter profile needs 2 GiB (compose.quickstart.small.yml), the default starter 6 GiB"
   else warn "Docker has $((mem_bytes / 1048576)) MiB of memory; 4 GiB is the minimum, 6 GiB with the bundled embedding model"; fi
   disk_checks
 
