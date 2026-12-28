@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { compare } from "./compare.mjs";
 
 const tasks = { A: "- Review the release notes", B: "- Check the download link" };
 const initial = "- Prepare the release";
@@ -123,7 +124,7 @@ export async function runCase(scenario, send, seed = 0) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { seed: { type: "string", default: "0" } } });
+  const { values } = parseArgs({ options: { seed: { type: "string", default: "0" }, compare: { type: "boolean" } } });
   const seed = Number(values.seed);
   if (!Number.isSafeInteger(seed) || seed < 0) throw new Error("Use a non-negative integer seed");
   const { MIRABASE_API_URL: address, MIRABASE_API_KEY: key } = process.env;
@@ -133,13 +134,14 @@ async function main() {
     || url.username || url.password || url.pathname !== "/" || /[?#]/u.test(address)) {
     throw new Error("Use the local starter origin, e.g. http://127.0.0.1:4010");
   }
-  const space = "ext:example-concurrent-edits";
+  const id = randomUUID();
+  // Never grant the proposal agent access to an existing Space.
+  const space = values.compare ? `ext:example-concurrent-${id}` : "ext:example-concurrent-edits";
   const endpoint = `${url.origin}/v2/spaces/${space}`;
-  const send = (target, options) => fetch(target, {
-    ...options, headers: { ...options.headers, authorization: `Bearer ${key}` },
+  const send = (target, options, token = key) => fetch(target, {
+    ...options, headers: { ...options.headers, authorization: `Bearer ${token}` },
     redirect: "error", signal: AbortSignal.timeout(15_000),
   });
-  const id = randomUUID();
   const path = `.cache/concurrent-edits/${id}.json`;
   mkdirSync(".cache/concurrent-edits", { recursive: true });
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -148,8 +150,9 @@ async function main() {
     const start = performance.now();
     const setup = await send(endpoint, { method: "PUT" });
     run.setup = { method: "PUT", status: setup.status, ms: elapsed(start) };
-    await setup.body?.cancel();
     if (!setup.ok) throw new Error(`Cannot ensure the example Space (HTTP ${setup.status})`);
+    const { id: spaceId } = await setup.json();
+    if (values.compare && (setup.status !== 201 || !spaceId)) throw new Error("Comparison needs a new Space");
     for (const scenario of [1, 4]) {
       const file = `/${id}/case-${scenario}.md`;
       const target = new URL(`${endpoint}/files`);
@@ -164,6 +167,12 @@ async function main() {
       if (observed === "error" || observed === "duplicate edit" || (scenario === 4 && observed !== "recovered")) {
         process.exitCode = 1;
       }
+    }
+    if (values.compare) {
+      const rows = await compare((route, options, token) => send(url.origin + route, options, token), spaceId, seed);
+      run.cases.push(...rows);
+      if (rows.some(({ summary }) => summary.result === "error" ||
+        (summary.result === "lost edit" && summary.mode !== "plain PUT"))) process.exitCode = 1;
     }
   } finally {
     writeFileSync(path, JSON.stringify(run, null, 2) + "\n");

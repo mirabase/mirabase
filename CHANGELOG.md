@@ -35,7 +35,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   with a filter, reads on to later pages (#226).
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
 - Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
-  `If-Match`, and checks whether a task was lost. It uses no model.
+  `If-Match`, and checks whether a task was lost. Add `--compare` to run all six scenarios, including a stale
+  scheduling decision and the same owner change with plain writes, conditional writes, a branch and a proposal.
+  The scripts make no language model calls.
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Python integrations: the unpublished `mirabase-haystack` package adds `MirabaseRetriever`, which returns cited passages as Haystack `Document`s ([guide](docs/integrations/haystack.md), #421).
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
