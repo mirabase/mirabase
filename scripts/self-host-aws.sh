@@ -45,6 +45,22 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# `--help` after a command, and a word the command does not take, are answered here, before the AWS CLI is called:
+# `backup --help` used to take a snapshot, and `backup --sto` (a typo for `--stop`) did the same without a word.
+# `reindex` keeps its own words (`--tenant ID`, repeatable, or `--all`), which reindex_now checks.
+for arg in ${ARGS[@]+"${ARGS[@]}"}; do
+  case "$arg" in -h|--help) usage; exit 0 ;; esac
+done
+case "$COMMAND" in
+  doctor|backup|restore)
+    [ ${#ARGS[@]} -eq 0 ] || die "$COMMAND: unexpected argument '${ARGS[0]}' (see --help)" ;;
+  reindex) ;;
+  -h|--help|"") usage; exit 0 ;;
+  *) die "usage: scripts/self-host-aws.sh [doctor|backup|restore|reindex] --stack NAME" ;;
+esac
+
 awsc() {
   if [ -n "$REGION" ]; then aws --region "$REGION" "$@"; else aws "$@"; fi
 }
@@ -323,6 +339,5 @@ case "$COMMAND" in
   backup) backup ;;
   restore) restore ;;
   reindex) reindex ;;
-  -h|--help|"") sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "usage: scripts/self-host-aws.sh [doctor|backup|restore|reindex] --stack NAME" ;;
 esac
