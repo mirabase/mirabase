@@ -67,6 +67,12 @@ Agents that share a Space can name themselves to each other, see what the others
 
 ## Waiting for processing
 
+An edit can be searchable before its memories have been extracted. With the knowledge layer enabled, check
+`stale` on each quote from `GET /v2/knowledge/items/{id}?view=evidence` or `mira.knowledge.get`. A stale
+quote cites the version that supplied it and has no offsets or surrounding text. If that version cannot be
+identified, the evidence row is omitted. Read the cited version to verify the words, then read the current
+file before acting on a date or another decision.
+
 A write returns once it is committed; processing continues in the background. To hold the response until the new version is searchable, send `Prefer: wait=N` on the write, for example `PUT` or `PATCH` of a file, or `ingest`:
 
 - `N` is 0 to 10 seconds. With `for=memories` on a conversation `ingest` (`Prefer: wait=N; for=memories`), it is up to 30 seconds and waits until memories are distilled.

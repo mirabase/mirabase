@@ -310,6 +310,13 @@ type FactDetailRow = VisibleFactRow & {
   readonly ev_quote_hash: string | null
 }
 
+// A stale row records where the worker last looked for the quote. Cite the version that supplied it.
+// Resolve the same source for the short evidence_ref and the full evidence list.
+const EVIDENCE_VERSION_SQL = `CASE WHEN p.state = 'stale' THEN (
+  SELECT original.id FROM versions AS original
+   WHERE original.id = p.written_version_id AND original.entry_id = p.entry_id AND original.index_state <> 'held'
+) ELSE p.version_id END`
+
 /** One statement: the representatives on a page, re-read through `visibleFactRowsSql` with their quote and dates. */
 async function readFactDetails(engine: Engine, auth: AuthContext, spaceId: string, ids: readonly string[]): Promise<ReadonlyMap<string, FactDetailRow>> {
   if (ids.length === 0) return new Map()
@@ -327,7 +334,7 @@ async function readFactDetails(engine: Engine, auth: AuthContext, spaceId: strin
        LEFT JOIN LATERAL (
          SELECT p.entry_id, p.quote_hash FROM memory_provenance AS p
           WHERE p.tenant = src.tenant AND p.memory_kind = 'fact' AND p.memory_id = vis.id AND p.entry_id = src.id
-            AND p.state IN ('live', 'stale')
+            AND p.state IN ('live', 'stale') AND (${EVIDENCE_VERSION_SQL}) IS NOT NULL
           ORDER BY p.state = 'live' DESC, p.byte_start IS NULL, p.created_at LIMIT 1
        ) AS ev ON TRUE`,
     params,
@@ -818,7 +825,7 @@ export type KnowledgeEvidence = {
 type EvidenceRow = {
   readonly memory_id: string
   readonly entry_id: string
-  readonly version_id: string
+  readonly version_id: string | null
   readonly quote_hash: string
   readonly state: string
   readonly sources: readonly { readonly rawEventId?: string; readonly quote?: string }[] | null
@@ -858,6 +865,9 @@ function windowReachBytes(window: number): number {
  * One statement for the group of a fact: the members (same statement, same cell, the caller can read each through
  * `visibleFactRowsSql`), their provenance rows that are live or stale, and with `locate` the place of each quote in the
  * cited version. A held (proposed) version is never read.
+ *
+ * A missing source link leaves the member in its group without evidence. Byte offsets belong to the version
+ * checked by the worker, so only live rows can supply a location or a window.
  *
  * The text of the cited version never leaves the database (it used to be returned whole for every
  * quote, 4 MB at a time). The statement returns the two code-point offsets and, with `window > 0`, at most
@@ -901,6 +911,7 @@ async function readEvidenceRows(
     ? `LEFT JOIN LATERAL (
          SELECT convert_to(left(d.content, p.byte_end + ${reach} + 1), 'UTF8') AS bytes FROM documents AS d
           WHERE d.version_id = p.version_id AND p.byte_start IS NOT NULL AND p.byte_end IS NOT NULL AND p.byte_end >= 0
+            AND p.state = 'live'
           ORDER BY d.created_at DESC LIMIT 1
        ) AS doc ON TRUE
        LEFT JOIN LATERAL (
@@ -916,7 +927,8 @@ async function readEvidenceRows(
           AND ${source} = ANY(${types})
         ORDER BY vis.id LIMIT ${String(EVIDENCE_MAX_MEMBERS)}
      )
-     SELECT m.id AS memory_id, p.entry_id, p.version_id, p.quote_hash, p.state, f.sources${located}
+     SELECT m.id AS memory_id, p.entry_id, ${EVIDENCE_VERSION_SQL} AS version_id,
+            p.quote_hash, p.state, f.sources${located}
        FROM members AS m
        JOIN memory_provenance AS p ON p.tenant = ${tenant} AND p.memory_kind = 'fact' AND p.memory_id = m.id
         AND p.entry_id = m.entry_id AND p.state IN ('live', 'stale')
@@ -975,6 +987,7 @@ function windowsOf(row: EvidenceRow, quote: string | undefined, window: number, 
 }
 
 function evidenceOf(row: EvidenceRow, window: number | undefined, directives: readonly Directive[]): KnowledgeEvidence | undefined {
+  if (row.version_id === null) return undefined
   const quotes = (row.sources ?? []).filter((source) => source.rawEventId === row.entry_id && typeof source.quote === "string" && source.quote !== "")
   const quote = quotes.find((source) => createHash("sha256").update(source.quote ?? "", "utf8").digest("hex") === row.quote_hash)?.quote
   const base = {

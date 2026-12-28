@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { MASKED_SENTENCE } from "../recall/directive-masking.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
@@ -33,6 +33,7 @@ const LATER = `${String(YEAR)}-01-05T09:00:00Z`
 
 /** Quotes that become facts when a document contains them. None of the surviving statements names a salary. */
 const QUOTES = [
+  "The release is on Friday.", "The release is on Monday.",
   "Bob's salary is 100k", "Bob joined in May", "Carol joined in June", "Dave joined in July", "The anchor value is 4417",
   "Erin joined in August",
 ] as const
@@ -128,6 +129,61 @@ async function forgetSalary(at: Opened): Promise<void> {
   expect(response.status, await response.clone().text()).toBe(202)
   await processUntilIdle(at.fixture.engine)
 }
+
+test("a stale quote cites the file that supplied it while a surviving quote follows the edit", async () => {
+  const at = await open()
+  const path = "/release.md"
+  const friday = "The release is on Friday."
+  const kept = "Carol joined in June"
+  const entry = await write(at, path, `# 東京 🗓️\n\n${friday}\n${kept}.\n`)
+  const before = await evidenceOf(at, friday)
+  const updated = "The release is on Monday.\n"
+  const response = await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+    method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }), body: updated + kept + ".\n",
+  })
+  const edit = await ok<{ version_id: string }>(response)
+  // Stop after publication, before the worker extracts Monday.
+  while ((await evidenceOf(at, kept)).version_id !== edit.version_id) {
+    expect(await processOneJob(at.fixture.engine)).toBe(true)
+  }
+  expect(await evidenceOf(at, kept)).toMatchObject({ stale: false, version_id: edit.version_id, window_before: updated })
+  const expected = { stale: true, entry_id: entry, version_id: before.version_id, quote: friday }
+  const stale = await evidenceOf(at, friday, "view=evidence&window=0")
+  expect(stale).toMatchObject(expected)
+  expect(stale).not.toHaveProperty("char_start")
+  expect(JSON.parse(await mcpEvidence(at, friday))).toMatchObject({ evidence: [expected] })
+  const file = await ok<{ text: string }>(await send(at, "GET", `/v2/entries/${entry}/content?view=text&version=${stale.version_id}`))
+  expect(file.text).toContain(stale.quote)
+  await processUntilIdle(at.fixture.engine)
+  expect(await evidenceOf(at, "The release is on Monday.")).toMatchObject({ stale: false, version_id: edit.version_id })
+}, 120_000)
+
+test("a stale quote without a usable source version leaves the fact visible without evidence", async () => {
+  const at = await open()
+  const quote = "The release is on Friday."
+  const entry = await write(at, "/release.md", quote)
+  const other = await write(at, "/other.md", "Carol joined in June.")
+  const otherVersion = (await evidenceOf(at, "Carol joined in June")).version_id
+  expect(other).not.toBe(entry)
+  await at.fixture.admin.query(
+    "INSERT INTO versions (id, entry_id, status, index_state) VALUES ('ver-held', $1, 'accepted', 'held')", [entry],
+  )
+  // Simulate a stale row with leftover offsets. Those must never locate text in another version.
+  await at.fixture.admin.query("UPDATE memory_provenance SET state = 'stale' WHERE entry_id = $1", [entry])
+  const stale = await evidenceOf(at, quote)
+  expect(stale).not.toHaveProperty("char_start")
+  expect(stale).not.toHaveProperty("window_after")
+  for (const version of [null, otherVersion, "ver-held"]) {
+    await at.fixture.admin.query(
+      "UPDATE memory_provenance SET written_version_id = $2 WHERE entry_id = $1 AND memory_kind = 'fact'",
+      [entry, version],
+    )
+    const item = JSON.parse(await mcpEvidence(at, quote)) as Json
+    expect(item).toMatchObject({ text: quote, evidence: [] })
+    expect(item).not.toHaveProperty("evidence_ref")
+    expect((await facts(at)).find((fact) => fact.text === quote)).not.toHaveProperty("evidence_ref")
+  }
+}, 120_000)
 
 describe("forget requests mask evidence windows", () => {
   test("the sentence a user asked to forget is not handed back next to a fact that survived; undoing the request brings it back", async () => {
