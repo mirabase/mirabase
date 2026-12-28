@@ -186,6 +186,19 @@ check unknown 1 "$stop $start" backup
 check gone 0 "$saved $start" backup
 check online 0 "$role dump copy cleanup" backup --online
 check unconfirmed 1 '' restore sample
+# --help after a command prints the help and stops nothing; a misspelt or extra word is refused, naming it,
+# before kubectl is asked to do anything (the trace stays empty).
+check help 0 '' backup --help
+grep -q 'Operates a release of the Helm chart' "$tmp/help-backup/output"
+check help 0 '' doctor -h
+check typo 1 '' backup --onlin
+grep -q "unexpected argument '--onlin'" "$tmp/typo-backup/output"
+check extra 1 '' restore sample extra --yes
+grep -q "unexpected argument 'extra'" "$tmp/extra-restore/output"
+# reindex still takes its own words: this release keeps its vectors in the main database, so it stops there,
+# after kubectl was asked for the configuration and before any job is queued.
+check tenant 1 '' reindex --tenant one --tenant two
+grep -q 'keeps its vectors in the main database' "$tmp/tenant-reindex/output"
 check corrupt 1 '' restore sample --yes
 check missing 1 '' restore sample --yes
 check unreadable 1 "$saved list cleanup $start" restore sample --yes
