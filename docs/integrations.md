@@ -25,6 +25,7 @@ A read returns at most 20,000 characters. A longer file comes in parts, and the 
 | Google ADK | `mirabase-google-adk` (not on PyPI yet: build it from the repository) | Memory service, tools | `google-adk` 2.17.1 | [Google ADK](integrations/google-adk.md) |
 | Pydantic AI | `mirabase-pydantic-ai` (not on PyPI yet: build it from the repository) | Strict toolset, recalled context, turn storage | `pydantic-ai-slim` 2.84.0 | [Pydantic AI](integrations/pydantic-ai.md) |
 | Microsoft Agent Framework | `mirabase-agent-framework` (not on PyPI yet: build it from the repository) | Recall from a pinned Space before a model call | `agent-framework-core` 1.29.0 | [Python setup](../integrations/python/agent-framework/README.md) |
+| Haystack | `mirabase-haystack` (not on PyPI yet: build it from the repository) | Retriever | `haystack-ai` 3.6.0 | [Haystack](integrations/haystack.md) |
 | Strands Agents (Python) | None: Strands' own `MCPClient` | Six MCP tools: search, read, save, forget, list Spaces, version history | `strands-agents` 1.70.0 | [Strands Agents](integrations/strands.md) |
 | Open Multi-Agent (TypeScript) | None: one file to copy, [`mirabase-store.ts`](../examples/open-multi-agent/mirabase-store.ts) | Shared memory, checkpoints and approvals (`MemoryStore`) for agents in several processes | `@open-multi-agent/core` 1.28.1 | [Open Multi-Agent](integrations/open-multi-agent.md) |
 | Dify | [Mirabase plugin](https://marketplace.dify.ai/plugin/mirabase/mirabase) on the Dify Marketplace | Two read-only tools: file search and answers with citations | Plugin 0.1.0 | [Dify](integrations/dify.md) |
@@ -54,7 +55,7 @@ pip install mirabase-crewai
 - On Debian, Ubuntu or Homebrew Python, `pip install` outside a virtual environment is refused (PEP 668): run `python3 -m venv .venv && . .venv/bin/activate` first.
 - Each package has the same version number as the SDK and needs the SDK of the same minor version (`@mirabase/sdk` or `mirabase`). pip installs the SDK for you; with npm, name it in the install line as above.
 - The TypeScript packages need Node.js 22 or newer. The Python packages need Python 3.11 or newer, and `mirabase-crewai` needs 3.11 to 3.13.
-- `mirabase-google-adk`, `mirabase-pydantic-ai` and `mirabase-agent-framework` are tested with the others but held back from releases; build them from [integrations/python/google-adk](../integrations/python/google-adk/README.md), [integrations/python/pydantic-ai](../integrations/python/pydantic-ai/README.md) and [integrations/python/agent-framework](../integrations/python/agent-framework/README.md).
+- `mirabase-google-adk`, `mirabase-pydantic-ai`, `mirabase-agent-framework` and `mirabase-haystack` are tested with the others but held back from releases; build them from [integrations/python/google-adk](../integrations/python/google-adk/README.md), [integrations/python/pydantic-ai](../integrations/python/pydantic-ai/README.md), [integrations/python/agent-framework](../integrations/python/agent-framework/README.md) and [integrations/python/haystack](../integrations/python/haystack/README.md).
 
 Two more tools are in the same folder. `@mirabase/mcp` adds Mirabase to the agent hosts on a machine. See [All clients on this machine](mcp.md#all-clients-on-this-machine).
 
@@ -210,6 +211,17 @@ memory = MirabaseMemory(mb, session_id="chat-1")
 agent = Agent("openai:gpt-4o", toolsets=[MirabaseToolset(mb, read_only=True)], capabilities=[memory])
 result = agent.run_sync("What did we decide about the launch?")
 memory.flush()  # waits for the background turn save
+```
+
+## Haystack
+
+```python
+from haystack import Pipeline
+from mirabase_haystack import MirabaseRetriever
+
+pipeline = Pipeline()
+pipeline.add_component("retriever", MirabaseRetriever(space="ext:user-42", top_k=5))
+documents = pipeline.run({"retriever": {"query": "When do we ship?"}})["retriever"]["documents"]
 ```
 
 ## OpenAI Agents SDK
