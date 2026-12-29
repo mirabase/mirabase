@@ -378,7 +378,7 @@ test("Language lists each language in its own name with the current one marked, 
   assert.equal(labels(host).at(-1), "语言 中文")
   await key(field(host), "Enter")
   const rows = options(host)
-  assert.deepEqual(rows.map((row) => row.querySelector(".x-pal-text")?.textContent?.trim()), ["English", "中文", "Español"])
+  assert.deepEqual(rows.map((row) => row.querySelector(".x-pal-text")?.textContent?.trim()), ["English", "中文", "Español", "Tiếng Việt"])
   assert.deepEqual(rows.map((row) => row.querySelector(".x-pal-text")?.getAttribute("lang")), ["en", "zh-CN", "es"])
   assert.equal(rows[1]?.querySelector(".x-pal-tag")?.textContent, "当前")
   await key(field(host), "ArrowDown")

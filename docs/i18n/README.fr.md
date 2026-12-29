@@ -107,7 +107,7 @@ Dans `launch.md`, Claude Code reporte la sortie du vendredi au lundi. Une fois l
 </details>
 <!-- badges:end -->
 
-<p align="center"><a href="../../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="../../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.vi.md">Tiếng Việt</a></p>
 
 <p align="center"><a href="https://mirabase.io">Site web</a> · <a href="https://mirabase.io/developers">Documentation</a> · <a href="https://mirabase.io/compare">Comparatif</a> · <a href="https://mirabase.io/pricing">Tarifs</a> · <a href="https://mirabase.io/roadmap">Feuille de route</a> · <a href="https://mirabase.io/roadmap/overview">Vue d'ensemble technique</a></p>
 

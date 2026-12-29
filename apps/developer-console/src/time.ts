@@ -95,6 +95,7 @@ export const AGE_WORDS: Readonly<Record<Language, { readonly now: string; readon
   en: { now: "now", minutes: "{n} min", hours: "{n} h", yesterday: "Yesterday" },
   zh: { now: "刚刚", minutes: "{n} 分钟前", hours: "{n} 小时前", yesterday: "昨天" },
   es: { now: "ahora", minutes: "hace {n} min", hours: "hace {n} h", yesterday: "ayer" },
+  vi: { now: "vừa xong", minutes: "{n} phút trước", hours: "{n} giờ trước", yesterday: "Hôm qua" },
 }
 
 /** A date's local calendar day as a number: two dates are `n` calendar days apart. */

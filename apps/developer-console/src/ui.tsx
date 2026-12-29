@@ -610,7 +610,7 @@ export function ThemeToggle() {
 
 /**
  * The language menu: the globe opens a short list of the console's languages, each named in its own language
- * (English, 中文, Español), the current one checked. As on mirabase.io, a click on the globe only opens the list; a
+ * (English, 中文, Español, Tiếng Việt), the current one checked. As on mirabase.io, a click on the globe only opens the list; a
  * second click on a language switches.
  *
  * A menu button: Enter, Space or the down arrow open it on the current language, the up arrow on the last one; the

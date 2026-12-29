@@ -573,6 +573,7 @@
     "error.payment_provider_unavailable": "暂时无法连接支付服务商，请稍后重试。",
     "error.receipt_not_available": "支付服务商尚未开具这份凭证，请稍后重试。",
     "error.unexpected": "出现错误，请刷新页面后重试。",
+    "error.key_value_missing": "密钥已创建，但响应中没有它的值。请在 Agent 中吊销它并重新创建一个。",
     "page.loadFailed": "此页面未能加载。",
     "page.reload": "重新加载页面",
     "error.invalid_state": "登录链接已失效，请重新开始。",

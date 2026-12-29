@@ -60,6 +60,23 @@ export const X_STRINGS: Readonly<Record<Language, Readonly<Record<XKey, string>>
     "pick.any": "Cualquiera",
     "pick.remove": "Quitar el filtro {name}",
   },
+  vi: {
+    "state.review": "Chờ duyệt",
+    "state.replaced": "Đã thay thế",
+    "state.rejected": "Đã từ chối",
+    "state.failed": "Lỗi",
+    "state.processing": "Đang xử lý",
+    "copied.path": "Đã sao chép đường dẫn",
+    "copied.id": "Đã sao chép ID",
+    "copied.link": "Đã sao chép liên kết",
+    "copied.request": "Đã sao chép yêu cầu",
+    "copied.text": "Đã sao chép",
+    "copy.failed": "Trình duyệt không cho sao chép.",
+    "couldNot": "Không thể {what}. {why}",
+    "came.open": "Mở tệp",
+    "pick.any": "Bất kỳ",
+    "pick.remove": "Bỏ bộ lọc {name}",
+  },
 }
 
 /** `xText(language)("copied.path")`: the shared parts' own words outside a component. */

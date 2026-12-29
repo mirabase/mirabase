@@ -1,4 +1,4 @@
-/** The memory graph's own texts, in English, Chinese and Spanish: what a screen reader hears of the canvas. */
+/** The memory graph's own texts, in English, Chinese, Spanish and Vietnamese: what a screen reader hears of the canvas. */
 import type { StringTables } from "./i18n.ts"
 
 const en = {
@@ -27,4 +27,12 @@ const es: Record<GraphKey, string> = {
   "loading": "Cargando el grafo…",
 }
 
-export const GRAPH_STRINGS: StringTables<GraphKey> = { en, zh, es }
+const vi: Record<GraphKey, string> = {
+  "label": "Đồ thị ký ức: {m} ký ức, {f} tệp",
+  "keys": "Phím mũi tên di chuyển giữa các nút. Enter mở nút. Phím cộng và trừ thu phóng, 0 vừa đồ thị. Escape bỏ chọn.",
+  "node.memory": "Ký ức",
+  "node.file": "Tệp, {n} ký ức",
+  "loading": "Đang tải đồ thị…",
+}
+
+export const GRAPH_STRINGS: StringTables<GraphKey> = { en, zh, es, vi }

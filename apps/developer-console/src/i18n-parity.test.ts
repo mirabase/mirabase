@@ -1,6 +1,7 @@
-// The console's three languages: every message table has English, Chinese and Spanish with the same keys, no empty
-// text, and the same placeholders per key (a variable English only counts by may be left out); the language the console opens in; the locale numbers and dates use.
-// English is the table in each module; Chinese and Spanish are read here from `locales/<language>.json`, as written.
+// The console's four languages: every message table has English, Chinese, Spanish and Vietnamese with the same
+// keys, no empty text, and the same placeholders per key (a variable English only counts by may be left out); the
+// language the console opens in; the locale numbers and dates use. English is the table in each module; the others
+// are read here from the locale JSON files, as written.
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
@@ -73,9 +74,9 @@ function placeholderMismatch(english: string, other: string): string | undefined
   return missing.length === 0 && unknown.length === 0 ? undefined : `missing {${missing.join(",")}}, unknown {${unknown.join(",")}}`
 }
 
-test("the languages are English, Chinese and Spanish, each named in its own language", () => {
-  assert.deepEqual(LANGUAGES, ["en", "zh", "es"])
-  assert.deepEqual(LANGUAGE_NAMES, { en: "English", zh: "中文", es: "Español" })
+test("the languages are English, Chinese, Spanish and Vietnamese, each named in its own language", () => {
+  assert.deepEqual(LANGUAGES, ["en", "zh", "es", "vi"])
+  assert.deepEqual(LANGUAGE_NAMES, { en: "English", zh: "中文", es: "Español", vi: "Tiếng Việt" })
 })
 
 for (const { name, table } of TABLES) {
@@ -232,19 +233,20 @@ test("initialLanguage: without ?lang= the stored choice, then the browser's lang
     assert.equal(storage.size, 0, "the browser's language is not stored as a choice")
   })
   withBrowser({ href: "https://console.example/keys", browser: "zh-TW" }, () => { assert.equal(initialLanguage(), "zh") })
+  withBrowser({ href: "https://console.example/keys", browser: "vi-VN" }, () => { assert.equal(initialLanguage(), "vi") })
   withBrowser({ href: "https://console.example/keys", browser: "de-DE" }, () => { assert.equal(initialLanguage(), "en") })
 })
 
-test("locales: zh-CN, es-ES and en-US for Intl; zh-CN, es and en for lang attributes", () => {
-  assert.deepEqual(LANGUAGES.map(localeOf), ["en-US", "zh-CN", "es-ES"])
-  assert.deepEqual(LANGUAGES.map(htmlLang), ["en", "zh-CN", "es"])
+test("locales: zh-CN, es-ES, vi-VN and en-US for Intl; zh-CN, es, vi and en for lang attributes", () => {
+  assert.deepEqual(LANGUAGES.map(localeOf), ["en-US", "zh-CN", "es-ES", "vi-VN"])
+  assert.deepEqual(LANGUAGES.map(htmlLang), ["en", "zh-CN", "es", "vi"])
   assert.equal(formatNumber(12_345, "en"), "12,345")
   assert.equal(formatNumber(12_345, "zh"), "12,345")
   assert.equal(formatNumber(12_345, "es"), "12.345")
 })
 
-test("running text: Chinese sets sentences side by side and lists with 、; English and Spanish use a space and a comma", () => {
-  assert.deepEqual(LANGUAGES.map(sentenceGap), [" ", "", " "])
+test("running text: Chinese sets sentences side by side and lists with 、; English, Spanish and Vietnamese use a space and a comma", () => {
+  assert.deepEqual(LANGUAGES.map(sentenceGap), [" ", "", " ", " "])
   assert.equal(joinNames(["a", "b"], "en"), "a, b")
   assert.equal(joinNames(["a", "b"], "zh"), "a、b")
   assert.equal(joinNames(["a", "b"], "es"), "a, b")
