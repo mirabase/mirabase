@@ -24,11 +24,11 @@ export function isSystemFolderName(name: string, depth: number): boolean {
   return name === ".mirabase" || (depth === 1 && name.length > 1 && name.startsWith("."))
 }
 
-/** Whether a path is, or lies inside, a system folder (`isSystemFolderName`): system files, not files a person keeps. */
+/** Whether a file path lies inside a system folder (`isSystemFolderName`): system files, not files a person keeps. */
 export function isSystemPath(path: string): boolean {
   const parts = path.split("/")
-  // The last part of a file path is its name, not a folder; a folder path is checked whole.
-  return parts.some((part, index) => index > 0 && isSystemFolderName(part, index))
+  // The last part of a file path is its name, not a folder; callers check a folder path as `${folder}/x`.
+  return parts.some((part, index) => index > 0 && index < parts.length - 1 && isSystemFolderName(part, index))
 }
 
 /** How a version was written; `bytes_changed` is removed plus added bytes against the previous version (patch only). */

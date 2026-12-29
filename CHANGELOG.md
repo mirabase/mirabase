@@ -85,6 +85,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: root-level dotfiles such as `/.env` and `/.gitignore` are no longer treated as system folders by
+  `isSystemPath`, so they stay visible in Files, Recent Changes, and Space item counts.
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was
