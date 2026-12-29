@@ -18,7 +18,7 @@ import { ITEM_ORIGIN, type ItemOrigin } from "./item-origin.js"
  */
 
 /** Sources whose items are graded. Memories, the skill index and profiles are short and stay as they are. */
-const GRADED_SOURCES = new Set<RoutedItem["source"]>(["files", "knowledge", "changes"])
+export const GRADED_SOURCES = new Set<RoutedItem["source"]>(["files", "knowledge", "changes"])
 
 /**
  * On a fresh-buffer item: the whole text of the version, and its normalized form. Two such items are copies when their

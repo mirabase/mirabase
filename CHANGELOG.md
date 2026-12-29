@@ -56,6 +56,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Context packs (`/v2/retrieval/context` and the pack an answer is written from) can now give two long passages that
+  are almost the same but differ in one name, month or word such as "enabled" and "disabled". The second used to be
+  dropped as a copy, or shown only as a pointer. It is now usually given whole when there is room left, last or in the
+  place of its pointer or file card, so such packs use more of their token budget. A task about the current state does
+  not get one that is dated before the passage it copies.
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

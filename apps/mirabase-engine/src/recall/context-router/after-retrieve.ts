@@ -1,6 +1,6 @@
 import { hookRegistry, runAfterRetrieve, type RetrievedResult } from "../../adapters/registry/hooks.js"
 import type { MemoryContextSection } from "../../contracts/memory-context-contract.js"
-import { packMeasures, type PackMetering, type RoutedContext, type RoutedItem } from "./assemble.js"
+import { NEAR_COPY, packMeasures, type PackMetering, type RoutedContext, type RoutedItem } from "./assemble.js"
 import { WHOLE_TEXT } from "./graded-detail.js"
 import { ITEM_ORIGIN } from "./item-origin.js"
 import type { ContextSource } from "./plan.js"
@@ -21,7 +21,8 @@ import type { ContextSource } from "./plan.js"
  *
  * The pack's numbers follow the change: `tokens_used` is recounted, the per-source `used` and `picked` are adjusted
  * with the same measures packing used, and a rewrite that makes the pack longer than its budget costs items from the
- * end. `route.rules_fired` says that hooks changed the pack (`hooks:after_retrieve:…`, counts only).
+ * end, near copies (`withNearCopies`) first. `route.rules_fired` says that hooks changed the pack
+ * (`hooks:after_retrieve:…`, counts only).
  *
  * With no hook registered, and when the hooks change nothing, the same object is returned.
  */
@@ -151,8 +152,10 @@ export async function applyAfterRetrieveHooks(input: {
     hooked = build(items, trimmed, false)
   }
   while (hooked.tokens_used > limit && items.length > 0) {
-    const last = items[items.length - 1]
-    items = packMeasures.withoutCitation(items.slice(0, -1), last?.citation_id ?? "")
+    // Near copies were given only because there was room, so they go first.
+    const near = items.findLastIndex((item) => item[NEAR_COPY] === true)
+    const at = near < 0 ? items.length - 1 : near
+    items = packMeasures.withoutCitation(items.toSpliced(at, 1), items[at]?.citation_id ?? "")
     trimmed += 1
     hooked = build(items, trimmed, !omitMemory)
   }

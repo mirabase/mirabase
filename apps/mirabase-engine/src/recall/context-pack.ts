@@ -88,8 +88,15 @@ export type ContextPackSlice = {
   readonly latestPartOfMerged?: boolean
 }
 
+/**
+ * On a per-source pack: the near copies left out of it (`deduplicateContext`), each as a whole item with
+ * the passage it copies, for the caller to give when room is left. A symbol key, like `ITEM_ORIGIN`: it never reaches a response.
+ */
+export const NEAR_COPIES: unique symbol = Symbol("nearCopies")
+export type WithNearCopies = { readonly [NEAR_COPIES]?: readonly { readonly item: ContextItem; readonly of: ContextPassage }[] }
+
 export function packContext(input: ContextRequest, hits: readonly ChunkHit[], partial = false, ledger?: EvidenceLedger,
-  supplements: { readonly related?: readonly RelatedCandidate[]; readonly reserveRelated?: boolean; readonly slice?: ContextPackSlice } = {}): ContextResponse {
+  supplements: { readonly related?: readonly RelatedCandidate[]; readonly reserveRelated?: boolean; readonly slice?: ContextPackSlice } = {}): ContextResponse & WithNearCopies {
   const budget = input.budget_tokens ?? 4_000
   const { slice } = supplements
   const ceiling = budget - (supplements.reserveRelated === true ? Math.floor(budget * 0.15) : 0)
@@ -167,7 +174,7 @@ export function packContext(input: ContextRequest, hits: readonly ChunkHit[], pa
   if (slice !== undefined) hits.forEach((hit, index) => { if (!inputRank.has(hit.chunk_id)) inputRank.set(hit.chunk_id, index) })
   const rankOf = (passage: ContextPassage): number => Math.min(...(passage.chunkIds ?? [passage.hit.chunk_id]).map((id) => inputRank.get(id) ?? hits.length))
   const unmerged = contextPassages(visibleHits)
-  const passages = deduplicateContext(unmerged, conflictPairs,
+  const { passages, nearCopies } = deduplicateContext(unmerged, conflictPairs,
     slice === undefined ? undefined : (a, b) => rankOf(a) - rankOf(b))
   /** The best and the last chunk a merged passage was built from (`latestPartOfMerged`); none when they are one chunk. */
   const partsOf = (passage: ContextPassage): readonly ContextPassage[] => {
@@ -180,6 +187,33 @@ export function packContext(input: ContextRequest, hits: readonly ChunkHit[], pa
   }
   const memory = passages.filter(p => p.hit.context?.memoryKind != null).sort((a, b) => priority(a.hit) - priority(b.hit) || b.hit.score - a.hit.score)
   const ordinary = passages.filter(p => p.hit.context?.memoryKind == null)
+  const flagsOf = ({ hit, chunkIds = [hit.chunk_id] }: ContextPassage): ContextFlag[] => {
+    const flags: ContextFlag[] = []
+    if (hit.context?.staleSources === true || (hit.context?.currentVersionId != null && hit.context.currentVersionId !== hit.version_id) ||
+        ledger?.excluded.some((item) => chunkIds.includes(item.chunkId) && item.reason === "stale_or_superseded")) flags.push({ type: "stale" })
+    if (hit.context?.supersededBy != null) flags.push({ type: "superseded" })
+    if (hit.context?.grantId != null) flags.push({ type: "agent_written", grant_id: hit.context.grantId })
+    return flags
+  }
+  /** The item that gives `text`, the beginning of the passage `from`. */
+  const itemOf = (from: ContextPassage, text: string, flags: ContextFlag[]): ContextItem & WithItemOrigin => {
+    const { hit } = from
+    const locators = contextLocations(from, text)
+    const offset = locators.find((locator) => locator.type === "text_offset")
+    return {
+      entry_id: hit.entry_id, version_id: hit.version_id,
+      is_current_version: hit.context?.currentVersionId === hit.version_id,
+      title: hit.title ?? "", text, citation_id: `c${nextCitation}`, locator: locators[0]!, locators, flags,
+      ...(hit.context?.noteOf === undefined ? {} : { note_of: hit.context.noteOf }),
+      // In-process identity of the item (`context-router/item-origin.ts`); never serialized.
+      [ITEM_ORIGIN]: {
+        versionId: hit.version_id,
+        chunkIds: from.chunkIds ?? [hit.chunk_id],
+        factIds: hit.projection?.kind === "fact" ? [hit.projection.fact_id] : [],
+        ...(offset?.type === "text_offset" ? { textOffset: { start: offset.start, end: offset.end } } : {}),
+      },
+    }
+  }
   /** Terms of the query, computed on first use, once per pack. */
   let focusQueryTerms: readonly string[] | undefined
   /**
@@ -190,11 +224,7 @@ export function packContext(input: ContextRequest, hits: readonly ChunkHit[], pa
   const add = (passage: ContextPassage, maxTokens: number): boolean => {
     const { hit } = passage
     const chunkIds = passage.chunkIds ?? [hit.chunk_id]
-    const flags: ContextFlag[] = []
-    if (hit.context?.staleSources === true || (hit.context?.currentVersionId != null && hit.context.currentVersionId !== hit.version_id) ||
-        ledger?.excluded.some((item) => chunkIds.includes(item.chunkId) && item.reason === "stale_or_superseded")) flags.push({ type: "stale" })
-    if (hit.context?.supersededBy != null) flags.push({ type: "superseded" })
-    if (hit.context?.grantId != null) flags.push({ type: "agent_written", grant_id: hit.context.grantId })
+    const flags = flagsOf(passage)
     // Header plus matched rows is the smallest unit the parser provides; sentence trimming must not cut the header.
     const table = hit.evidence?.locators.some((locator) => (locator.type === "table_cell" || locator.type === "table-cell")) === true
     const segments = table ? [] : [...sentences.segment(passage.text)]
@@ -208,21 +238,7 @@ export function packContext(input: ContextRequest, hits: readonly ChunkHit[], pa
       const end = fromEnds[index]!
       const text = from.text.slice(0, end).trimEnd()
       if (text === "") return "empty"
-      const locators = contextLocations(from, text)
-      const offset = locators.find((locator) => locator.type === "text_offset")
-      const item: ContextItem & WithItemOrigin = {
-        entry_id: hit.entry_id, version_id: hit.version_id,
-        is_current_version: hit.context?.currentVersionId === hit.version_id,
-        title: hit.title ?? "", text, citation_id: `c${nextCitation}`, locator: locators[0]!, locators, flags,
-        ...(hit.context?.noteOf === undefined ? {} : { note_of: hit.context.noteOf }),
-        // In-process identity of the item (`context-router/item-origin.ts`); never serialized.
-        [ITEM_ORIGIN]: {
-          versionId: hit.version_id,
-          chunkIds,
-          factIds: hit.projection?.kind === "fact" ? [hit.projection.fact_id] : [],
-          ...(offset?.type === "text_offset" ? { textOffset: { start: offset.start, end: offset.end } } : {}),
-        },
-      }
+      const item = itemOf(from, text, flags)
       const entryItems = [...picked.filter((value) => value.hit.entry_id === hit.entry_id).map((value) => value.item), item]
       if (shareTokensOf(entryItems) > entryBudgetOf(hit.entry_id)) return undefined
       picked.push({ item, hit, chunkIds })
@@ -332,5 +348,6 @@ export function packContext(input: ContextRequest, hits: readonly ChunkHit[], pa
     omitted.push(picked.pop()!.hit.score)
     result = response()
   }
-  return result
+  if (slice === undefined || nearCopies.length === 0) return result
+  return { ...result, [NEAR_COPIES]: nearCopies.map(({ passage, of }) => ({ item: itemOf(passage, passage.text, flagsOf(passage)), of })) }
 }

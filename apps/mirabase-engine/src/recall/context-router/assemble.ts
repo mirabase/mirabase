@@ -5,7 +5,7 @@ import type { MemoryContextSection } from "../../contracts/memory-context-contra
 import { passageTimeFields, type PassageTimes } from "../../entries/entry-times.js"
 import { statedDateFields, type StatedDate } from "../passage-dates.js"
 import type { EntryPath } from "../../paths/resolve.js"
-import { packContext } from "../context-pack.js"
+import { NEAR_COPIES, packContext, type WithNearCopies } from "../context-pack.js"
 import type { EntryDuplicates } from "../entry-duplicates.js"
 import { contextPassages, firstSentence } from "../context-passages.js"
 import type { EvidenceLedger } from "../evidence-ledger.js"
@@ -14,7 +14,7 @@ import type { ChunkHit } from "../chunk-hit.js"
 import { compactItemBlock, compactMemoryBlock, compactTaskMemoryBlock, renderCompactContext } from "./compact-render.js"
 import { needTerms, reserveNeedEvidence, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
 import { passageAround } from "./fresh-passage.js"
-import { asCardOrPointer, FRESH_SOURCE, gradeDetail, markSuperseded, normalized, POINTER_CHARS, pointerCount, pointerSentence, pointerSlots, WHOLE_TEXT, withoutRepeats, type EntryCard, type FreshSource } from "./graded-detail.js"
+import { asCardOrPointer, FRESH_SOURCE, GRADED_SOURCES, gradeDetail, itemDate, markSuperseded, normalized, POINTER_CHARS, pointerCount, pointerSentence, pointerSlots, WHOLE_TEXT, wholeTextOf, withoutRepeats, type EntryCard, type FreshSource } from "./graded-detail.js"
 import { chooseByOrigin, ITEM_ORIGIN, originOf, type ItemOrigin, type ItemOriginMode, type WithItemOrigin } from "./item-origin.js"
 import { CONTEXT_SOURCES, ITEM_ORDER, reflowBudgets, type ContextPlan, type ContextSource, type SourceDemand, type SourceTable } from "./plan.js"
 import type { ChangeFact } from "./sources.js"
@@ -103,7 +103,14 @@ export type RoutedItem = {
   readonly [FRESH_SOURCE]?: FreshSource
   /** In-process only, never serialized: the chunks and facts the item was packed from (`item-origin.ts`). */
   readonly [ITEM_ORIGIN]?: ItemOrigin
+  /** In-process only, never serialized: a near copy given in the room that was left (`withNearCopies`). */
+  readonly [NEAR_COPY]?: true
+  /** In-process only, never serialized: the chunk a pointer or card for a passage the budget left out stands for. */
+  readonly [CUT_CHUNK]?: string
 }
+
+export const NEAR_COPY: unique symbol = Symbol("nearCopy")
+const CUT_CHUNK: unique symbol = Symbol("cutChunk")
 
 /**
  * Values of `selected_by`. `task`: whole-task retrieval; `clause:N` / `need:N`: the Nth task clause or planner need;
@@ -699,6 +706,8 @@ type SourcePack = {
   readonly entryShareConcentrated?: boolean
   /** Tokens the packed items take, metered as the caller sees them (`packContext`'s `tokens_used` in a slice). */
   readonly used?: number
+  /** Passages left out because they are almost the same as a packed one, whole and best first (`withNearCopies`). */
+  readonly nearCopies?: readonly { readonly item: RoutedItem; readonly ofDate: string | undefined }[]
 }
 
 type FactPassage = {
@@ -883,7 +892,7 @@ function packSourceWith(input: Assembling, source: ContextSource, hits: readonly
   const facts = factPassagesOf(input, hits)
   const kind = source === "memory" ? "memory" : source === "agent_profile" ? "agent_profile" : "passages"
   const request: ContextRequest = { task: input.task, budget_tokens: cap, include: [kind] }
-  const packed: ContextResponse = packContext(request, hits, input.partial, input.ledger, {
+  const packed: ContextResponse & WithNearCopies = packContext(request, hits, input.partial, input.ledger, {
     slice: {
       entryShare,
       ...(input.wholeTableEntries.size === 0 && placedEntries.size === 0 && raise === undefined
@@ -910,6 +919,12 @@ function packSourceWith(input: Assembling, source: ContextSource, hits: readonly
     omitted: packed.omitted.count,
     maxOmittedScore: packed.omitted.max_score,
     used: packed.tokens_used,
+    // By origin in every mode: a near copy shares its first sentence with the passage it copies, so matching on that
+    // sentence would attach the other passage's memory.
+    nearCopies: (packed[NEAR_COPIES] ?? []).map(({ item, of }) => ({
+      item: routedItemOf({ ...input, itemOrigin: "on" }, source, byEntry, facts, item, placed),
+      ofDate: itemDate({ ...passageTimeFields(input.times?.get(of.hit.version_id)), ...statedDateFields(input.statedDates?.(of.hit.entry_id, of.hit.version_id, of.text)) }),
+    })),
   }
 }
 
@@ -1360,6 +1375,52 @@ function finishItems(
   return renumbered(graded)
 }
 
+/** Sources whose near copies are given. A recent change is a pointer in most packs, and a pointer cannot show what differs. */
+const NEAR_COPY_SOURCES = ["memory", "files", "knowledge"] as const
+/** After this many copies in a row that did not fit, a source stops trying: each try measures the whole pack. */
+const NEAR_COPY_MISSES = 3
+
+/**
+ * Adds near copies to a finished pack (`deduplicateContext`): two long passages can differ in one name and answer
+ * differently. They come last and only as whole items, since a cut or a pointer can miss the words that differ. `fits`
+ * tests the whole pack, so nothing already chosen moves, shrinks or goes. Under graded detail they take the full places
+ * that are free. One that already came in as a pointer or card is given in its place.
+ */
+function withNearCopies(
+  input: Assembling, packs: Readonly<Record<ContextSource, SourcePack>>, ordered: readonly RoutedItem[],
+  fits: (items: readonly RoutedItem[], source: ContextSource) => boolean,
+): readonly RoutedItem[] {
+  const { plan, task } = input
+  let items = ordered
+  for (const source of NEAR_COPY_SOURCES) {
+    let misses = 0
+    for (const { item: copy, ofDate } of packs[source].nearCopies ?? []) {
+      if (misses >= NEAR_COPY_MISSES) break
+      const full = items.filter((item) => item.detail === "full" && GRADED_SOURCES.has(item.source)).length
+      if (source !== "memory" && plan.detail !== "full" && full >= plan.fullItems) break
+      const [shown = copy] = input.maskItems?.([copy]) ?? []
+      const text = normalized(shown.text)
+      const standsFor = (item: RoutedItem): boolean => item[CUT_CHUNK] !== undefined && originOf(copy)?.chunkIds.includes(item[CUT_CHUNK]) === true
+      // As in `withoutRepeats`: texts that differ only in case, and a passage inside another one, are repeats here.
+      if (items.some((item) => !standsFor(item) && normalized(wholeTextOf(item)).includes(text))) continue
+      // In a current-state task a copy that is older than the passage it copies, or states an older value, is not given.
+      if (plan.time === "current") {
+        const date = itemDate(shown)
+        if (date !== undefined && ofDate !== undefined && date < ofDate) continue
+        if (markSuperseded([...items, shown], task, needTerms(task)).at(-1)?.newer_source !== undefined) continue
+      }
+      const at = items.findIndex(standsFor)
+      const citation_id = at < 0 ? `c${String(items.length + 1)}` : items[at]!.citation_id
+      const item: RoutedItem = { ...shown, citation_id, detail: "full", [NEAR_COPY]: true }
+      const next = at < 0 ? [...items, item] : items.with(at, item)
+      if (!fits(next, source)) { misses += 1; continue }
+      items = next
+      misses = 0
+    }
+  }
+  return items
+}
+
 function cutItemOf(input: Assembling, source: ContextSource, hit: ChunkHit): RoutedItem {
   return {
     entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id, input.plan.spaceNames), title: hit.title ?? "", text: hit.text,
@@ -1369,6 +1430,7 @@ function cutItemOf(input: Assembling, source: ContextSource, hit: ChunkHit): Rou
     ...(hit.context?.currentVersionId === undefined || hit.context.currentVersionId === hit.version_id ? {} : { is_current_version: false }),
     ...duplicateFlagOf(input, hit),
     selected_by: reasonOf(input, source, hit),
+    [CUT_CHUNK]: hit.chunk_id,
   }
 }
 
@@ -1439,7 +1501,9 @@ export function assembleContextPack(given: AssembleInput): RoutedContext {
   if (needs === undefined || needs.length < 2 || given.plan.time !== "none" || (given.wholeSheets?.length ?? 0) > 0
       || (given.ledger?.conflictPairs?.length ?? 0) > 0
       || (given.selectedBy !== undefined && [...given.selectedBy.values()].includes("position"))) return first
-  const full = first.items.filter((item) => item.detail === "full")
+  // Near copies come after these decisions: they take no slot here and cover no need.
+  const packed = (pack: RoutedContext): readonly RoutedItem[] => pack.items.filter((item) => item[NEAR_COPY] === undefined)
+  const full = packed(first).filter((item) => item.detail === "full")
   // Only packSource's passages have chunk origins. Fresh text, computed tables, and entity cards
   // have already taken their room before these passages compete for the remaining slots.
   const slots = full.filter((item) => item.source === "knowledge" && originOf(item) !== undefined).length
@@ -1447,10 +1511,10 @@ export function assembleContextPack(given: AssembleInput): RoutedContext {
   const missing = uncoveredNeeds(needs, full)
   if (!missing.some((index) => needs[index]?.hits.some((hit) => given.taskChunkIds.has(hit.chunk_id)))) return first
   const trial = assembleOnce(given, slots)
-  const remaining = uncoveredNeeds(needs, trial.items.filter((item) => item.detail === "full"))
+  const remaining = uncoveredNeeds(needs, packed(trial).filter((item) => item.detail === "full"))
   if (remaining.length >= missing.length || remaining.some((index) => !missing.includes(index))) return first
-  const gaps = uncoveredNeeds(needs, first.items)
-  return uncoveredNeeds(needs, trial.items).every((index) => gaps.includes(index)) ? trial : first
+  const gaps = uncoveredNeeds(needs, packed(first))
+  return uncoveredNeeds(needs, packed(trial)).every((index) => gaps.includes(index)) ? trial : first
 }
 
 /** In a newly populated Space almost every task hit is also a recent change. Keep the pins for
@@ -1563,8 +1627,9 @@ function assembleOnce(given: AssembleInput, reserveSlots?: number): RoutedContex
     const reports = CONTEXT_SOURCES.filter((source) => plan.sources.has(source)).map((source): RouteSourceReport => {
       const mine = items.filter((item) => item.source === source)
       const used = usedBy(items, source) - (source === "memory" && !withView ? viewTokens : 0)
-      // Pointers for what the budget cut can make `mine` longer than planned; repeats dropped make it shorter.
-      const omitted = Math.max(0, omittedOf(source) + plannedCount(source) - mine.length)
+      // Pointers for what the budget cut can make `mine` longer than planned; repeats dropped make it shorter. Near
+      // copies were never planned.
+      const omitted = Math.max(0, omittedOf(source) + plannedCount(source) - mine.filter((item) => item[NEAR_COPY] === undefined).length)
       return {
         source, budget: caps[source], used, picked: mine.length, omitted,
         why: whyOf({
@@ -1609,7 +1674,9 @@ function assembleOnce(given: AssembleInput, reserveSlots?: number): RoutedContex
       partial: input.partial,
     }, input.packId, responseMeter, plan)
   }
-  const response = fitResponse(build, ordered)
+  const complete = withNearCopies(input, packs, ordered, (items, source) => usedBy(items, source) <= caps[source]
+    && build(items, true).tokens_used + SERIALIZATION_SLACK_TOKENS <= plan.budgetTokens)
+  const response = fitResponse(build, complete)
   return { ...response, route: { ...response.route, unused_tokens: Math.max(0, plan.budgetTokens - response.tokens_used) } }
 }
 
