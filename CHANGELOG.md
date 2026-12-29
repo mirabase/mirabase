@@ -56,6 +56,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Context packs read `演化` in a task as a question about how something changed, as they do `演变`: under graded
+  detail more items carry their text. Names such as `演化算法` and `演化博弈` are left alone.
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

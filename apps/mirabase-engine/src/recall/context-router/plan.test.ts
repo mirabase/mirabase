@@ -276,6 +276,18 @@ describe("timeline terms", () => {
     ]) expect(timeModeOf(task, false) === "timeline", task).toBe(ORIGINAL.test(task))
   })
 
+  test("演化 asks how something changed, except in the names of methods and fields", () => {
+    for (const task of ["我对 AI 记忆的看法是怎么演化的", "认知演化", "缓存方案的演化过程", "演化算法这个项目的演化过程", "我对定价的看法这几年的演化论述", "这个项目演化树状结构的过程", "架构是怎么自主演化的"]) {
+      expect(timeModeOf(task, false), task).toBe("timeline")
+    }
+    for (const task of ["演化算法怎么调参", "演化计算入门", "演化博弈的例子", "演化策略和强化学习的区别", "演化生物学笔记", "演化论讲了什么", "演化树怎么画",
+      "演化计算和演化优化算法", "演化稳定策略", "演化心理学", "演化經濟學", "演化計算入門", "演化演算法怎麼調參", "演化賽局的例子", "演化論講了什麼", "演化樹怎麼畫",
+      "扮演化学老师的演员是谁", "表演化妆怎么画", "導演化身為角色的電影"]) {
+      expect(timeModeOf(task, false), task).toBe("none")
+    }
+    expect(timeModeOf("现在用的演化算法是哪个", false)).toBe("current")
+  })
+
   test("a long task without the verb stays fast", () => {
     const started = performance.now()
     expect(timeModeOf("how did ".repeat(20_000), false)).not.toBe("timeline")

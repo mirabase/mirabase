@@ -55,7 +55,11 @@ export type ContextDetail = (typeof CONTEXT_DETAILS)[number]
 export const CONTEXT_TIME_MODES = ["none", "current", "timeline", "as_of"] as const
 export type ContextTimeMode = (typeof CONTEXT_TIME_MODES)[number]
 
-const TIMELINE_TERMS = /\b(?:history|over time|timeline|evolv(?:e|ed|ing)|changed? (?:over|since)|previous(?:ly)? (?:values?|versions?)|all (?:the )?(?:values|versions))\b|历史|演变|变化过程|经历了|时间线|历次|以前是|变过/iu
+/**
+ * `演化` also starts the names of methods and fields (`演化算法`, `演化博弈`), which say nothing about time, and can span
+ * two words (`扮演|化学`, `表演|化妆`). Neither list is complete.
+ */
+const TIMELINE_TERMS = /\b(?:history|over time|timeline|evolv(?:e|ed|ing)|changed? (?:over|since)|previous(?:ly)? (?:values?|versions?)|all (?:the )?(?:values|versions))\b|历史|演变|(?<![扮表导導])演化(?!(?:优化|優化)?算法|演算|计算|計算|博弈|賽局|稳定策略|穩定策略|策略|生物|心理|经济学|經濟學|论(?!述)|論(?!述)|树(?!状)|樹(?!狀))|变化过程|经历了|时间线|历次|以前是|变过/iu
 const CURRENT_TERMS = /\b(?:now|currently|current|right now|today|latest|at the moment|still|as of today|these days)\b|现在|目前|当前|最新|如今|眼下|还在|仍然/iu
 
 const HOW_DID = /\bhow (?:did|has|have) /iu
