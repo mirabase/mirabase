@@ -4,7 +4,7 @@
 [Comparisons and migration steps](https://mirabase.io/compare) · [Use cases](https://mirabase.io/use-cases)
 
 Migrate from Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph, LangMem, Supermemory, Cognee, ChatGPT,
-Claude, Open WebUI, or Markdown folders and Obsidian vaults to Mirabase with one command: your memories,
+Claude, Open WebUI, Notion, or Markdown folders and Obsidian vaults to Mirabase with one command: your memories,
 conversations and documents, with their owners, ids and times.
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
@@ -53,6 +53,7 @@ to a file first. `pull openwebui` does the same for
 | Claude | Settings, Privacy, Export data: the `.zip`, its folder, or its JSON files ([below](#migrate-from-claude-to-mirabase)) | Every conversation on its newest branch, attachments' text, project documents and instructions, memory |
 | Open WebUI | Settings, Data Controls, Export Chats: the `.json` file ([below](#migrate-from-open-webui-to-mirabase)) | Every chat on the branch being shown, under its user, with its dates and tags; attachments' text when the file holds it |
 | Open WebUI memories and knowledge | `OPENWEBUI_API_KEY=… npx @mirabase/migrate pull openwebui --source-url <url> --out <folder>`, then pass the folder ([below](#save-memories-and-knowledge-files-from-open-webui)) | Memories with their dates; the files of your knowledge bases, with their directories, as files under `/imports/openwebui/` |
+| Notion | [Export as Markdown & CSV](#migrate-from-notion-to-mirabase) and pass the ZIP or the unpacked folder | Pages and database tables as Markdown files under `/imports/notion/`, with links between the imported pages |
 | Markdown folder or Obsidian vault | Pass the folder directly: `npx @mirabase/migrate markdown ~/Notes/MyVault` (`obsidian` also works, or omit the source for auto-detection). If a folder holds both `.obsidian/` and another product's export (such as a Letta memory folder opened in Obsidian), name that source explicitly (`letta`, `chatgpt`, `claude`). | Every `.md` and `.txt` note as a versioned file under `/imports/<folder>/`, with front matter preserved; hidden folders (`.obsidian/`, `.trash/`) are skipped |
 | Claude Code | The project folder (`./my-project`, with its `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/`) and its auto-memory folder, `~/.claude/projects/<project>/memory` ([below](#migrate-from-claude-code-to-mirabase)) | Each of those Markdown files as a file, unchanged, under `/imports/claude-code/<project>/`; settings, credentials and session transcripts are never read |
 | All coding agents on this computer | Nothing to export: `npx @mirabase/migrate agents` ([below](#import-what-the-agents-on-your-computer-remember)) | One memory for each statement, equal ones once; longer texts as files |
@@ -127,7 +128,7 @@ Entry's `occurred_at`.
 
 | Key | Value |
 | --- | --- |
-| `imported_from` | The source: `mem0`, `zep`, `graphiti`, `letta`, `hindsight`, `chatgpt`, `claude`, `claude-code`, `openwebui`, `langgraph`, `memos`, `supermemory`, `cognee`, `markdown`, `agents`, `generic` |
+| `imported_from` | The source: `mem0`, `zep`, `graphiti`, `letta`, `hindsight`, `chatgpt`, `claude`, `claude-code`, `openwebui`, `langgraph`, `memos`, `supermemory`, `cognee`, `notion`, `markdown`, `agents`, `generic` |
 | `source_id` | The item's id in the source |
 | `source_owner` | The user, agent, bank or group it was filed under |
 | `source_agent`, `source_app`, `source_session` | The agent, app and session or run it belonged to |
@@ -549,6 +550,28 @@ Older exports, where each entry of the list is the chat itself, are read as well
 `--owner <id>` to file them under one. The reader was tested with the exports of Open WebUI 0.14.3 and 0.6.15. Memories
 and knowledge bases are not part of a chat export: [save them with `pull openwebui`](#save-memories-and-knowledge-files-from-open-webui).
 Open WebUI's database file is not read.
+
+### Migrate from Notion to Mirabase
+
+In Notion, open the page, choose **… → Export**, select **Markdown & CSV**, turn on **Include subpages**
+and select **Export** ([Notion's export guide](https://www.notion.com/help/export-your-content)).
+Keep the exported names and folder structure. The command recognises the Notion ids on `.md` and `.csv` files.
+
+```sh
+npx @mirabase/migrate notion export.zip --dry-run
+npx @mirabase/migrate export.zip --apply --state notion.state
+npx @mirabase/migrate ./unpacked --apply --state notion.state   # same export, no duplicate writes
+npx @mirabase/migrate undo --state notion.state --apply         # undo this import
+```
+
+The page with the lower id gets `Team/Plan.md` and the next gets `Team/Plan (2).md`. Each page keeps its own
+folder of children. Relative Markdown links follow the renamed pages. External links and links to missing files
+stay as written. A database becomes a Markdown table such as `Tasks.md`, with any row pages in `Tasks/`.
+The plan counts attachments, hidden folders and malformed CSV files as skipped.
+
+Reuse the same state file when switching between the ZIP and folder. A first write to an occupied path fails
+without changing the existing file or adding it to undo. Use a separate Space for an unrelated export with
+overlapping paths.
 
 ### Migrate from Claude Code to Mirabase
 

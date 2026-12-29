@@ -15,6 +15,7 @@ import { planLanggraph } from "./sources/langgraph.js";
 import { lettaAgents, planLetta, planLettaFolder } from "./sources/letta.js";
 import { planMem0 } from "./sources/mem0.js";
 import { planMemos, planMemosFolder } from "./sources/memos.js";
+import { planNotion } from "./sources/notion.js";
 import { planOpenwebui, planOpenwebuiFolder } from "./sources/openwebui.js";
 import { planSupermemory } from "./sources/supermemory.js";
 import { planZepFiles, zepOwnerMap } from "./sources/zep.js";
@@ -39,7 +40,7 @@ export interface LoadOptions {
 }
 
 /** Sources that read folders (and archives) as well as files. */
-export const FOLDER_SOURCES = new Set<Source>(["letta", "chatgpt", "claude", "claude-code", "openwebui", "memos", "generic", "cognee", "markdown"]);
+export const FOLDER_SOURCES = new Set<Source>(["letta", "chatgpt", "claude", "claude-code", "openwebui", "memos", "generic", "cognee", "notion", "markdown"]);
 
 function named<T>(file: string, read: () => T): T {
   try {
@@ -151,6 +152,9 @@ function planOne(source: Source, input: Input, options: LoadOptions): Plan {
       return input.kind === "file" ? planMemos(readExport(input.path)) : withBundle(input, planMemosFolder);
     case "markdown":
       return withBundle(input, planMarkdownFolder, { skipHidden: true });
+    case "notion":
+      if (input.kind === "file") throw new Error("Pass the Notion Markdown & CSV export as a ZIP or an unpacked folder.");
+      return withBundle(input, planNotion, { skipHidden: true });
     case "generic":
       return input.kind === "file" ? planGeneric(readExport(input.path), { name }) : withBundle(input, planGenericFolder, { skipHidden: true });
     case "cognee":

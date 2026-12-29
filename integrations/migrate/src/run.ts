@@ -33,7 +33,7 @@ export interface Target {
     ): Promise<unknown>;
   };
   readonly files: {
-    write(path: string, body: string, options?: { idempotencyKey?: string; metadata?: Metadata; occurredAt?: string; memoryExclude?: boolean }): Promise<unknown>;
+    write(path: string, body: string, options?: { idempotencyKey?: string; metadata?: Metadata; occurredAt?: string; memoryExclude?: boolean; createOnly?: boolean }): Promise<unknown>;
     revert?(path: string, versionId: string): Promise<unknown>;
   };
   readonly usage?: { limits?(): Promise<unknown> } | undefined;
@@ -53,6 +53,8 @@ export interface Placement {
 
 /** Where a run keeps what it wrote: a {@link StateLog}, or anything with the same three methods. */
 export interface Ledger {
+  /** Distinguishes independent logs when a replay would claim another import's file for undo. */
+  readonly idempotencyScope?: string;
   has(item: PlanItem): ItemState;
   recordOf(item: PlanItem): StateRecord | undefined;
   record(record: StateRecord): void;
@@ -224,6 +226,18 @@ export function mergePlans(plans: readonly Plan[], options: Pick<Placement, "spa
   }
   // The same rules as within one file: names that collide are separated, and of two copies the newer one is kept.
   const separated = separateFiles(first.source, plans.flatMap((plan) => plan.items), options);
+  // Each Notion export has already resolved its internal links. Renaming a file here would silently redirect them.
+  if (first.source === "notion") {
+    const conflict = "These Notion exports have overlapping paths. Import them into separate Spaces.";
+    if (separated.renamed.length > 0) throw new Error(conflict);
+    const files = new Set(separated.items.filter((item) => item.type === "file").map((item) => pathKey(item.path)));
+    for (const file of files) {
+      // A folder from another export can have the same name as a file.
+      for (let i = file.indexOf("/", 1); i !== -1; i = file.indexOf("/", i + 1)) {
+        if (files.has(file.slice(0, i))) throw new Error(conflict);
+      }
+    }
+  }
   const items = unique(separated.items, skipped);
   checkBlockPaths(items, { spacePerOwner: options.spacePerOwner });
   const withheld = plans.flatMap((plan) => plan.withheld ?? []);
@@ -583,6 +597,8 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
   const problem = placementProblem(plan, options);
   if (problem !== undefined) throw new Error(problem);
   const ledger = options.state ?? setLedger(options.done ?? new Set<string>(), options.onWritten);
+  // The engine replays an earlier success before checking If-None-Match. Only retry within the same Notion log.
+  const scope = plan.source === "notion" ? ledger.idempotencyScope : undefined;
   const redact = options.redactSecrets ?? true;
   const withProvenance = options.provenance ?? true;
   const now = options.now ?? (() => new Date());
@@ -703,7 +719,8 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     // A new write after an edit or undo must not replay an earlier one. A failed write appends nothing, so its retry keeps the key.
     const named = options.run === undefined ? item.key : `${item.key}\u0000${options.run}`;
     const recordCount = ledger.recordCount?.(item) ?? 0;
-    const keyFor = (start?: number) => idempotencyKeyOf(plan.source, named, item.digest, start, state === "changed" ? record?.d : undefined, recordCount);
+    const scoped = scope === undefined ? named : `${scope}\u0000${named}`;
+    const keyFor = (start?: number) => idempotencyKeyOf(plan.source, scoped, item.digest, start, state === "changed" ? record?.d : undefined, recordCount);
     const destination = destinationOf(item.owner);
     let counted: "written" | "updated" | "done" | "left" = "written";
     try {
@@ -803,6 +820,8 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
         const result = await run.attempt(() =>
           destination.target.files.write(item.path, item.text, {
             idempotencyKey: keyFor(),
+            // Clean Notion titles can coincide with existing files. Never claim those files for undo.
+            ...(plan.source === "notion" && (record === undefined || record.sid !== item.sourceId) ? { createOnly: true } : {}),
             metadata: provenance(item, plan.source),
             ...(item.occurredAt === undefined ? {} : { occurredAt: item.occurredAt }),
             ...(item.memoryExclude === true ? { memoryExclude: true } : {}),

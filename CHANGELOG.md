@@ -25,6 +25,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- `@mirabase/migrate` imports Notion Markdown & CSV exports from a ZIP or folder. Pages keep their hierarchy
+  and links without the Notion ids in their paths. Databases become Markdown tables, with row pages alongside.
 - `@mirabase/opencode` (`integrations/js/opencode/`, in development, #423): an OpenCode plugin that gives every
   session a short, cited context pack from the repository's Space when its first prompt arrives. It waits for the pack
   at most 3 seconds and goes on without it when Mirabase is slow or refuses the key. Saving sessions comes next.

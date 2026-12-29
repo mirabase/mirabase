@@ -32,6 +32,7 @@ import {
   withOwner,
   writeState,
 } from "../src/index.js";
+import { folderZip } from "./zip-fixture.js";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const now = new Date("2026-11-26T00:00:00Z");
@@ -949,7 +950,11 @@ describe("the command", () => {
           const replay = idempotency === undefined ? undefined : fileWrites.get(idempotency);
           // Replaying a write returns its old response without changing the file or taking it out of the trash.
           if (replay !== undefined) return reply(200, { entry: { id: replay }, version_id: "ver_1", version_created: true });
-          const entry = fileEntries.get(file) ?? `ent_f${String(fileEntries.size + 1)}`;
+          const existing = fileEntries.get(file);
+          if (request.headers["if-none-match"] === "*" && existing !== undefined && !deleted.has(`/v2/entries/${existing}`)) {
+            return reply(412, { error: { code: "precondition_failed", message: "File already exists" } });
+          }
+          const entry = existing ?? `ent_f${String(fileEntries.size + 1)}`;
           fileEntries.set(file, entry);
           fileContents.set(entry, raw);
           deleted.delete(`/v2/entries/${entry}`);
@@ -1430,6 +1435,55 @@ describe("the command", () => {
     expect(requests).toEqual([]);
   });
 
+  test("a Notion ZIP and its unpacked folder share import state and undo removes both files", async () => {
+    const notes = join(dir, "Notes");
+    mkdirSync(notes);
+    writeFileSync(join(notes, "Plan 11111111111111111111111111111111.md"), "# Plan\n");
+    writeFileSync(join(notes, "Tasks 22222222222222222222222222222222.csv"), "Task,Status\nReview,Done\n");
+    const archive = `${notes}.zip`;
+    writeFileSync(archive, folderZip(notes));
+    const args = ["--state", join(dir, "notes.state"), "--apply", "--json"];
+    const first = await run(["notion", archive, ...args], env());
+    expect(first.status).toBe(0);
+    expect(JSON.parse(first.stdout).report).toMatchObject({ written: 2, failed: [] });
+    expect(posts()).toHaveLength(2);
+
+    requests.length = 0;
+    const repeat = await run([notes, ...args], env());
+    expect(repeat.status).toBe(0);
+    expect(JSON.parse(repeat.stdout)).toMatchObject({ summary: { source: "notion" }, report: { written: 0, alreadyDone: 2, failed: [] } });
+    expect(posts()).toEqual([]);
+
+    writeFileSync(join(notes, "Plan 11111111111111111111111111111111.md"), "# Updated\n");
+    const update = await run([notes, ...args], env());
+    expect(update.status).toBe(0);
+    expect(JSON.parse(update.stdout).report).toMatchObject({ written: 1, alreadyDone: 1, failed: [] });
+    expect([...fileContents.values()]).toContain("# Updated\n");
+
+    const undo = await run(["undo", ...args], env());
+    expect(undo.status).toBe(0);
+    expect(JSON.parse(undo.stdout).report).toMatchObject({ deleted: 2, failed: [] });
+    expect(deleted.size).toBe(2);
+  });
+
+  test.each(["Original", "Replacement"])("a fresh Notion import cannot claim an existing file with %s content", async (body) => {
+    const notes = join(dir, "Notes");
+    mkdirSync(notes);
+    const file = join(notes, "Plan 11111111111111111111111111111111.md");
+    writeFileSync(file, "# Original\n");
+    const first = await run(["notion", notes, "--apply", "--json"], env());
+    expect(first.status).toBe(0);
+    writeFileSync(file, `# ${body}\n`);
+    const args = ["--state", join(dir, "second.state"), "--apply", "--json"];
+    const second = await run(["notion", notes, ...args], env());
+    expect(second.status).toBe(1);
+    expect(JSON.parse(second.stdout).report).toMatchObject({ written: 0, failed: [expect.anything()] });
+    expect([...fileContents.values()]).toEqual(["# Original\n"]);
+    const undo = await run(["undo", ...args], env());
+    expect(undo.status).toBe(0);
+    expect(deleted.size).toBe(0);
+  });
+
   test.each(["generic", "markdown"])("reverting a file under %s sends a fresh idempotency key", async (source) => {
     const notes = join(dir, "Notes");
     mkdirSync(notes);
@@ -1791,7 +1845,7 @@ describe("the command", () => {
     const missing = await run(["mem0", join(dir, "nope.json")], env());
     expect(missing.status).toBe(2);
     expect(missing.stderr).toContain("nope.json: no such file.");
-    expect((await run(["notion", join(dir, "mem0-list.json")], env())).stderr).toContain("Unknown source: notion.");
+    expect((await run(["unknown-source", join(dir, "mem0-list.json")], env())).stderr).toContain("Unknown source: unknown-source.");
     expect(posts()).toEqual([]);
   });
 });

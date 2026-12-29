@@ -280,6 +280,10 @@ export class StateLog {
     return new StateLog(file, parsed.header, parsed.records, parsed.counts, false);
   }
 
+  get idempotencyScope(): string {
+    return `${this.header.created_at}\u0000${resolve(this.file)}`;
+  }
+
   /** The most recent live record of an item, across its key and earlier aliases. */
   recordOf(item: Pick<PlanItem, "key" | "aliases">): StateRecord | undefined {
     let latest: StateRecord | undefined;

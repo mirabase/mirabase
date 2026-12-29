@@ -19,6 +19,7 @@ export type Source =
   | "memos"
   | "supermemory"
   | "cognee"
+  | "notion"
   | "markdown"
   | "agents"
   | "generic";
