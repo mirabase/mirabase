@@ -9,6 +9,7 @@ import { isJsonLines, parseJsonLinesBytes, splitTopLevelArray } from "./files.js
 import { entryBase, hiddenFolderOf, type Input, openArchive, openFolderSkippingHidden } from "./inputs.js";
 import { type Fields, isObject, type Source } from "./plan.js";
 import { isInHiddenFolder } from "./sources/generic.js";
+import { isNotionPage } from "./sources/notion.js";
 import { openwebuiChat, PULL_FORMAT, pullManifest } from "./sources/openwebui.js";
 
 export interface Detection {
@@ -228,6 +229,7 @@ function classifyNames(names: readonly string[], hidden: readonly string[], read
   const manifest = visible.find((name) => entryBase(name) === "manifest.json");
   if (manifest !== undefined && (set.has("memories.jsonl") || visible.some((name) => entryBase(name) === "memories.jsonl"))) return sure("cognee", "Cognee memory export");
   const content = visible.filter((name) => !isIgnoredForDetection(name));
+  if (content.some(isNotionPage)) return sure("notion", "Notion Markdown & CSV export");
   if (content.length > 0) {
     let markdownFiles = 0;
     let textFiles = 0;

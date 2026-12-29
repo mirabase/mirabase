@@ -18,6 +18,7 @@ import { planLanggraph } from "./sources/langgraph.js";
 import { planLetta, planLettaFolder } from "./sources/letta.js";
 import { planMem0 } from "./sources/mem0.js";
 import { planMemos, planMemosFolder } from "./sources/memos.js";
+import { planNotion } from "./sources/notion.js";
 import { planOpenwebui, planOpenwebuiFolder } from "./sources/openwebui.js";
 import { planSupermemory } from "./sources/supermemory.js";
 import { planGraphiti, planZep, planZepFiles, zepOwnerMap } from "./sources/zep.js";
@@ -87,6 +88,7 @@ export {
   planMem0,
   planMemos,
   planMemosFolder,
+  planNotion,
   planOpenwebui,
   planOpenwebuiFolder,
   planSupermemory,
@@ -95,7 +97,7 @@ export {
   zepOwnerMap,
 };
 
-export const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "openwebui", "langgraph", "memos", "supermemory", "cognee", "markdown", "generic"];
+export const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "openwebui", "langgraph", "memos", "supermemory", "cognee", "notion", "markdown", "generic"];
 
 /**
  * Reads one parsed export file. `name` (the file's name) stands in for a thread or agent id the file does not carry.
@@ -135,6 +137,8 @@ export function planExport(
       return planCognee(root, options);
     case "markdown":
       throw new Error('Markdown imports read folders, archives or Markdown files; use planInputs("markdown", ...) or planMarkdownFolder().');
+    case "notion":
+      throw new Error('Notion imports read a ZIP or folder. Use planInputs("notion", ...) or planNotion().');
     case "agents":
       throw new Error("agents reads the memories on this computer, not a parsed file: use scan and review.");
     case "generic":

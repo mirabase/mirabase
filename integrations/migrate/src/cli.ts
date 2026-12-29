@@ -38,7 +38,7 @@ import {
 } from "./run.js";
 import { DestinationMismatchError, defaultStateFile, isStateFile, normaliseApi, StateLog } from "./state.js";
 
-const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "openwebui", "langgraph", "memos", "supermemory", "cognee", "markdown", "generic"];
+const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "openwebui", "langgraph", "memos", "supermemory", "cognee", "notion", "markdown", "generic"];
 /** Names readers answer to besides their source name. */
 const SOURCE_ALIASES: Readonly<Record<string, Source>> = { langmem: "langgraph", obsidian: "markdown", "open-webui": "openwebui" };
 const SOURCE_LIST = SOURCES.map((source) =>
