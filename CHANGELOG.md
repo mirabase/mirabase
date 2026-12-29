@@ -25,6 +25,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- `node benchmarks/perf/run.mjs ingest --size 1k` generates a seeded corpus and measures file uploads,
+  time to indexing and queue drain on a self-hosted deployment. It reports throttling separately from file errors.
 - `@mirabase/opencode` (`integrations/js/opencode/`, in development, #423): an OpenCode plugin that gives every
   session a short, cited context pack from the repository's Space when its first prompt arrives. It waits for the pack
   at most 3 seconds and goes on without it when Mirabase is slow or refuses the key. Saving sessions comes next.

@@ -38,6 +38,13 @@ Copy this block for each result.
 
 Per-question outputs: `<link>`. Notes: what differs from the other systems' published setups.
 
+## Ingest performance
+
+Use the [ingest benchmark](../benchmarks/perf/README.md) on a dedicated test deployment to measure
+file writes, time until indexing and queue drain. Report the machine, embedding model, concurrency,
+poll interval and effective request limits with the results. This workload measures ingestion only.
+It asks no questions and uses no answer or judge model.
+
 ## Results
 
 Published measurements, with methodology notes for each, are in [docs/benchmarks.md](benchmarks.md).
