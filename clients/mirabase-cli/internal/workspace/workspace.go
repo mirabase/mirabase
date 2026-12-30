@@ -448,6 +448,7 @@ func (w *Workspace) listTree(ctx context.Context) ([]api.TreeNode, string, error
 		n := &nodes[i]
 		if m := files[n.EntryID]; bare(*n) && m != nil {
 			n.ETag, n.Size, n.SHA256 = m.ETag, m.Size, m.SHA256
+			n.ModifiedAt = m.ModifiedAt
 		}
 	}
 	return nodes, cursor, nil

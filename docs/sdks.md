@@ -104,6 +104,8 @@ mirabase mount ~/mirabase-branch --space default   # runs until you unmount; ope
 
 The mount logs the branch it works on. Stop it with Ctrl-C, or with `mirabase unmount ~/mirabase-branch` from another shell. To bring the changes to main, run `mirabase branch merge <branch> --message "..." --space default`. A binary built from the checkout is `bin/mirabase` in `clients/mirabase-cli`.
 
+On a tree refresh, the mount uses the file version’s modification time (`modified_at`) when available. This includes files inherited from main. If the mount needs a `HEAD` request to fill in missing file metadata after a change, it uses `Last-Modified`, which has only second precision. Directories, symlinks and files without a usable modification time keep the path’s `updated_at`. Check the ETag or version ID before editing. Two versions can have the same timestamp.
+
 ### The console
 
 `mirabase web` serves the Mirabase console at `http://127.0.0.1:4011` and prints a link that opens it (`--open` opens it for you): the application Mirabase Cloud serves as its console, built without accounts, teams and billing. It reads `MIRABASE_API_URL` and `MIRABASE_API_KEY` (or the saved configuration) as every other command does, so it works with a self-hosted engine and with Mirabase Cloud.

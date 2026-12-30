@@ -169,6 +169,16 @@ func normMode(m uint32) uint32 {
 
 func modeString(m uint32) string { return strconv.FormatUint(uint64(normMode(m)), 8) }
 
+// File content can predate a rename or change without moving the path.
+func nodeMTime(tn *api.TreeNode) (time.Time, error) {
+	if tn.Kind == "file" && tn.ModifiedAt != "" {
+		if t, err := time.Parse(time.RFC3339Nano, tn.ModifiedAt); err == nil {
+			return t, nil
+		}
+	}
+	return time.Parse(time.RFC3339Nano, tn.UpdatedAt)
+}
+
 // upsertLocked writes a server node into the tree. The caller filters out paths with local changes in progress.
 func (w *Workspace) upsertLocked(tn *api.TreeNode) *Node {
 	dir, name := pathkey.Split(tn.Path)
@@ -192,7 +202,7 @@ func (w *Workspace) upsertLocked(tn *api.TreeNode) *Node {
 	}
 	n.name = name
 	n.Remote = true
-	if t, err := time.Parse(time.RFC3339Nano, tn.UpdatedAt); err == nil {
+	if t, err := nodeMTime(tn); err == nil {
 		n.MTime = t
 	}
 	switch kind {

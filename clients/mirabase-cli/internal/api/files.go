@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
@@ -175,9 +176,10 @@ func (c *Client) Changes(ctx context.Context, space, branch, cursor string, wait
 
 // FileMeta is the result of a HEAD request.
 type FileMeta struct {
-	ETag      string
-	Size      int64
-	MediaType string
+	ETag         string
+	Size         int64
+	MediaType    string
+	LastModified time.Time
 }
 
 // HeadFile returns a file's metadata.
@@ -189,7 +191,11 @@ func (c *Client) HeadFile(ctx context.Context, space, branch, path string) (*Fil
 		return nil, err
 	}
 	resp.Body.Close()
-	return &FileMeta{ETag: resp.Header.Get("ETag"), Size: resp.ContentLength, MediaType: resp.Header.Get("Content-Type")}, nil
+	modified, _ := http.ParseTime(resp.Header.Get("Last-Modified"))
+	return &FileMeta{
+		ETag: resp.Header.Get("ETag"), Size: resp.ContentLength,
+		MediaType: resp.Header.Get("Content-Type"), LastModified: modified,
+	}, nil
 }
 
 // PutOptions controls one write.

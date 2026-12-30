@@ -139,7 +139,17 @@ func (w *Workspace) fillMeta(ctx context.Context, n *Node, p string) error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	// A write or a newer listing may have overtaken the request.
+	if !n.metaStale || n.dirty {
+		return nil
+	}
+	if w.lookupLocked(p) != n {
+		return syscall.ENOENT
+	}
 	n.ETag, n.Size, n.metaStale = m.ETag, m.Size, false
+	if !m.LastModified.IsZero() {
+		n.MTime = m.LastModified
+	}
 	return nil
 }
 
