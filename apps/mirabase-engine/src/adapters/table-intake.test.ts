@@ -87,6 +87,45 @@ test("XLSX 1904 date system and 200-sheet limit", async () => {
   expect((parsed.meta?.["table"] as { sheets: unknown[] }).sheets).toHaveLength(200)
 })
 
+const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+function workbookOf(tabs: readonly { name: string; type: string; target: string }[], sheets: Record<string, string>): Uint8Array {
+  return zipSync({
+    "xl/workbook.xml": Buffer.from(`<workbook><sheets>${tabs.map(({ name }, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="r${i}"/>`).join("")}</sheets></workbook>`),
+    "xl/_rels/workbook.xml.rels": Buffer.from(`<Relationships>${tabs.map(({ type, target }, i) => `<Relationship Id="r${i}" Type="${type}" Target="${target}"/>`).join("")}</Relationships>`),
+    ...Object.fromEntries(Object.entries(sheets).map(([path, value]) => [`xl/${path}`, Buffer.from(path.startsWith("worksheets/")
+      ? `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${value}</t></is></c></row></sheetData></worksheet>` : value)])),
+  })
+}
+test.each([
+  ["chart sheet", `${RELATIONSHIPS}/chartsheet`, "chartsheets/sheet1.xml"],
+  ["chart sheet of a strict workbook", "http://purl.oclc.org/ooxml/officeDocument/relationships/chartsheet", "chartsheets/sheet1.xml"],
+  ["dialog sheet", `${RELATIONSHIPS}/dialogsheet`, "dialogsheets/sheet1.xml"],
+  ["macro sheet", "http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet", "macrosheets/sheet1.xml"],
+])("XLSX with a %s keeps its worksheets, numbered without a gap", async (_name, type, target) => {
+  const bytes = workbookOf([
+    { name: "North", type: `${RELATIONSHIPS}/worksheet`, target: "worksheets/sheet1.xml" },
+    { name: "Extra", type, target },
+    { name: "South", type: `${RELATIONSHIPS}/worksheet`, target: "worksheets/sheet2.xml" },
+  ], { "worksheets/sheet1.xml": "Oslo", [target]: "<chartsheet/>", "worksheets/sheet2.xml": "Rome" })
+  const parsed = await parseOfficeFile({ filename: "chart.xlsx", mime: "application/octet-stream", bytes })
+  expect(parsed.meta?.["table"]).toMatchObject({ truncated: false, sheets: [{ name: "North", index: 0 }, { name: "South", index: 1 }] })
+  expect(parsed.tableGrids).toEqual([
+    { sheet: "North", rows: [[1, [[1, "Oslo", "Oslo", "string"]]]] },
+    { sheet: "South", rows: [[1, [[1, "Rome", "Rome", "string"]]]] },
+  ])
+})
+test("XLSX with nothing but a chart sheet has no recallable content", async () => {
+  const bytes = workbookOf([{ name: "Chart", type: `${RELATIONSHIPS}/chartsheet`, target: "chartsheets/sheet1.xml" }], { "chartsheets/sheet1.xml": "<chartsheet/>" })
+  const parsed = await parseOfficeFile({ filename: "chart.xlsx", mime: "application/octet-stream", bytes })
+  expect(parsed).toMatchObject({ content: "", tableGrids: [], noRecallableContent: "table has no non-empty cells" })
+})
+test("XLSX whose worksheet part is missing is still refused", async () => {
+  const bytes = workbookOf([
+    { name: "North", type: `${RELATIONSHIPS}/worksheet`, target: "worksheets/sheet1.xml" },
+    { name: "Lost", type: `${RELATIONSHIPS}/worksheet`, target: "worksheets/sheet2.xml" },
+  ], { "worksheets/sheet1.xml": "Oslo" })
+  await expect(parseOfficeFile({ filename: "damaged.xlsx", mime: "application/octet-stream", bytes })).rejects.toThrow("workbook worksheet relationship is missing")
+})
 
 test("table body stays bounded even when repeated sheet headers exhaust the body budget", async () => {
   const header = "字".repeat(32000)

@@ -90,6 +90,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- Engine: an XLSX workbook with a chart sheet (a chart on its own tab) or a dialog or macro sheet is no longer refused as
+  unreadable. Its worksheets are read and the other tabs are skipped.
 
 ## [0.12.0] - 2026-12-26
 
