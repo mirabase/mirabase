@@ -236,10 +236,10 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
     }
     const digest = queryDigest(spaceId, query)
     const offset = offsetOf(singleQuery(raw, "cursor"), digest)
-    const listed = await listKnowledgeItems(engine, auth, spaceId, query)
+    const listed = await listKnowledgeItems(engine, auth, spaceId, { ...query, excludeEnded: true })
     const page = listed.items.slice(offset, offset + limit)
     const items: readonly KnowledgeItem[] = query.type === "fact"
-      ? await withFactDetails(engine, auth, spaceId, page as readonly FactGroup[], { files: query.topic !== undefined })
+      ? await withFactDetails(engine, auth, spaceId, page as readonly FactGroup[], { files: query.topic !== undefined, excludeEnded: true })
       : page as readonly KnowledgeItem[]
     const fitted = fitItems(items, budget)
     const consumed = offset + (fitted.cut ? fitted.kept.length : page.length)

@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs"
 
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { countContextTokens } from "../adapters/context-tokenizer.js"
@@ -9,6 +9,7 @@ import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, requestStatementsOf } from "../testing/round-trips.js"
 import { resolveDeveloperApiConfig } from "./config.js"
+import * as knowledge from "../cloud-api/knowledge-view.js"
 import { mapRequestBudget } from "../cloud-api/mcp/developer-tools.js"
 import { LLMS_TXT_KNOWLEDGE } from "../cloud-api/resources/developer-llms-knowledge.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
@@ -46,6 +47,7 @@ type Scripted = { readonly id: string; readonly kind: string; readonly statement
 const SCRIPT: readonly (readonly [quote: string, fact: Scripted])[] = [
   ["The cart cache TTL is 300 seconds", { id: "ttl", kind: "decision", statement: "The cart cache TTL is 300 seconds" }],
   ["Releases ship on 2026-10-03", { id: "release", kind: "workflow", statement: "Releases ship on 2026-10-03", validFrom: "2026-10-03T00:00:00Z" }],
+  ["Releases ship on 2019-10-03", { id: "release", kind: "workflow", statement: "Releases ship on 2019-10-03", validFrom: "2019-10-03T00:00:00Z" }],
   ["Deploys run on Tuesdays", { id: "deploys", kind: "workflow", statement: "Deploys run on Tuesdays" }],
   ["The secret budget is 9000417 dollars", { id: "secret", kind: "decision", statement: "The secret budget is 9000417 dollars" }],
 ]
@@ -177,6 +179,57 @@ describe("reads", () => {
     expect((await send(at, "GET", MAP, undefined, at.admin.token, { "if-none-match": cut.headers.get("etag") ?? "" })).status).toBe(200)
     expect((await send(at, "GET", `${MAP}?budget_tokens=1`, undefined, at.admin.token, { "if-none-match": cut.headers.get("etag") ?? "" })).status).toBe(304)
     expect(modelCalls).toBe(calls)
+  })
+
+  test("items: ordinary and literal lists exclude ended claims before grouping", async () => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const writer = { ...at, admin: await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) }
+    const text = "Releases ship on 2019-10-03"
+    for (const name of ["Plan", "Calendar"]) await write(writer, `/${name}.md`, `# ${name}\n\n${text}.\n`)
+    const lists = async () => {
+      const read = async (suffix: string) => (await ok<{ data: FactItem[] }>(await send(at, "GET", ITEMS + suffix))).data
+      const rows = await read("")
+      expect(await read("?q=2019-10-03")).toEqual(rows)
+      for (const args of [{}, { q: "2019-10-03" }]) {
+        expect((await called(at, "mira.knowledge.search", { space_id: TREE_SPACE, ...args }))["data"]).toEqual(rows)
+      }
+      return rows
+    }
+    const path = (item: FactItem) => `/v2/memories/${encodeURIComponent(item.memory_id)}`
+    const confirm = async (item: FactItem) => ok(await send(at, "POST", path(item) + "/review", { decision: "confirm" }))
+    const end = async (item: FactItem, validTo: string) => ok(await send(at, "PATCH", path(item), { valid_to: validTo }))
+    const first = factByText(await lists(), text)
+    expect(first.sources).toEqual({ files: 2, independent: 2 })
+    await confirm(first)
+    await end(first, "2099-10-04T00:00:00Z")
+    expect(await lists()).toMatchObject([{ id: first.id, status: "confirmed", sources: first.sources }])
+
+    await end(first, "2019-10-04T00:00:00Z")
+    const second = factByText(await lists(), text)
+    expect(second.memory_id).not.toBe(first.memory_id)
+    expect(second.evidence_ref).not.toBe(first.evidence_ref)
+    expect(second).toMatchObject({ status: "candidate", quote: text, sources: { files: 1, independent: 1 } })
+    await confirm(second)
+    await end(second, "2019-10-04T08:00:00+08:00")
+    expect(await lists()).toEqual([])
+    // Ending a claim does not revoke review or remove it from the record.
+    expect(await ok(await send(at, "GET", path(first)))).toMatchObject({ status: "confirmed", valid_to: expect.any(String) })
+
+    // A corroborating claim can end after the list selects the representative but before it reads the quote.
+    await end(first, "2099-10-04T00:00:00Z")
+    await end(second, "2099-10-04T00:00:00Z")
+    const details = knowledge.withFactDetails
+    const pause = vi.spyOn(knowledge, "withFactDetails").mockImplementationOnce(async (...args) => {
+      expect(args[3]).toMatchObject([{ id: first.memory_id, files: 2 }])
+      await end(second, "2019-10-04T00:00:00Z")
+      return details(...args)
+    })
+    try {
+      expect(await lists()).toMatchObject([{ id: first.id, sources: { files: 1, independent: 1 } }])
+      expect(pause).toHaveBeenCalled()
+    } finally {
+      pause.mockRestore()
+    }
   })
 
   test("items: facts grouped across files, independent sources, stated date only when the quote names it; literal filter; paging", async () => {

@@ -1240,9 +1240,12 @@ export type VisibleFactRow = OutputRow & { readonly cell: string; readonly state
 
 export function visibleFactRowsSql(params: unknown[], auth: AuthContext, input: {
   readonly memoryIds?: readonly string[]; readonly spaceId?: string; readonly excludeDormant?: boolean
+  readonly excludeEnded?: boolean
 }): string {
   const branch = factBranch(params, auth, { ...input, grouping: true })
-  return `SELECT ${OUTPUT_COLUMNS}, cell, statement_key FROM (${branch}) AS memory WHERE text IS NOT NULL`
+  // Test the claim before formatting its timestamp. Planned dates can still be in the future.
+  const validity = input.excludeEnded ? " AND (memory.valid_to IS NULL OR memory.valid_to > statement_timestamp())" : ""
+  return `SELECT ${OUTPUT_COLUMNS}, cell, statement_key FROM (${branch}) AS memory WHERE text IS NOT NULL${validity}`
 }
 
 /** The memory-entry branch (memories written directly) of one Space, in the same output shape. */
