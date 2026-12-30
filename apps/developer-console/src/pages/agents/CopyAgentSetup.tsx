@@ -54,7 +54,7 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
           <span>{s("prompt.memory")}<span className="x-con-hint">{s("prompt.memoryHint", { space: label ?? target })}</span></span>
         </label>
       )}
-      <button type="button" className="x-button" data-primary="true" onClick={() => {
+      <button type="button" className="x-button" onClick={() => {
         void copyText(prompt, "text", { notify, language }).then((ok) => { setResult({ text: prompt, ok }) })
       }}><i className="x-icon" data-icon="copy" data-size="12" aria-hidden="true" />{s("prompt.copy")}</button>
       {copied !== undefined && <p className="x-con-hint" role="status">{s(copied ? "prompt.copied" : "prompt.fallback")}</p>}
