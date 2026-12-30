@@ -38,6 +38,7 @@ import { isSafePathSegment, pathSegment, UNSAFE_SEGMENT_MESSAGE, UnsafePathSegme
 import { withRetrievalSlot } from "./retrieval-slot.js"
 import { savedSpaceData, savedSpaceFields } from "./saved-space.js"
 import { pluginDeveloperMcpTools } from "./plugin-tools.js"
+import { SERVER_ICON_48 } from "./server-icon.js"
 
 /**
  * The `/mcp` tools of the developer API. The `mira.*` tools served with the developer API off use `/v1`, which does not exist on
@@ -1797,10 +1798,7 @@ export function pluginTools(): readonly DeveloperMcpTool<string>[] {
  */
 export const DEVELOPER_MCP_SERVER_NAME = "mirabase-developer"
 
-/**
- * What a client shows for this server (connector lists, consent screens). The icons are the site's own files on
- * mirabase.io (the same ones its pages link as `rel="icon"`); a client that cannot load them falls back to its default.
- */
+/** Keep the website icons first for clients that only read the first HTTPS URL. */
 export const DEVELOPER_MCP_SERVER_DISPLAY: McpServerDisplay = {
   title: "Mirabase",
   websiteUrl: "https://mirabase.io",
@@ -1808,6 +1806,7 @@ export const DEVELOPER_MCP_SERVER_DISPLAY: McpServerDisplay = {
     { src: "https://mirabase.io/io/m-1130-512.png", mimeType: "image/png", sizes: ["512x512"] },
     { src: "https://mirabase.io/io/m-1130-180.png", mimeType: "image/png", sizes: ["180x180"] },
     { src: "https://mirabase.io/io/m-1130-32.png", mimeType: "image/png", sizes: ["32x32"] },
+    { src: SERVER_ICON_48, mimeType: "image/png", sizes: ["48x48"] },
   ],
 }
 

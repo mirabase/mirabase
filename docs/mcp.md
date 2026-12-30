@@ -256,6 +256,8 @@ In the local console the page also lists, under **Found on this computer**, the 
 
 ## Connect a client
 
+The server sends its icons in `serverInfo.icons` during MCP initialization. Clients that restrict remote images can use the embedded 48×48 PNG. An app may show its own placeholder before sign-in or if it does not display server icons.
+
 With an API key, each client needs two things: the server's address and the agent's key. On Mirabase Cloud, a client that can sign in needs only the address ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud)). Run the commands in the shell where you created `AGENT_KEY` above (or loaded `agent.env`), which also has `MIRABASE_API_URL`: `http://127.0.0.1:4010` for the starter, the one-machine Compose stack and any server run from the image; `http://127.0.0.1:4379` for the source stack. Do not give a long-lived client the root key: it can do everything, including issuing keys.
 
 - **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).

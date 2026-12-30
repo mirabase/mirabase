@@ -337,15 +337,23 @@ describe("instructions for agents", () => {
       expect(Object.keys(init).sort()).toEqual(["capabilities", "instructions", "protocolVersion", "serverInfo"])
       expect(typeof init["protocolVersion"]).toBe("string")
       expect(typeof init["instructions"]).toBe("string")
-      // Display fields: title, websiteUrl and icons with absolute https src, a mime type
-      // and sizes, so connector lists show the Mirabase mark instead of a generic placeholder.
+      // Clients that refuse cross-origin image requests can still render the inline mark.
       expect(init["serverInfo"]).toEqual({
         name: "mirabase-developer", version: expect.any(String), title: "Mirabase", websiteUrl: "https://mirabase.io",
         icons: expect.any(Array),
       })
       const icons = (init["serverInfo"] as { icons: readonly { src: string; mimeType: string; sizes: readonly string[] }[] }).icons
-      expect(icons.length).toBeGreaterThan(0)
-      for (const icon of icons) {
+      const inline = icons.find((icon) => icon.src.startsWith("data:"))
+      expect(inline).toMatchObject({ mimeType: "image/png", sizes: ["48x48"] })
+      const prefix = "data:image/png;base64,"
+      expect(inline?.src.startsWith(prefix)).toBe(true)
+      const png = Buffer.from(inline?.src.slice(prefix.length) ?? "", "base64")
+      expect(png.byteLength).toBeLessThan(3072)
+      expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a")
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([48, 48])
+      const remote = icons.filter((icon) => icon !== inline)
+      expect(remote.length).toBeGreaterThan(0)
+      for (const icon of remote) {
         expect(icon.src).toMatch(/^https:\/\/mirabase\.io\/.+\.png$/u)
         expect(icon.mimeType).toBe("image/png")
         expect(icon.sizes.every((size) => /^[1-9][0-9]*x[1-9][0-9]*$/u.test(size))).toBe(true)
