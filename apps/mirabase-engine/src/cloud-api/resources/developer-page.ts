@@ -23,7 +23,9 @@ export function singleQuery(raw: RawQuery, key: string): string | undefined {
   return values[0]
 }
 
-export function assertOnlyQuery(raw: RawQuery, allowed: readonly string[]): void {
+export function assertOnlyQuery(
+  raw: RawQuery, allowed: readonly string[], hints: Readonly<Record<string, string>> = {},
+): void {
   const unknown = Object.keys(raw).find((key) => !allowed.includes(key))
-  if (unknown !== undefined) throw unknownQueryParameter(unknown, allowed)
+  if (unknown !== undefined) throw unknownQueryParameter(unknown, allowed, hints[unknown])
 }

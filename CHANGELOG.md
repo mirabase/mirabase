@@ -56,6 +56,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Reading a file with `GET /v2/spaces/{space_id}/files?prefix=...` still answers 422 `validation_error`, and the
+  message now points at the route that lists a directory: "to list a directory, use GET .../tree?path=/folder"
+  (#752). Status, code and the accepted-parameter list are unchanged, and a directory read as `path` still 404s
+  exactly like a missing file.
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

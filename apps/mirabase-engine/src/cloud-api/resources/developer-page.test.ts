@@ -22,6 +22,18 @@ test("an unknown query parameter names the ones the route accepts", () => {
   })
 })
 
+test("a hinted unknown parameter points at the route that does the job; other keys get no hint", () => {
+  const hints = { prefix: "to list a directory, use GET .../tree?path=/folder" }
+  expect(thrownBy(() => { assertOnlyQuery({ prefix: ["/handoff/"] }, ["path", "view"], hints) })).toMatchObject({
+    code: "validation_error", status: 422, field: "prefix",
+    message: "unknown query parameter \"prefix\"; this route accepts: path, view. to list a directory, use GET .../tree?path=/folder",
+  })
+  expect(thrownBy(() => { assertOnlyQuery({ depth: ["5"] }, ["path", "view"], hints) })).toMatchObject({
+    code: "validation_error", status: 422, field: "depth",
+    message: "unknown query parameter \"depth\"; this route accepts: path, view",
+  })
+})
+
 test("a route without query parameters says so", () => {
   expect(thrownBy(() => { assertOnlyQuery({ depth: ["5"] }, []) })).toMatchObject({
     code: "validation_error", status: 422, field: "depth",

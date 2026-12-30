@@ -14,10 +14,14 @@ function echoedKey(key: string): string {
 
 /**
  * 422 for a query parameter the route does not take. The message lists the ones it does take, so a caller that guessed
- * a name (`depth` on the tree) finds the right one (`recursive`) from the error. Code, status and `field` are as before.
+ * a name (`depth` on the tree) finds the right one (`recursive`) from the error. A route may add a static `hint` for a
+ * guessed name whose fix is another route (`prefix` on the file read, which lists nothing: the tree does). The hint is
+ * the route's own text, never built from the request, so it says nothing about what the caller may see. Code, status
+ * and `field` are as before.
  */
-export function unknownQueryParameter(key: string, allowed: Iterable<string>): EngineError {
+export function unknownQueryParameter(key: string, allowed: Iterable<string>, hint?: string): EngineError {
   const names = [...allowed]
   const accepts = names.length === 0 ? "this route takes no query parameters" : `this route accepts: ${names.join(", ")}`
-  return new EngineError("validation_error", 422, `unknown query parameter ${JSON.stringify(echoedKey(key))}; ${accepts}`, key)
+  const message = `unknown query parameter ${JSON.stringify(echoedKey(key))}; ${accepts}${hint === undefined ? "" : `. ${hint}`}`
+  return new EngineError("validation_error", 422, message, key)
 }
