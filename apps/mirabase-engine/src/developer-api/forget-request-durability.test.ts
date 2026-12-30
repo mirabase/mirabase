@@ -74,7 +74,8 @@ const distiller = (secondQuote?: string): FactExtractor => ({
       if (!event.text.includes(rule.when)) continue
       const sources = [{ rawEventId: event.id, quote: rule.quote }]
       if (secondQuote !== undefined) sources.push({ rawEventId: event.id, quote: secondQuote })
-      facts.push({ status: "active", ...rule.fact, sources })
+      const offset = event.text.includes("Another note.") && rule.fact["id"] === "release"
+      facts.push({ status: "active", ...rule.fact, ...(offset ? { validFrom: "2019-01-01T01:00:00+01:00" } : {}), sources })
     }
     for (const line of event.text.split("\n")) {
       const stamp = STAMP.exec(line)
@@ -353,11 +354,17 @@ test.each(["confirmed", "restored"])("adding a predicate to a %s file memory pre
     await processUntilIdle(o.fixture.engine)
   }
   const current = async () => (await o.fixture.admin.query(
-    "SELECT typing FROM claims WHERE statement = $1 AND recorded_to IS NULL", [text],
+    "SELECT id, typing FROM claims WHERE statement = $1 AND recorded_to IS NULL", [text],
   )).rows
-  expect(await current()).toEqual([{ typing: "untyped" }])
+  expect(await current()).toMatchObject([{ typing: "untyped" }])
   await putFile(mode === "restored" ? writer : o, file, "Extra note.\n" + text)
-  expect(await current()).toEqual([{ typing: "typed" }])
+  const first = await current()
+  expect(first).toMatchObject([{ typing: "typed" }])
+  expect(await ok(await send(o, "GET", path))).toMatchObject({ text, valid_to: before.valid_to })
+
+  // A later extraction can express the same start in a different time zone.
+  await putFile(mode === "restored" ? writer : o, file, "Another note.\n" + text)
+  expect(await current()).toEqual(first)
   expect(await ok(await send(o, "GET", path))).toMatchObject({ text, valid_to: before.valid_to })
 })
 

@@ -103,6 +103,7 @@ test("the first typed revision inherits the end only for the same assertion and 
     const insert = query.mock.calls.find(([sql]) => sql.startsWith("INSERT INTO claims"))
     expect(insert?.[1]?.[5]).toBe("typed")
     expect(insert?.[1]?.at(-1)).toBe(expected)
+    if (expected !== null) expect(insert?.[1]?.[4]).toBe(claimContentHash({ ...typed, validFrom: bounded.validFrom }))
     expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO claim_links"))).toBe(true)
   }
 })

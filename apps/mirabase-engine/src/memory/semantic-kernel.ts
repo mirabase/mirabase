@@ -114,17 +114,19 @@ type ExistingClaimRow = {
   readonly valid_to: string | null
 }
 
-// Restore reads valid_from back from PostgreSQL as UTC with milliseconds. A distiller may spell the same instant
-// differently on its next pass. Compare its full assertion in that spelling before closing a claim with an end time.
-// Keep the stored hash and occurrence number. Nonzero sub-millisecond digits cannot round-trip through Date.
-function matchesRestoredClaim(claim: ExistingClaimRow, fact: MemoryFactInput): boolean {
-  if (claim.valid_to === null || fact.validFrom == null) return false
+// Restore reads valid_from back from PostgreSQL as UTC with milliseconds. Only compare timestamps in
+// that spelling when the conversion is lossless. Nonzero sub-millisecond digits cannot round-trip through Date.
+function restoredStart(fact: MemoryFactInput): string | undefined {
   const start = MemoryFactValidFromSchema.safeParse(fact.validFrom)
-  if (!start.success || /\.\d{3}0*[1-9]/u.test(start.data)) return false
+  if (!start.success || /\.\d{3}0*[1-9]/u.test(start.data)) return undefined
   const time = Date.parse(start.data)
-  if (!Number.isFinite(time)) return false
-  const validFrom = new Date(time).toISOString()
-  return validFrom !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom })
+  return Number.isFinite(time) ? new Date(time).toISOString() : undefined
+}
+
+function matchesRestoredClaim(claim: ExistingClaimRow, fact: MemoryFactInput): boolean {
+  if (claim.valid_to === null) return false
+  const validFrom = restoredStart(fact)
+  return validFrom !== undefined && validFrom !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom })
 }
 
 // Confirming a candidate opens an untyped claim. The next extraction can add a predicate even if only a
@@ -290,9 +292,9 @@ export async function dualWriteSemanticKernel(
       if (openClaim !== undefined) await closeClaim(tx, tenant, openClaim.id)
       continue
     }
-    const contentHash = claimContentHash(fact)
+    const incomingHash = claimContentHash(fact)
     let claimId: string
-    if (openClaim !== undefined && (openClaim.content_hash === contentHash || matchesRestoredClaim(openClaim, fact))) {
+    if (openClaim !== undefined && (openClaim.content_hash === incomingHash || matchesRestoredClaim(openClaim, fact))) {
       claimId = openClaim.id
       const existing = evidenceByClaim.get(claimId) ?? new Set<string>()
       if (
@@ -303,17 +305,22 @@ export async function dualWriteSemanticKernel(
       }
     } else {
       if (openClaim !== undefined) await closeClaim(tx, tenant, openClaim.id)
+      // Typed and untyped are all or nothing: two CHECK constraints on `claims` require all four typed fields to be
+      // present or all four to be empty. Typed fields are written only when the extractor supplies all four dimensions;
+      // if any is missing the claim falls back to untyped and nothing is filled in here. An inferred role must never be
+      // stored as an explicit assertion.
+      const typed = typedClaimFields(fact)
+      const validTo = typed === undefined ? null : endOnFirstTyping(openClaim, fact)
+      // Give the first typed revision the same start spelling as a restored claim. Otherwise the next
+      // extraction can reopen the assertion just by switching from Z to an equivalent offset.
+      const start = validTo === null ? undefined : restoredStart(fact)
+      const contentHash = start === undefined || start === fact.validFrom ? incomingHash : claimContentHash({ ...fact, validFrom: start })
       claimId = stableClaimId(
         tenant,
         fact.id,
         contentHash,
         occurrenceByFactContent.get(occurrenceKey(fact.id, contentHash)) ?? 0,
       )
-      // Typed and untyped are all or nothing: two CHECK constraints on `claims` require all four typed fields to be
-      // present or all four to be empty. Typed fields are written only when the extractor supplies all four dimensions;
-      // if any is missing the claim falls back to untyped and nothing is filled in here. An inferred role must never be
-      // stored as an explicit assertion.
-      const typed = typedClaimFields(fact)
       await tx.query(
         `INSERT INTO claims (
            id, tenant, source_fact_id, statement, content_hash, typing,
@@ -331,9 +338,9 @@ export async function dualWriteSemanticKernel(
           typed?.polarity ?? null,
           typed?.modality ?? null,
           typed?.explicitness ?? null,
-          fact.validFrom ?? null,
+          start ?? fact.validFrom ?? null,
           SEMANTIC_KERNEL_ACTIVITY,
-          typed === undefined ? null : endOnFirstTyping(openClaim, fact),
+          validTo,
         ],
       )
       // The revision chain of one fact is a deterministically grounded `updates` edge: the new claim updates the old
