@@ -47,6 +47,10 @@ const SCRIPT: readonly (readonly [quote: string, fact: Scripted])[] = [
   ["The cart cache TTL is 300 seconds", { id: "ttl", kind: "decision", statement: "The cart cache TTL is 300 seconds" }],
   ["Releases ship on 2026-10-03", { id: "release", kind: "workflow", statement: "Releases ship on 2026-10-03", validFrom: "2026-10-03T00:00:00Z" }],
   ["Deploys run on Tuesdays", { id: "deploys", kind: "workflow", statement: "Deploys run on Tuesdays" }],
+  ["Alpha is in the first release train", { id: "alpha", kind: "workflow", statement: "Alpha is in the first release train" }],
+  ["Bravo is in the second release train", { id: "bravo", kind: "workflow", statement: "Bravo is in the second release train" }],
+  ["Charlie is in the third release train", { id: "charlie", kind: "workflow", statement: "Charlie is in the third release train" }],
+  ["Delta is in the fourth release train", { id: "delta", kind: "workflow", statement: "Delta is in the fourth release train" }],
   ["The secret budget is 9000417 dollars", { id: "secret", kind: "decision", statement: "The secret budget is 9000417 dollars" }],
 ]
 
@@ -208,6 +212,40 @@ describe("reads", () => {
     expect(tables.data).toEqual([expect.objectContaining({ type: "table", path: "/sales/orders.csv" })])
     const duplicates = await ok<{ data: Json[] }>(await send(at, "GET", `${ITEMS}?type=attention:duplicate`))
     expect(duplicates.data).toEqual([expect.objectContaining({ kind: "duplicate", related: [expect.objectContaining({ path: expect.stringMatching(/^\/design\//u) })] })])
+  })
+
+  test.each([
+    { forget: [], rest: ["Bravo", "Charlie", "Delta"] },
+    { forget: ["Alpha"], rest: ["Bravo", "Charlie", "Delta"] },
+    { forget: ["Bravo"], rest: ["Charlie", "Delta"] },
+    { forget: ["Charlie"], rest: ["Bravo", "Delta"] },
+    { forget: ["Alpha", "Bravo"], rest: undefined },
+  ])("items: a cursor misses no fact when $forget are forgotten between two pages", async ({ forget, rest }) => {
+    const at = await open()
+    await write(at, "/plan.md", SCRIPT.flatMap(([quote]) => quote.includes("release train") ? [`${quote}.\n`] : []).join("\n"))
+    type Page = { data: FactItem[]; next_cursor?: string }
+    const names = (page: Page): string[] => page.data.map((item) => item.text.split(" ")[0] ?? "")
+    const all = await ok<Page>(await send(at, "GET", `${ITEMS}?q=train`))
+    expect(names(all)).toEqual(["Alpha", "Bravo", "Charlie", "Delta"])
+
+    let page = await ok<Page>(await send(at, "GET", `${ITEMS}?q=train&limit=1`))
+    expect(names(page)).toEqual(["Alpha"])
+    for (const name of forget) {
+      const fact = all.data.find((item) => item.text.startsWith(name))
+      expect((await send(at, "DELETE", `/v2/memories/${fact?.memory_id ?? ""}`)).status).toBe(200)
+    }
+    if (rest === undefined) {
+      // Neither the fact sent last nor the one after it is left to tell the place.
+      const refused = await ok<{ error: { code: string; message: string } }>(await send(at, "GET", `${ITEMS}?q=train&limit=1&cursor=${page.next_cursor ?? ""}`), 422)
+      expect(refused.error).toMatchObject({ code: "validation_error", message: expect.stringContaining("start again without cursor") })
+      return
+    }
+    const seen: string[] = []
+    while (page.next_cursor !== undefined) {
+      page = await ok<Page>(await send(at, "GET", `${ITEMS}?q=train&limit=1&cursor=${page.next_cursor}`))
+      seen.push(...names(page))
+    }
+    expect(seen).toEqual(rest)
   })
 
   test("budget: whole items within budget_tokens, truncated with a cursor", async () => {
