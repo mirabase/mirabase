@@ -503,6 +503,10 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .code pre { margin: 0; padding: 16px 18px; overflow-x: auto; font-size: 0.8125rem; line-height: 1.8; white-space: pre; }
 .code pre:focus-visible { outline-offset: -2px; }
 .code-wrap pre { word-break: break-all; white-space: pre-wrap; }
+/* Printing can start before the browser commits a beforeprint state update. */
+@media print {
+  .reveal .code, .x-con-secret-box { display: none !important; }
+}
 .copy { min-inline-size: 5.5em; border-color: var(--line-strong); background: var(--surface); }
 .copy[data-state="copied"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
 .copy[data-state="failed"] { border-color: var(--danger); color: var(--danger); }

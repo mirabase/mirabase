@@ -62,14 +62,14 @@ test("the form asks for a name, sends the Space in view and 90 days, then shows 
   await press(nameField(), "Enter", { metaKey: true })
   await until("the key", () => has("Show key", host))
   const body = sent()
-  assert.deepEqual(body?.["grant_capabilities"], ["knowledge:read", "knowledge:answer", "knowledge:write", "memory:candidate"])
+  assert.deepEqual(body?.["grant_capabilities"], ["knowledge:read"])
   assert.deepEqual([body?.["name"], body?.["actor_id"], body?.["allowed_space_ids"], body?.["revealable"]], ["docs-importer", "prn_me", ["col_1"], undefined])
   assert.equal(Math.round((Date.parse(String(body?.["expires_at"])) - Date.now()) / 86_400_000) >= 90, true)
   assert.equal(calls.issued, 1)
-  assert.match(text(host), /CreatedReads and writes DocsExpires /u)
+  assert.match(text(host), /CreatedReads DocsExpires /u)
   assert.match(text(host), /Save this key before closing\. Keep it out of chats\./u)
   assert.equal(calls.closed, 0, "the panel stays: it has the key")
-  assert.match(text(host), /Remember project decisions automatically/u)
+  assert.doesNotMatch(text(host), /Remember project decisions automatically/u)
 
   assert.equal(host.innerHTML.includes(TOKEN), false, "the key stays out of the markup until revealed")
   await click(control("Show key", host))
@@ -102,10 +102,31 @@ test("the form asks for a name, sends the Space in view and 90 days, then shows 
   assert.equal(`${location.href}${JSON.stringify({ ...localStorage })}${JSON.stringify({ ...sessionStorage })}${said.join("")}`.includes(TOKEN), false)
 })
 
+test("switching away masks a new key without discarding it or marking it saved", async () => {
+  const { host, nameField } = await open()
+  await until("the form", () => nameField() !== null)
+  await type(nameField(), "reader")
+  await click(control("Create key", host))
+  await until("the masked key", () => has("Show key", host))
+  for (const event of ["blur", "pagehide", "beforeprint"]) {
+    await click(control("Show key", host))
+    assert.ok(text(host).includes(TOKEN))
+    await act(async () => { window.dispatchEvent(new Event(event)) })
+    assert.equal(host.innerHTML.includes(TOKEN), false, event)
+  }
+  const leaving = new Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(leaving)
+  assert.equal(leaving.defaultPrevented, true)
+  await click(control("Copy: API key", host))
+  assert.deepEqual(copied, [TOKEN])
+  assert.equal(host.innerHTML.includes(TOKEN), false)
+})
+
 test("copying setup instructions leaves a one-time key protected until it is saved", async () => {
   const { host, calls, engine, nameField } = await open()
   await until("the form", () => nameField() !== null)
   await type(nameField(), "editor")
+  await click(host.querySelector('[data-option="write"]')!)
   await click(control("Create key", host))
   await until("the prompt", () => has("Copy prompt for your agent", host))
   await click(control("Copy prompt for your agent", host))
@@ -131,6 +152,21 @@ test("copying setup instructions leaves a one-time key protected until it is sav
   assert.equal(closing.defaultPrevented, false)
   await click(control("Done", host))
   assert.equal(calls.closed, 1)
+})
+
+test("with no active Space, the manual key form waits for a selection even if there is a default", async () => {
+  const { host, box, sent, nameField } = await open({ spaceId: undefined })
+  await until("the form", () => nameField() !== null)
+  assert.equal(box("All Spaces").checked, false)
+  assert.equal(box("Docs").checked, false)
+  await type(nameField(), "reader")
+  await click(control("Create key", host))
+  assert.equal(sent(), undefined)
+  await click(box("Ops"))
+  await click(control("Create key", host))
+  await until("the new key", () => has("Show key", host))
+  assert.deepEqual(sent()?.["allowed_space_ids"], [OPS.id])
+  assert.deepEqual(sent()?.["grant_capabilities"], ["knowledge:read"])
 })
 
 test("replacing a key starts with its settings and leaves it alone", async () => {

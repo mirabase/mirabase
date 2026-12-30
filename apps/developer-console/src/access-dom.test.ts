@@ -213,7 +213,7 @@ test("adding a person is one form: a name and capabilities; one submit sends POS
   const host = await mount(Members, { api: fake.api, session: SESSION, navigate: () => undefined })
   await click(button(host, "Add person"))
   const form = host.querySelector("form") as unknown as HTMLElement
-  const boxes = [...form.querySelectorAll('input[type="checkbox"]')] as unknown as HTMLInputElement[]
+  const boxes = [...form.querySelectorAll('label[title] input[type="checkbox"]')] as unknown as HTMLInputElement[]
   assert.equal(boxes.length, 6)
   assert.deepEqual(boxes.filter((box) => box.checked).length, 1)
   // Capability codes are in the tooltip, never on the page.
@@ -226,18 +226,95 @@ test("adding a person is one form: a name and capabilities; one submit sends POS
   await click(button(form, "Add and issue key"))
   assert.deepEqual(fake.writes(), [
     { method: "POST", path: "/v2/principals", body: { kind: "human", grant_capabilities: ["knowledge:read"] } },
-    { method: "POST", path: "/v2/api-keys", body: { actor_id: "prn_new", name: "laptop", grant_capabilities: ["knowledge:read"] } },
+    { method: "POST", path: "/v2/api-keys", body: { actor_id: "prn_new", name: "laptop", grant_capabilities: ["knowledge:read"], allowed_space_ids: ["spc_1"] } },
   ])
+  assert.equal(host.innerHTML.includes("mb_live_new_secret"), false)
+  await click(button(host, "Show key"))
   assert.match(text(host), /mb_live_new_secret/u)
   await click(button(host, "Close"))
   assert.doesNotMatch(text(host), /mb_live_new_secret/u)
+})
+
+test("issuing a key to a member with write access starts read-only in the current Space", async () => {
+  const fake = membersEngine(ALL, { spaces: [TEAM_SPACE, SPACE] })
+  const host = await mount(Members, { api: fake.api, session: SESSION, navigate: () => undefined })
+  await click(button(row(host, "prn_ana"), "Issue key"))
+  const form = host.querySelector("form")!
+  const checked = [...form.querySelectorAll('label[title] input:checked')].map((box) => box.closest("label")?.title)
+  assert.deepEqual(checked, ["knowledge:read"])
+  assert.equal(form.querySelectorAll('label[title] input').length, 2)
+  await type(form.querySelector("input[required]")!, "Reports")
+  await click(button(form, "Create key"))
+  assert.deepEqual(fake.writes(), [
+    { method: "POST", path: "/v2/api-keys", body: { actor_id: "prn_ana", name: "Reports", grant_capabilities: ["knowledge:read"], allowed_space_ids: ["spc_1"] } },
+  ])
+})
+
+test("narrowing an existing key preserves its grants and locked Space selection", async () => {
+  const { KeyForm } = await server.ssrLoadModule("/src/pages/KeyPanels.tsx") as { KeyForm: ComponentType<Props> }
+  const fake = membersEngine()
+  const host = await mount(KeyForm, {
+    api: fake.api, principalId: ANA.id, spaces: [SPACE, TEAM_SPACE], currentId: SPACE.id,
+    base: { ...KEY("work", ANA.id), capabilities: ANA.capabilities, allowed_space_ids: [TEAM_SPACE.id] },
+    onCreated: () => undefined, onCancel: () => undefined,
+  })
+  const form = host.querySelector("form")!
+  const grants = [...form.querySelectorAll('label[title] input:checked')].map((box) => box.closest("label")?.title)
+  assert.deepEqual(grants, ANA.capabilities)
+  const spaces = form.querySelectorAll("fieldset")[1]!
+  assert.ok(spaces.querySelector("input:checked:disabled"))
+  assert.match(text(spaces), /Team notes/u)
+  assert.doesNotMatch(text(spaces), /Handbook/u)
+  await click(button(form, "Create key"))
+  assert.deepEqual(fake.writes(), [])
+  await click(form.querySelector('label[title="knowledge:write"] input')!)
+  await click(button(form, "Create key"))
+  assert.deepEqual(fake.writes()[0]?.body, {
+    actor_id: ANA.id, name: "work (restricted)", grant_capabilities: ["knowledge:read"], allowed_space_ids: [TEAM_SPACE.id],
+  })
+})
+
+test("when read is unavailable every grant needs a choice and Spaces can be changed explicitly", async () => {
+  const fake = membersEngine(["knowledge:write"], { spaces: [SPACE, TEAM_SPACE] })
+  const host = await mount(Members, { api: fake.api, session: SESSION, navigate: () => undefined })
+  await click(button(row(host, "prn_ana"), "Issue key"))
+  const form = host.querySelector("form")!
+  await type(form.querySelector("input[required]")!, "Writer")
+  await click(button(form, "Create key"))
+  assert.match(text(form), /Select at least one capability/u)
+  assert.deepEqual(fake.writes(), [])
+  await click(form.querySelector('label[title="knowledge:write"] input')!)
+  const spaces = [...form.querySelectorAll("fieldset")[1]!.querySelectorAll(".check-grid input")]
+  await click(spaces[0]!)
+  await click(button(form, "Create key"))
+  assert.match(text(form), /Select at least one Space/u)
+  assert.deepEqual(fake.writes(), [])
+  await click(spaces[1]!)
+  await click(button(form, "Create key"))
+  assert.deepEqual(fake.writes(), [
+    { method: "POST", path: "/v2/api-keys", body: { actor_id: "prn_ana", name: "Writer", grant_capabilities: ["knowledge:write"], allowed_space_ids: ["spc_2"] } },
+  ])
+})
+
+test("adding a person without a current Space requires a scope decision before creating the principal", async () => {
+  const fake = membersEngine(ALL, { spaces: [] })
+  const host = await mount(Members, { api: fake.api, session: SESSION, navigate: () => undefined })
+  await click(button(host, "Add person"))
+  const form = host.querySelector("form")!
+  await type(form.querySelector("input[required]")!, "First")
+  await click(button(form, "Add and issue key"))
+  assert.match(text(form), /Select at least one Space/u)
+  assert.deepEqual(fake.writes(), [])
+  await click(form.querySelectorAll("fieldset")[1]!.querySelector("input")!)
+  await click(button(form, "Add and issue key"))
+  assert.deepEqual(fake.writes()[1]?.body, { actor_id: "prn_new", name: "First", grant_capabilities: ["knowledge:read"] })
 })
 
 test("a capability the console's own key lacks is not offered; with none to give, there is no Add person", async () => {
   const narrow = membersEngine(["knowledge:read", "knowledge:write"])
   const host = await mount(Members, { api: narrow.api, session: SESSION, navigate: () => undefined })
   await click(button(host, "Add person"))
-  const offered = [...host.querySelectorAll("form .check-grid .check")].map((item) => item.getAttribute("title"))
+  const offered = [...host.querySelectorAll("form .check-grid .check[title]")].map((item) => item.getAttribute("title"))
   assert.deepEqual(offered, ["knowledge:read", "knowledge:write"])
   beforeEachReset()
   const none = membersEngine([])
@@ -312,7 +389,7 @@ test("a narrowed console key offers a member's key only what both hold, and does
   const fake = membersEngine(["knowledge:read"])
   const host = await mount(Members, { api: fake.api, session: SESSION, navigate: () => undefined })
   await click(button(row(host, "prn_ana"), "Issue key"))
-  assert.deepEqual([...host.querySelectorAll("form .check-grid .check")].map((item) => item.getAttribute("title")), ["knowledge:read"])
+  assert.deepEqual([...host.querySelectorAll("form .check-grid .check[title]")].map((item) => item.getAttribute("title")), ["knowledge:read"])
   await click(button(host, "Cancel"))
   await click(button(row(host, "prn_ana"), "Change capabilities"))
   const form = host.querySelector("form") as unknown as HTMLElement

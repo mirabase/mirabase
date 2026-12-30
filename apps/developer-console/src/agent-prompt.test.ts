@@ -53,6 +53,26 @@ test("the memory choice needs a specific Space and the member's explicit opt-in"
   assert.match(skill, /principal.*space/u)
 })
 
+test("OAuth project memory explains reviewable writes only after opt-in and preserves existing connections", () => {
+  for (const [language, guidance, askFirst] of [
+    ["en", /only “col_1”.*clear “Limit access to read-only”.*select “Write”.*“Memory” unchecked/u, /ask me before reauthorizing/u],
+    ["zh", /只选“col_1”.*取消勾选“仅授予只读权限”.*再勾选“写入”.*无需勾选“记忆”/u, /先征得我同意再重新授权/u],
+    ["es", /solo «col_1».*desmarca «Limitar el acceso a solo lectura».*marca «Escritura».*«Memoria» sin marcar/u, /pide mi aprobación antes de volver a autorizarla/u],
+  ] as const) {
+    for (const client of [undefined, "codex", "claude-code"]) {
+      const setup = { ...base, language, client, projectMemory: true }
+      const prompt = agentPrompt("oauth", setup)
+      assert.match(prompt, guidance)
+      assert.match(prompt, askFirst)
+      assert.doesNotMatch(prompt, /--auth key|MIRABASE_AGENT_AUTH|mb_live_/u)
+      assert.doesNotMatch(agentPrompt("key", setup), guidance)
+      assert.doesNotMatch(agentPrompt("oauth", { ...setup, projectMemory: false }), guidance)
+      assert.doesNotMatch(agentPrompt("oauth", { ...setup, client: "cursor" }), guidance)
+      assert.doesNotMatch(agentPrompt("oauth", { ...setup, spaceId: undefined }), askFirst)
+    }
+  }
+})
+
 test("a known client without a bundled skill gets its own setup only", () => {
   const prompt = agentPrompt("oauth", { ...base, client: "cursor" })
   assert.match(prompt, /--host cursor /u)

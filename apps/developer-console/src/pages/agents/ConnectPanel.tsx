@@ -75,8 +75,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   const mode: ConnectMode = signIn ? "cloud" : "self-hosted"
   const [method, setMethod] = useState<{ readonly start: ConnectStart; readonly method: ConnectMethod } | undefined>(undefined)
   const [pickedSpace, setPickedSpace] = useState<string | undefined>(undefined)
-  const [level, setLevel] = useState<"read" | "write" | undefined>(undefined)
-  const [writes, setWrites] = useState<WritingRole>("editor")
+  const [writeGrant, setWriteGrant] = useState<{ start: ConnectStart; spaceId: string; role: WritingRole }>()
   const [noReview, setNoReview] = useState(false)
   const [taken, setTaken] = useState<readonly string[]>([])
   const [made, setMade] = useState<Made | undefined>(undefined)
@@ -102,11 +101,14 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   }, [api, withKey, allowKey])
 
   const target = pickedSpace ?? props.spaceId
-  const space = target === undefined ? spaces?.find((item) => item.is_default) ?? spaces?.[0] : spaces?.find((item) => item.id === target)
-  // A program keeps the usual read/write recipe. Agent keys start read-only.
-  const access = level ?? (start === "code" ? "write" : "read")
+  const space = spaces?.find((item) => item.id === target)
+  // Write access is a choice for this client and Space, independent of the Space's contents.
   const reviews = edition.hasRoute("/reviews") && !noReview
-  const role: AgentRole = access === "read" ? "viewer" : writes === "editor_review" && !reviews ? "editor" : writes
+  const role: AgentRole = writeGrant?.start === start && writeGrant.spaceId === space?.id ? writeGrant.role : "viewer"
+  const access = role === "viewer" ? "read" : "write"
+  const chooseWrite = (role: WritingRole | undefined) => {
+    setWriteGrant(role === undefined || space === undefined ? undefined : { start, spaceId: space.id, role })
+  }
   const name = start === "code" ? s("code.keyName", { time: keyStamp(new Date()) }) : suggestKeyName(client?.id, new Date(), taken)
 
   // Let the person choose what to copy. A credential must never be mistaken for setup instructions.
@@ -134,7 +136,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
     } catch (caught) {
       if (caught instanceof AgentKeysUnavailable) {
         setNoReview(true)
-        setWrites("editor")
+        setWriteGrant(undefined)
       }
       setFailed({ start, text: caught instanceof AgentKeysUnavailable ? t("connectAgent.reviewUnavailable") : reasonOfError(caught, t, language) })
     } finally {
@@ -145,7 +147,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   const keyUrl = (item: ConnectClient): string => (item.id === "claude" ? agentAddress(apiUrl, item, "key") : mcpUrl(apiUrl, tools))
 
   const panel = (children: ReactNode) => <section className="x-con-panel" aria-label={s("title")} data-start={start} data-method={chosen}>{children}</section>
-  const again = () => { kept.release(shown?.token); setMade(undefined); setLevel(undefined); setMethod(undefined); set(connectPatch("1"), { replace: true }) }
+  const again = () => { kept.release(shown?.token); setMade(undefined); setPickedSpace(undefined); setWriteGrant(undefined); setMethod(undefined); set(connectPatch("1"), { replace: true }) }
 
   if (shown !== undefined) {
     // A request made with the key was seen: it is in use.
@@ -226,16 +228,16 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             <>
               <div className="x-con-row">
                 <label htmlFor={`${id}-space`}>{s("space")}</label>
-                <SpaceSelect id={`${id}-space`} spaces={spaces} value={space?.id ?? ""} disabled={busy} onChange={setPickedSpace} />
+                <SpaceSelect id={`${id}-space`} spaces={spaces} value={space?.id ?? ""} missing={target !== undefined} disabled={busy} onChange={(next) => { setPickedSpace(next); setWriteGrant(undefined) }} />
               </div>
               <div className="x-con-row">
                 <span id={`${id}-may`}>{s("may")}</span>
-                <RadioGroup<"read" | "write"> labelledBy={`${id}-may`} value={access} disabled={busy} onChange={setLevel} options={[{ id: "read", label: s("read") }, { id: "write", label: s("write") }]} />
+                <RadioGroup<"read" | "write"> labelledBy={`${id}-may`} value={access} disabled={busy || !space} onChange={(next) => { chooseWrite(next === "write" ? "editor" : undefined) }} options={[{ id: "read", label: s("read") }, { id: "write", label: s("write") }]} />
               </div>
               {access === "write" && start !== "code" && (
                 <div className="x-con-row">
                   <label htmlFor={`${id}-writes`}>{s("writes")}</label>
-                  <select id={`${id}-writes`} className="x-con-select" value={role} disabled={busy} onChange={(event) => { setWrites(event.target.value as WritingRole) }}>
+                  <select id={`${id}-writes`} className="x-con-select" value={role} disabled={busy} onChange={(event) => { chooseWrite(event.target.value as WritingRole) }}>
                     {WRITING_ROLES.filter((item) => item !== "editor_review" || reviews).map((item) => <option key={item} value={item}>{s(`writes.${item}`)}</option>)}
                   </select>
                 </div>
@@ -249,7 +251,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
     <button type="button" className="x-button" aria-disabled={busy || space === undefined ? true : undefined} onClick={() => { void create() }}>{busy ? s("creating") : s("form.create")}</button>
   )
   const promptForSignIn = signIn && !withKey && start !== "code" && (client === undefined || PROMPT_CLIENTS.has(client.id))
-  const setMethodTo = (next: ConnectMethod) => { setMethod({ start, method: next }); setFailed(undefined) }
+  const setMethodTo = (next: ConnectMethod) => { setWriteGrant(undefined); setMethod({ start, method: next }); setFailed(undefined) }
 
   return (
     <Inspector icon="agent" title={s("title")} foot={<div className="x-con-foot"><OpenDocs path={start === "code" ? "/quickstart" : "/agents"} /></div>}>
@@ -280,7 +282,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
           <h3 className="x-lab x-con-lab" id={`${id}-clients`}>{s("clients")}</h3>
           <RadioGroup<ConnectStart>
             labelledBy={`${id}-clients`} className="x-con-tiles" itemClass="x-con-tile" value={start} disabled={busy}
-            onChange={(next) => { set(connectPatch(next), { replace: true }) }}
+            onChange={(next) => { setWriteGrant(undefined); set(connectPatch(next), { replace: true }) }}
             options={TILES.map((item) => ({ id: item, label: item === "code" ? <>{s("client.code")} <span className="x-con-hint">API / SDK</span></> : localText(connectClient(item).name, language) }))}
           />
 
@@ -342,11 +344,11 @@ function useTools(principalId: string, features: ReadonlySet<string> | undefined
   return [choice, put]
 }
 
-function SpaceSelect({ id, spaces, value, disabled, onChange }: { readonly id: string; readonly spaces: readonly Space[]; readonly value: string; readonly disabled: boolean; readonly onChange: (id: string) => void }) {
+function SpaceSelect({ id, spaces, value, missing, disabled, onChange }: { readonly id: string; readonly spaces: readonly Space[]; readonly value: string; readonly missing: boolean; readonly disabled: boolean; readonly onChange: (id: string) => void }) {
   const s = useStrings(CONNECT_STRINGS)
   return (
     <select id={id} className="x-con-select" value={value} disabled={disabled} onChange={(event) => { onChange(event.target.value) }}>
-      {value === "" && <option disabled value="">{s("space.missing")}</option>}
+      {value === "" && <option disabled value="">{s(missing ? "space.missing" : "prompt.select")}</option>}
       {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
     </select>
   )

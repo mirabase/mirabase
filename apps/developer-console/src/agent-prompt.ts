@@ -39,6 +39,20 @@ export function installCommand(apiUrl: string, client: string | undefined, metho
   return `${INSTALL_COMMAND} --auth ${method} --host ${host} --api-url ${target}${keyOption} --tools full --keep-existing --yes`
 }
 
+/** The same consent instructions appear beside the opt-in and in the prompt. Write includes proposals for review. */
+export function projectMemoryConsent(language: Language, space: string): string {
+  if (language === "zh") return `在浏览器授权时，只选“${space}”，取消勾选“仅授予只读权限”，再勾选“写入”。提交待审核记忆无需勾选“记忆”。`
+  if (language === "es") return `Al autorizar en el navegador, elige solo «${space}», desmarca «Limitar el acceso a solo lectura» y marca «Escritura». Para enviar recuerdos a revisión, deja «Memoria» sin marcar.`
+  return `In the browser, select only “${space}”, clear “Limit access to read-only” and select “Write”. Leave “Memory” unchecked to submit memories for review.`
+}
+
+function memoryApproval(language: Language, space: string): string {
+  const steps = projectMemoryConsent(language, space)
+  if (language === "zh") return `如果需要新授权，先提醒我按以下步骤操作。${steps} 如果已有连接缺少所需权限，保持原样，先征得我同意再重新授权。`
+  if (language === "es") return `Si hace falta una autorización nueva, recuérdame estos pasos. ${steps} Si una conexión existente carece de permisos, consérvala y pide mi aprobación antes de volver a autorizarla.`
+  return `If a new sign-in is needed, remind me of these steps first. ${steps} If an existing connection lacks access, leave it unchanged and ask me before reauthorizing.`
+}
+
 export function agentPrompt(method: Method, input: Setup): string {
   const { apiUrl, client, spaceId, language, skill } = input
   const command = installCommand(apiUrl, client, method)
@@ -51,6 +65,7 @@ export function agentPrompt(method: Method, input: Setup): string {
   const target = spaceId !== undefined && /^[a-zA-Z0-9_.:-]{1,256}$/u.test(spaceId) ? spaceId : undefined
   const includeSkill = client === undefined || client === "codex" || client === "claude-code"
   const memory = includeSkill && input.projectMemory === true && target !== undefined
+  const approval = oauth && memory ? memoryApproval(language, target) : ""
   const key = !oauth && input.expectedKeyId !== undefined && /^[a-zA-Z0-9_.:-]{1,256}$/u.test(input.expectedKeyId) ? input.expectedKeyId : undefined
   const claude = client === "claude-code"
   const zh = language === "zh"
@@ -63,6 +78,7 @@ export function agentPrompt(method: Method, input: Setup): string {
       : `使用已有的 API Key，仅从本机专用环境变量 MIRABASE_AGENT_AUTH 安全引用。未设置时指导我在本机隐藏输入。不要在聊天中索取、显示、保存或另建 Key。${manual ? "通过客户端的安全凭据设置为 Authorization 请求头提供 Bearer 令牌。仅支持 stdio 或不能安全设置请求头时，使用控制台提供的本地适配器，将 MIRABASE_MCP_URL 设为第一步的精确地址，Key 只能通过环境传递。旧版 HTTP + SSE 仅在客户端能给 GET 和 POST 安全加同一个 Bearer 请求头时，才使用控制台里的本机兼容工具。" : "变量就绪后运行下方命令。"}`,
     key !== undefined && choice === "minimal" ? `先在本机只读调用 ${base}/v2/whoami，确认 key.id 为 ${key}。精简模式通过 mira_list_spaces 核实范围，无法单独确认 MCP 使用的 Key ID 时请明确标为未验证，禁止写入。` :
     key === undefined ? "" : `先在本机用这把 Key 只读请求 ${deployment(apiUrl)}/v2/whoami，连接后再用 mira.whoami 核对。两次都必须确认 key.id 为 ${key}。无法确认或不一致就停下，不要沿用旧 Key。`,
+    approval,
     command ?? "",
     !manual && oauth
       ? "如果安装器只打印了 Claude Code 的配置命令，核对后按用户范围执行。需要登录时在 Claude Code 用 /mcp → mirabase → Authenticate，Codex 用 codex mcp login mirabase。"
@@ -80,6 +96,7 @@ export function agentPrompt(method: Method, input: Setup): string {
       : `Use my existing key via MIRABASE_AGENT_AUTH. If unset, guide me through hidden local input. Never ask for the key in chat, print it, save its value or create another one. ${manual ? "Use the client's secure credential field to send an Authorization header with a bearer token. For stdio-only clients or those without a secure header setting, use the local adapter from the console with MIRABASE_MCP_URL set to the exact first endpoint. Pass the key to the stdio process only via its environment. For legacy HTTP + SSE use the local compatibility adapter only if the client can securely send the same bearer header on both GET and POST." : "Run the command below once the variable is available."}`,
     key !== undefined && choice === "minimal" ? `Verify key.id = ${key} locally via ${base}/v2/whoami. In lean mode use mira_list_spaces for access. Report the MCP key ID as unverified if unavailable and do not write.` :
     key === undefined ? "" : `First check ${deployment(apiUrl)}/v2/whoami locally using this key. After connecting, check mira.whoami. Both must report key.id = ${key}. Stop if missing or different. Never use an old key instead.`,
+    approval,
     command ?? "",
     !manual && oauth
       ? "If the installer only prints a Claude Code setup command, check it and run it at user scope. For sign-in use /mcp → mirabase → Authenticate in Claude Code or codex mcp login mirabase in Codex."

@@ -27,7 +27,7 @@ import { keptRead, keptWrite } from "../kept.ts"
 import { principalName } from "../principal-name.ts"
 import { useSpaces } from "../space-store.ts"
 import { ActionsHeader, capabilityNames, CopyButton, ErrorNote, formatDate, PageHeader, PagePending, StateBlock, useErrorText } from "../ui.tsx"
-import { KeyForm, newKeyInput, TokenReveal } from "./KeyPanels.tsx"
+import { FORM_CAPABILITIES, KeyForm, KeySpaceFields, newKeyInput, TokenReveal, useKeySpaces } from "./KeyPanels.tsx"
 import { Also } from "../x/Also.tsx"
 
 /** Memberships are read for at most this many Spaces (one request each). */
@@ -71,36 +71,36 @@ function CapabilityChoice({ offered, chosen, onChange }: {
 }
 
 /**
- * Adds a person (with `named`: a name, which becomes the first key's name, and the capabilities; the person and the key
- * are created on submit), or changes a member's capabilities: the same choice, a different request.
+ * Adding someone also issues their first key. The Space selection limits that key without changing membership.
  */
-function CapabilityForm({ title, named = false, blocked, offered, initial, submitLabel, onSubmit, onCancel }: {
+function CapabilityForm({ title, firstKey, blocked, offered, initial, submitLabel, onSubmit, onCancel }: {
   readonly title: string
-  readonly named?: boolean
+  readonly firstKey?: { readonly spaces: readonly Space[]; readonly currentId: string | undefined }
   /** Why this form cannot be saved with the console's key; the choice is shown, the save is off. */
   readonly blocked?: string | undefined
   readonly offered: readonly Capability[]
   readonly initial: readonly Capability[]
   readonly submitLabel: string
-  readonly onSubmit: (capabilities: readonly Capability[], name: string) => Promise<void>
+  readonly onSubmit: (capabilities: readonly Capability[], name: string, spaceIds: readonly string[] | undefined) => Promise<void>
   readonly onCancel: () => void
 }) {
   const { t } = useI18n()
   const errorText = useErrorText()
   const [chosen, setChosen] = useState<readonly Capability[]>(initial)
+  const selection = useKeySpaces(firstKey?.spaces ?? [], firstKey?.currentId)
   const [name, setName] = useState("")
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const nameMissing = named && name.trim() === ""
+  const nameMissing = firstKey !== undefined && name.trim() === ""
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setChecked(true)
-    if (chosen.length === 0 || nameMissing) return
+    if (chosen.length === 0 || nameMissing || (firstKey !== undefined && selection.spaceIds?.length === 0)) return
     setBusy(true)
     setError("")
     try {
-      await onSubmit(chosen, name.trim())
+      await onSubmit(chosen, name.trim(), firstKey === undefined ? undefined : selection.spaceIds)
     } catch (caught) {
       setError(errorText(caught))
       setBusy(false)
@@ -110,7 +110,7 @@ function CapabilityForm({ title, named = false, blocked, offered, initial, submi
     <form className="panel stack" noValidate onSubmit={(event) => { void submit(event) }}>
       <h2>{title}</h2>
       {blocked !== undefined && <p className="note" role="status">{blocked}</p>}
-      {named && (
+      {firstKey !== undefined && (
         <label className="field">
           <span>{t("common.name")}</span>
           <input
@@ -126,6 +126,7 @@ function CapabilityForm({ title, named = false, blocked, offered, initial, submi
         <CapabilityChoice offered={offered} chosen={chosen} onChange={setChosen} />
         {checked && chosen.length === 0 && <p className="field-error" role="alert">{t("members.capabilityRequired")}</p>}
       </fieldset>
+      {firstKey !== undefined && <KeySpaceFields selection={selection} checked={checked} />}
       <ErrorNote>{error}</ErrorNote>
       <div className="row">
         <button type="submit" className="button button-primary" disabled={busy || blocked !== undefined} aria-busy={busy || undefined}>{submitLabel}</button>
@@ -145,7 +146,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const own = useCapabilities(api)
-  const { spaces } = useSpaces(api)
+  const { spaces, current } = useSpaces(api)
   const [data, setData] = useState<Loaded | undefined>(() => keptRead("members"))
   const [failure, setFailure] = useState<{ readonly refused: boolean; readonly text: string } | undefined>(undefined)
   const [open, setOpen] = useState<Open | undefined>(undefined)
@@ -205,10 +206,10 @@ export function Members({ api, session, connectionsPath, navigate }: {
    * One submit adds the person and issues the first key. Should the key fail after the person was added, the page
    * opens the key form for that person, so the next try issues the key instead of adding a second person.
    */
-  const add = async (capabilities: readonly Capability[], name: string) => {
+  const add = async (capabilities: readonly Capability[], name: string, spaceIds: readonly string[] | undefined) => {
     const principal = await createAccessApi(api).createPrincipal("human", capabilities)
     try {
-      setIssued(await api.createKey(newKeyInput({ principalId: principal.id, name, capabilities, expiry: "" })))
+      setIssued(await api.createKey(newKeyInput({ principalId: principal.id, name, capabilities, spaceIds, expiry: "" })))
       setOpen({ kind: "key", principal, added: true })
     } catch (caught) {
       setIssued(undefined)
@@ -285,8 +286,8 @@ export function Members({ api, session, connectionsPath, navigate }: {
       )}
       {open?.kind === "add" && (
         <CapabilityForm
-          title={t("members.addTitle")} offered={offered} named
-          initial={offered.includes("knowledge:read") ? ["knowledge:read"] : []} submitLabel={t("members.addSubmit")}
+          title={t("members.addTitle")} offered={offered} firstKey={{ spaces: spaces ?? [], currentId: current?.id }}
+          initial={grantable(FORM_CAPABILITIES, offered)} submitLabel={t("members.addSubmit")}
           onSubmit={add} onCancel={close}
         />
       )}
@@ -296,7 +297,8 @@ export function Members({ api, session, connectionsPath, navigate }: {
           <ErrorNote>{actionError}</ErrorNote>
           <p className="muted">{t("members.keyTitle", { name: nameOf(open.principal) })}</p>
           <KeyForm
-            api={api} principalId={open.principal.id} spaces={spaces ?? []} base={undefined} grantable={issuable(open.principal)}
+            key={open.principal.id} api={api} principalId={open.principal.id} spaces={spaces ?? []} currentId={current?.id}
+            base={undefined} grantable={issuable(open.principal)}
             onCreated={(key) => { setIssued(key); void load() }} onCancel={close}
           />
         </>

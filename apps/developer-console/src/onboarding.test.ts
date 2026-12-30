@@ -81,10 +81,12 @@ test("the first run reports each step once per page load, and a report that fail
   assert.deepEqual(sent, ["first_screen", "path_console", "path_agent"])
 })
 
-test("the Quickstart key reads, answers and writes, never manages Spaces or confirms memories, and expires in 90 days", () => {
+test("the Quickstart key reads one Space and expires in 90 days", () => {
   const now = new Date("2026-12-19T10:00:00Z")
   const key = quickstartKey("prn_1", now)
-  assert.deepEqual(key.grant_capabilities, ["knowledge:read", "knowledge:answer", "knowledge:write"])
+  assert.deepEqual(key.grant_capabilities, ["knowledge:read"])
+  assert.deepEqual(key.allowed_space_ids, ["default"])
+  assert.deepEqual(quickstartKey("prn_1", now, "spc_project").allowed_space_ids, ["spc_project"])
   assert.equal(QUICKSTART_KEY_DAYS, 90)
   assert.equal(key.expires_at, "2027-03-19T10:00:00.000Z")
 })
