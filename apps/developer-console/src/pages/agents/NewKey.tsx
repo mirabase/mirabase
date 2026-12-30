@@ -272,6 +272,7 @@ function Fields({ api, session, spaceId, formId, busy, onBusy, base, revealOffer
             {list.length >= SPACE_SEARCH_FROM && <p className="x-con-hint">{t("connectAgent.spacesSelected", { count: draft.spaceIds.length })}</p>}
           </div>
         )}
+        {base === undefined && spaceId !== undefined && spaces !== undefined && !draft.everySpace && draft.spaceIds.length === 0 && !list.some((space) => space.id === spaceId) && <p className="x-con-hint">{s("space.missing")}</p>}
         {start.dropped > 0 && spacesError === undefined && <p className="x-con-hint">{s("form.spacesDropped", { n: start.dropped })}</p>}
         {more === true && <p className="x-con-hint">{s("spaces.more", { n: list.length })}</p>}
         {spacesError !== undefined && (

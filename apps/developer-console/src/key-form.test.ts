@@ -12,7 +12,11 @@ const key = (change: Partial<ApiKey>): ApiKey => ({ id: "key_1", name: "ci", pre
 test("alone, the form is for the Space in view and runs out in 90 days", () => {
   const draft = draftOf({ base: undefined, spaces, spaceId: "col_1", now })
   assert.deepEqual([draft.everySpace, draft.spaceIds, draft.access, draft.expiry], [false, ["col_1"], "write", "2027-03-23"])
-  assert.deepEqual(draftOf({ base: undefined, spaces, spaceId: "gone", now }).spaceIds, ["col_2"])
+  for (const available of [spaces, []]) {
+    const missing = draftOf({ base: undefined, spaces: available, spaceId: "gone", now })
+    assert.deepEqual([missing.everySpace, missing.spaceIds], [false, []])
+  }
+  assert.deepEqual(draftOf({ base: undefined, spaces, spaceId: undefined, now }).spaceIds, ["col_2"])
   assert.equal(draftOf({ base: undefined, spaces: [], spaceId: undefined, now }).everySpace, true)
 })
 

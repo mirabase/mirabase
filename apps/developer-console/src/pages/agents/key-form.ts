@@ -67,9 +67,10 @@ export function draftOf({ base, spaces, spaceId, now = new Date() }: {
       expiry: base.expires_at === undefined ? "" : defaultExpiry(now), onceOnly: base.reveal_unavailable === "opted_out",
     }
   }
-  const first = spaces.find((space) => space.id === spaceId) ?? spaces.find((space) => space.is_default) ?? spaces[0]
+  // An explicitly selected Space may have disappeared or be outside the loaded page.
+  const first = spaceId === undefined ? spaces.find((space) => space.is_default) ?? spaces[0] : spaces.find((space) => space.id === spaceId)
   return {
-    name: "", access: "write", capabilities: ACCESS_CAPABILITIES.write, everySpace: first === undefined,
+    name: "", access: "write", capabilities: ACCESS_CAPABILITIES.write, everySpace: spaceId === undefined && first === undefined,
     spaceIds: first === undefined ? [] : [first.id], dropped: 0, expiry: defaultExpiry(now), onceOnly: false,
   }
 }

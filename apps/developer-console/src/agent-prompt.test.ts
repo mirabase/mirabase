@@ -20,11 +20,11 @@ test("the pinned command selects a single host, the displayed deployment and a n
 test("the prompt works with released installers that do not yet ship the skill", () => {
   for (const language of ["zh", "en", "es"] as const) {
     for (const method of ["key", "oauth"] as const) {
-      for (const client of ["codex", "claude-code", undefined]) {
+      for (const client of ["codex", "claude-code"]) {
         const input = { ...base, client, language, token: "mb_live_TEST_ONLY" }
         const prompt = agentPrompt(method, input)
         assert.equal(prompt.split(INSTALL_COMMAND).length, 2)
-        assert.ok(prompt.includes(`--auth ${method} --host ${client ?? "HOST"} `))
+        assert.ok(prompt.includes(`--auth ${method} --host ${client} `))
         assert.ok(prompt.endsWith(skill.trim()))
         assert.match(prompt, /mira\.whoami/u)
         assert.match(prompt, /mira_list_spaces/u)
@@ -57,7 +57,7 @@ test("a known client without a bundled skill gets its own setup only", () => {
   const prompt = agentPrompt("oauth", { ...base, client: "cursor" })
   assert.match(prompt, /--host cursor /u)
   assert.doesNotMatch(prompt, /SKILL\.md/u)
-  assert.match(agentPrompt("key", { ...base, client: "other" }), /Replace HOST/u)
+  assert.doesNotMatch(agentPrompt("key", { ...base, client: "other" }), /Replace HOST/u)
 })
 
 test("key verification identifies the newly issued key and never requests a second sign-in", () => {
@@ -72,4 +72,53 @@ test("key verification identifies the newly issued key and never requests a seco
   assert.doesNotMatch(agentPrompt("oauth", keyed), /key_123|MIRABASE_AUTH/u)
   assert.doesNotMatch(agentPrompt("key", { ...base, expectedKeyId: "oops\nunsafe" }), /unsafe/u)
   assert.match(agentPrompt("key", base), /Do not enable automatic memory/u)
+})
+
+test("any MCP client gets a native connection plan without an invalid installer target", () => {
+  for (const client of [undefined, "other", "antigravity", "my-client", "bad\ncommands"]) {
+    for (const language of ["zh", "es", "en"] as const) {
+      for (const method of ["oauth", "key"] as const) {
+        const prompt = agentPrompt(method, { ...base, client, language, expectedKeyId: "key_abc" })
+        assert.doesNotMatch(prompt, /--host HOST|Replace HOST|bad\ncommands|mb_live_|Quokka|Tina/u)
+        assert.match(prompt, /https:\/\/api\.mirabase\.io\/mcp\b/u)
+        assert.match(prompt, /Streamable HTTP/u)
+        assert.match(prompt, /stdio/u)
+        assert.match(prompt, /mira\.whoami/u)
+        assert.match(prompt, /col_1/u)
+        if (method === "key") {
+          assert.match(prompt, /MIRABASE_AGENT_AUTH/u)
+          assert.match(prompt, /key_abc/u)
+          assert.doesNotMatch(prompt, /--auth oauth|--write-key/u)
+        } else {
+          assert.match(prompt, /Antigravity/u)
+          assert.doesNotMatch(prompt, /MIRABASE_AGENT_AUTH|key_abc|--auth key/u)
+        }
+      }
+    }
+  }
+  assert.equal(installCommand(apiUrl, "not-a-host", "oauth"), undefined)
+  const custom = agentPrompt("key", { ...base, apiUrl: "https://private.example/base/", client: "other" })
+  assert.match(custom, /https:\/\/private\.example\/base\/mcp/u)
+  assert.doesNotMatch(custom, /api\.mirabase\.io/u)
+})
+
+test("generic key prompts match the tool selection shown alongside the prompt", () => {
+  const lean = agentPrompt("key", { ...base, client: "other", tools: "minimal", expectedKeyId: "key_abc" })
+  assert.match(lean, /Streamable HTTP at https:\/\/api\.mirabase\.io\/mcp\/lean\./u)
+  assert.match(lean, /key_abc.*mira_list_spaces.*unverified/u)
+  const scoped = agentPrompt("key", { ...base, client: "other", tools: "recommended" })
+  assert.match(scoped, /Streamable HTTP at https:\/\/api\.mirabase\.io\/mcp\?toolsets=core,memory/u)
+})
+
+test("native browser authorization keeps headers managed by the client and checks identity before opting in", () => {
+  for (const client of [undefined, "other", "antigravity", "codex", "cursor"]) {
+    const zh = agentPrompt("oauth", { ...base, client, language: "zh" })
+    const en = agentPrompt("oauth", { ...base, client })
+    assert.match(zh, /不要手动设置 Authorization.*空的 Bearer/u)
+    assert.match(en, /Do not set Authorization manually.*empty Bearer/u)
+    assert.match(zh, /mira_list_spaces.*无法核实身份/u)
+    assert.match(en, /mira_list_spaces.*cannot verify identity/u)
+    assert.doesNotMatch(zh, /--host HOST|--auth key|MIRABASE_AGENT_AUTH/u)
+  }
+  assert.doesNotMatch(agentPrompt("key", { ...base, client: "other" }), /Do not set Authorization manually/u)
 })

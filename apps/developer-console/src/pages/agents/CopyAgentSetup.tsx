@@ -2,6 +2,7 @@ import { useId, useState } from "react"
 
 import skill from "../../../../../integrations/mcp/skills/mirabase/SKILL.md?raw"
 import { agentPrompt } from "../../agent-prompt.ts"
+import type { McpToolChoice } from "../../mcp-toolsets.ts"
 import type { Space } from "../../api.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { notify } from "../../shell/notices.tsx"
@@ -14,12 +15,13 @@ type Props = {
   readonly spaces?: readonly Pick<Space, "id" | "name">[] | undefined
   readonly expectedKeyId?: string | undefined
   readonly client?: string | undefined
+  readonly tools?: McpToolChoice | undefined
   readonly method?: "key" | "oauth"
   readonly canWrite?: boolean
 }
 
 /** No token prop. Copying setup instructions cannot dismiss the one-time key warning. */
-export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client, method = "key", canWrite = false }: Props) {
+export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client, tools, method = "key", canWrite = false }: Props) {
   const { language } = useI18n()
   const s = useStrings(CONNECT_STRINGS)
   const id = useId()
@@ -31,7 +33,7 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
   const target = spaceId ?? (canChoose ? spaces?.find((space) => space.id === picked)?.id : undefined)
   const label = spaces?.find((space) => space.id === target)?.name || target
   const mayRemember = supported && canWrite && target !== undefined
-  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, expectedKeyId, client, skill, projectMemory: mayRemember && optIn === target })
+  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, expectedKeyId, client, tools, skill, projectMemory: mayRemember && optIn === target })
   const copied = result?.text === prompt ? result.ok : undefined
   return (
     <section className="x-con-prompt">
@@ -52,7 +54,7 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
           <span>{s("prompt.memory")}<span className="x-con-hint">{s("prompt.memoryHint", { space: label ?? target })}</span></span>
         </label>
       )}
-      <button type="button" className="x-button" onClick={() => {
+      <button type="button" className="x-button" data-primary="true" onClick={() => {
         void copyText(prompt, "text", { notify, language }).then((ok) => { setResult({ text: prompt, ok }) })
       }}><i className="x-icon" data-icon="copy" data-size="12" aria-hidden="true" />{s("prompt.copy")}</button>
       {copied !== undefined && <p className="x-con-hint" role="status">{s(copied ? "prompt.copied" : "prompt.fallback")}</p>}

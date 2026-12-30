@@ -7,6 +7,8 @@ import { RadioGroup } from "../../x/RadioGroup.tsx"
 import { Code, Step, WaitForKey } from "./connect-parts.tsx"
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { FirstCallProps } from "./contract.ts"
+import { mcpAddress } from "../../connect-clients.ts"
+import { UniversalMcp } from "./UniversalMcp.tsx"
 import { CopyAgentSetup } from "./CopyAgentSetup.tsx"
 
 const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { curl: "curl", typescript: "TypeScript", python: "Python" }
@@ -34,6 +36,7 @@ export function FirstCall({ api, apiUrl, spaceId, spaces, keyId, canWrite = fals
   const check = firstRunSnippets({ apiUrl }).call[language]
   return (
     <>
+      <UniversalMcp url={mcpAddress(apiUrl)} oauth={false} />
       <CopyAgentSetup apiUrl={apiUrl} spaceId={spaceId} spaces={spaces} expectedKeyId={keyId} canWrite={canWrite} />
       <details className="x-con-manual">
         <summary>{manual("summary")}</summary>

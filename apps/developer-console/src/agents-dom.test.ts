@@ -623,3 +623,10 @@ test("a console that may not read who changed what draws the access alone; a Spa
     assert.ok(heads(host).includes("Access"))
   })
 })
+
+test("a member following the manual key link sees a reason and cannot issue keys", async () => {
+  const { host, engine } = await open("/agents?new=key", { role: "member" })
+  await until("the role explanation", () => text(host).includes("An Owner or Admin can create API keys."))
+  assert.equal(has("Create key", host), false)
+  assert.equal(engine.requests.some((request) => /api-keys|request-logs|principals/u.test(request)), false)
+})

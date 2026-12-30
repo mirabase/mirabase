@@ -266,8 +266,8 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
   },
   {
     id: "other",
-    name: { en: "Other MCP clients", zh: "其他 MCP 客户端", es: "Otros clientes MCP" },
-    hint: { en: "Any client that speaks MCP over HTTP", zh: "任何支持 MCP over HTTP 的客户端", es: "Cualquier cliente compatible con MCP sobre HTTP" },
+    name: { en: "Universal MCP", zh: "通用 MCP", es: "MCP universal" },
+    hint: { en: "Streamable HTTP or a local command (stdio)", zh: "远程地址或本地命令（stdio）", es: "Streamable HTTP o un comando local (stdio)" },
     auth: { cloud: "oauth", "self-hosted": "key" },
     requirements: [{ en: "A client that signs in with OAuth (Cloud), or one that can send an Authorization header.", zh: "能用 OAuth 登录的客户端（Cloud），或能发 Authorization 请求头的客户端。", es: "Un cliente que inicie sesión con OAuth (Cloud) o que pueda enviar un encabezado Authorization." }],
     returnsTo: [],

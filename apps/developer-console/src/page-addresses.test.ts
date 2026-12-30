@@ -29,8 +29,8 @@ test("Agents: the panels and the open record share one place", () => {
   }
 })
 
-test("Agents: a client the console does not know opens the panel with nothing chosen", () => {
-  assert.deepEqual(["1", "code", "api", "claude-code", "nothing-known"].map(connectStartOf), ["1", "code", "code", "claude-code", "1"])
+test("Agents: an unlisted client uses the generic MCP path", () => {
+  assert.deepEqual(["1", "code", "api", "claude-code", "nothing-known", "antigravity"].map(connectStartOf), ["1", "code", "code", "claude-code", "other", "other"])
 })
 
 test("Agents: an old address of Quickstart keeps the client it names", () => {

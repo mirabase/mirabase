@@ -29,11 +29,12 @@ export type AgentsPlace =
 type Patch = Readonly<Record<string, string | undefined>>
 const CLEAR: Patch = Object.fromEntries([...RECORD_PARAMS, ...PANEL_PARAMS].map((name) => [name, undefined]))
 
-/** A value of `connect=`. A client this console does not know opens the panel with nothing chosen. */
+/** A value of `connect=`. A name outside the shortcuts uses the generic MCP guide, never a guessed host. */
 export function connectStartOf(value: string): ConnectStart {
   const client = parseConnectClient(value)
   if (value === "code" || client === "api") return "code"
-  return client !== undefined && AGENT_CLIENT_IDS.includes(client) ? client as ConnectStart : "1"
+  if (value === "" || value === "1") return "1"
+  return client !== undefined && AGENT_CLIENT_IDS.includes(client) ? client as ConnectStart : "other"
 }
 
 /** What stands in the inspector's place; `undefined`: nothing. A panel goes before a record in a mixed address. */
