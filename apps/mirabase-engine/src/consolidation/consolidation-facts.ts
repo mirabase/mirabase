@@ -14,10 +14,33 @@ import {
   ClaimModalitySchema,
   ClaimPolaritySchema,
   ClaimPredicateCardinalitySchema,
+  type ClaimPredicate,
   MemoryFactLifecycleStatusSchema,
   MemoryFactValidFromSchema,
   type MemoryFactInput,
 } from "../memory-model/facts.js"
+
+const PredicateSchema = z.object({
+  name: z.string().min(1),
+  subject: z.string().min(1).nullish(),
+  object: z.string().min(1).nullish(),
+  category: z.string().min(1).nullish().catch(undefined),
+  cardinality: ClaimPredicateCardinalitySchema.nullish().catch(undefined),
+})
+
+// claimContentHash serializes the predicate in insertion order. Use the same order on extraction and when
+// resuming a file memory, since reading the predicate from jsonb can reorder the keys.
+export function extractedPredicate(value: z.infer<typeof PredicateSchema>): ClaimPredicate {
+  const { name, subject, object, category, cardinality, ...rest } = value
+  return {
+    name,
+    ...(subject == null ? {} : { subject }),
+    ...(object == null ? {} : { object }),
+    ...(category == null ? {} : { category }),
+    ...(cardinality == null ? {} : { cardinality }),
+    ...rest,
+  }
+}
 
 // Parse leniently. Do not add `.strict()` anywhere: the prompt asks the model for `sources: [{ rawEventId, quote }]`,
 // and the model may also add keys such as `entities` or `relationships`. A strict schema would reject the whole batch
@@ -34,16 +57,7 @@ const FactSchema = z
     validFrom: MemoryFactValidFromSchema.nullish(),
     // Claim type dimension. `.catch(undefined)` is deliberate: a value outside the vocabulary downgrades this fact to
     // untyped and must not make the whole batch malformed.
-    predicate: z
-      .object({
-        name: z.string().min(1),
-        subject: z.string().min(1).nullish(),
-        object: z.string().min(1).nullish(),
-        category: z.string().min(1).nullish().catch(undefined),
-        cardinality: ClaimPredicateCardinalitySchema.nullish().catch(undefined),
-      })
-      .nullish()
-      .catch(undefined),
+    predicate: PredicateSchema.nullish().catch(undefined),
     polarity: ClaimPolaritySchema.nullish().catch(undefined),
     modality: ClaimModalitySchema.nullish().catch(undefined),
     explicitness: ClaimExplicitnessSchema.nullish().catch(undefined),
@@ -60,17 +74,7 @@ const FactSchema = z
       ...(value.status == null ? {} : { status: value.status }),
       ...(value.reviewState == null ? {} : { reviewState: value.reviewState }),
       ...(value.validFrom == null ? {} : { validFrom: value.validFrom }),
-      ...(value.predicate == null
-        ? {}
-        : {
-            predicate: {
-              name: value.predicate.name,
-              ...(value.predicate.subject == null ? {} : { subject: value.predicate.subject }),
-              ...(value.predicate.object == null ? {} : { object: value.predicate.object }),
-              ...(value.predicate.category == null ? {} : { category: value.predicate.category }),
-              ...(value.predicate.cardinality == null ? {} : { cardinality: value.predicate.cardinality }),
-            },
-          }),
+      ...(value.predicate == null ? {} : { predicate: extractedPredicate(value.predicate) }),
       ...(value.polarity == null ? {} : { polarity: value.polarity }),
       ...(value.modality == null ? {} : { modality: value.modality }),
       ...(value.explicitness == null ? {} : { explicitness: value.explicitness }),

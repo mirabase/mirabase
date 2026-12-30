@@ -35,7 +35,21 @@ const STAMP = /^\[(\d{4})-(\d{2})-(\d{2}) \(\w{3}\) (\d{2}):(\d{2})\] user: (.*)
 
 type Rule = { readonly when: string; readonly fact: Readonly<Record<string, unknown>>; readonly quote: string }
 
+const release = { id: "release", kind: "decision", statement: "The release is on Friday.", validFrom: "2019-01-01T00:00:00Z" }
+
 const RULES: readonly Rule[] = [
+  {
+    when: "The release is on Friday", quote: "The release is on Friday",
+    fact: { ...release, predicate: { name: "day", subject: "release", object: "Friday" }, polarity: "positive", modality: "stated", explicitness: "explicit" },
+  },
+  {
+    when: "The release is on Monday", quote: "The release is on Monday",
+    fact: {
+      ...release, statement: "The release is on Monday.", predicate: { name: "day", subject: "release", object: "Monday" },
+      polarity: "positive", modality: "stated", explicitness: "explicit",
+    },
+  },
+  { when: "Release day is Friday", quote: "Release day is Friday", fact: release },
   { when: "My PIN is 4321", quote: "My PIN is 4321", fact: { id: "pin", kind: "profile", statement: "User's PIN is 4321." } },
   { when: "I went shopping in Shanghai", quote: "I went shopping in Shanghai", fact: { id: "shop", kind: "event", statement: "User went shopping in Shanghai." } },
   { when: "The opinion of my team was positive", quote: "The opinion of my team was positive", fact: { id: "opinion", kind: "event", statement: "User's team had a positive opinion." } },
@@ -283,10 +297,15 @@ test.each([
   expect(after.valid_to).toBe(before.valid_to)
 })
 
-test("an edit that leaves a restored claim unchanged keeps its explicit end time", async () => {
+test.each([
+  ["untyped", "Since 2019 my salary has been 150k."],
+  ["typed", "The release is on Friday."],
+  ["formerly typed", "Release day is Friday."],
+] as const)("an edit that leaves a restored claim unchanged keeps its explicit end time (%s)", async (mode, sentence) => {
   const o = await open()
-  const file = "/notes/pay.md"
-  const text = "Since 2019 my salary has been 150k.\n"
+  const file = "/notes/plan.md"
+  const text = sentence + "\n"
+  if (mode === "formerly typed") await putFile(o, file, "The release is on Friday.\n")
   const entryId = await putFile(o, file, text)
   type Memory = { id: string; text: string; valid_from?: string; valid_to?: string }
   const { data } = await ok<{ data: Memory[] }>(await send(o, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
@@ -305,6 +324,41 @@ test("an edit that leaves a restored claim unchanged keeps its explicit end time
   await putFile(o, file, "One more note.\n" + text)
   const after = await read()
   expect(after).toMatchObject({ id: before.id, text: before.text, valid_from: before.valid_from, valid_to: before.valid_to })
+
+  if (mode === "typed") {
+    await putFile(o, file, "The release is on Monday.\n")
+    const changed = await ok<{ data: Memory[] }>(await send(o, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
+    const monday = changed.data.find((memory) => memory.text === "The release is on Monday.")
+    expect(monday).toBeDefined()
+    expect(monday?.valid_to).toBeUndefined()
+  }
+})
+
+test.each(["confirmed", "restored"])("adding a predicate to a %s file memory preserves its end time", async (mode) => {
+  const o = await open()
+  const writer = { ...o, admin: await o.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) }
+  const file = "/notes/plan.md"
+  const text = "The release is on Friday."
+  const entry = await putFile(writer, file, text)
+  const { data } = await ok<{ data: { id: string; status: string }[] }>(await send(o, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
+  expect(data).toMatchObject([{ status: "candidate" }])
+  const path = `/v2/memories/${encodeURIComponent(data[0]?.id ?? "")}`
+  await ok(await send(o, "POST", path + "/review", { decision: "confirm" }))
+  const before = await ok<{ valid_to: string }>(await send(o, "PATCH", path, { valid_to: "2020-01-01T00:00:00.123456Z" }))
+  expect(before.valid_to).toBeDefined()
+  if (mode === "restored") {
+    await ok(await send(o, "DELETE", `/v2/entries/${entry}`))
+    await processUntilIdle(o.fixture.engine)
+    await ok(await send(o, "POST", `/v2/entries/${entry}/restore`))
+    await processUntilIdle(o.fixture.engine)
+  }
+  const current = async () => (await o.fixture.admin.query(
+    "SELECT typing FROM claims WHERE statement = $1 AND recorded_to IS NULL", [text],
+  )).rows
+  expect(await current()).toEqual([{ typing: "untyped" }])
+  await putFile(mode === "restored" ? writer : o, file, "Extra note.\n" + text)
+  expect(await current()).toEqual([{ typing: "typed" }])
+  expect(await ok(await send(o, "GET", path))).toMatchObject({ text, valid_to: before.valid_to })
 })
 
 test("an immediate restore revives only the memory whose forget request was undone", async () => {

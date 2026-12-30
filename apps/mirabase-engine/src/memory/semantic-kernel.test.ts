@@ -29,7 +29,7 @@ function projection(status: "active" | "deleted", bounded?: MemoryFactInput) {
     if (sql.includes("FROM entries")) return { rows: [{ id: "ent_a", created_at: "2026-01-01" }] }
     if (sql.startsWith("SELECT id FROM claims")) return { rows: [{ id: "previous" }, { id: "current" }] }
     if (sql.includes("FROM claims")) {
-      return { rows: [{ id: "previous", source_fact_id: fact.id, content_hash: bounded === undefined ? "old" : claimContentHash(bounded), recorded_to: null, has_end: bounded !== undefined }] }
+      return { rows: [{ id: "previous", source_fact_id: fact.id, content_hash: bounded === undefined ? "old" : claimContentHash(bounded), recorded_to: null, valid_to: bounded === undefined ? null : "2020-01-01T00:00:00.123456Z" }] }
     }
     return { rows: [] }
   })
@@ -81,4 +81,28 @@ test.each(["2019-01-01T00:00Z", "2019-01-01T00:00:00"])("does not infer an equiv
   const { tx, query } = projection("active", { ...fact, validFrom: "2019-01-01T00:00:00.000Z" })
   await dualWriteSemanticKernel(tx, tenant, [{ ...fact, validFrom }])
   expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO claims"))).toBe(true)
+})
+
+test("the first typed revision inherits the end only for the same assertion and instant", async () => {
+  const bounded = { ...fact, validFrom: "2019-01-01T00:00:00.000Z" }
+  const typed: MemoryFactInput = {
+    ...bounded, validFrom: "2019-01-01T01:00:00+01:00", predicate: { name: "home", object: "Berlin" },
+    modality: "stated", polarity: "positive", explicitness: "explicit",
+  }
+  const end = "2020-01-01T00:00:00.123456Z"
+  for (const [before, after, expected] of [
+    [bounded, typed, end],
+    [bounded, { ...typed, validFrom: bounded.validFrom }, end],
+    [bounded, { ...typed, validFrom: "2019-01-01T00:00:00.000001Z" }, null],
+    [bounded, { ...typed, statement: "I live in Paris." }, null],
+    [bounded, { ...typed, kind: "event" }, null],
+    [{ ...bounded, predicate: { name: "visit" }, modality: "stated", polarity: "positive", explicitness: "explicit" }, typed, null],
+  ] as const) {
+    const { tx, query } = projection("active", before)
+    await dualWriteSemanticKernel(tx, tenant, [after])
+    const insert = query.mock.calls.find(([sql]) => sql.startsWith("INSERT INTO claims"))
+    expect(insert?.[1]?.[5]).toBe("typed")
+    expect(insert?.[1]?.at(-1)).toBe(expected)
+    expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO claim_links"))).toBe(true)
+  }
 })

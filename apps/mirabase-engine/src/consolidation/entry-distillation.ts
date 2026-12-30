@@ -22,7 +22,7 @@ import { calendarWeekday } from "../recall/answer-dates.js"
 import { dropCache } from "../processing/meta-cache.js"
 import { attributePartition, settleAttributeRevisions, type AttributeLinkScope } from "./attribute-revision.js"
 import type { RawEventLike } from "./content-attribution.js"
-import { dayPrompt, failedExtraction, parseFacts, type MalformedReplyClass } from "./consolidation-facts.js"
+import { dayPrompt, extractedPredicate, failedExtraction, parseFacts, type MalformedReplyClass } from "./consolidation-facts.js"
 import {
   durableExtractionBatch,
   EXTRACTION_SCHEMA,
@@ -682,10 +682,17 @@ export async function resumeEntryMemories(
     )
     // The typed dimensions live only on the claim the trash closed. Without them the revived claim would be untyped,
     // off every attribute timeline, and a value replaced while it was in the trash would read as current again.
+    // Choose the same predecessor as restoreClosedValidity before checking its type. A later untyped
+    // assertion must not inherit a predicate from an earlier version of the fact.
     const typed = new Map((await engine.db.query<TypedClaimRow>(
-      `SELECT DISTINCT ON (source_fact_id) source_fact_id, predicate, polarity, modality, explicitness
-         FROM claims WHERE tenant = $1 AND source_fact_id = ANY($2::text[]) AND typing = 'typed'
-        ORDER BY source_fact_id, recorded_from DESC, id DESC`,
+      `SELECT source_fact_id, predicate, polarity, modality, explicitness
+         FROM (
+           SELECT DISTINCT ON (source_fact_id) source_fact_id, typing, predicate, polarity, modality, explicitness
+             FROM claims
+            WHERE tenant = $1 AND source_fact_id = ANY($2::text[]) AND recorded_to IS NOT NULL
+            ORDER BY source_fact_id, recorded_from DESC, id
+         ) AS prior
+        WHERE typing = 'typed'`,
       [engine.tenant, rows.rows.map((row) => row.id)],
     )).rows.map((row) => [row.source_fact_id, row]))
     const pending = rows.rows.map((row): MemoryFactInput => {
@@ -698,7 +705,12 @@ export async function resumeEntryMemories(
         ...(row.review_state === null ? {} : { reviewState: row.review_state }),
         ...(row.valid_from === null ? {} : { validFrom: new Date(row.valid_from).toISOString() }),
         ...(row.sources === null ? {} : { sources: row.sources }),
-        ...(claim === undefined ? {} : { predicate: claim.predicate, polarity: claim.polarity, modality: claim.modality, explicitness: claim.explicitness }),
+        ...(claim === undefined ? {} : {
+          predicate: extractedPredicate(claim.predicate),
+          polarity: claim.polarity,
+          modality: claim.modality,
+          explicitness: claim.explicitness,
+        }),
       }
     })
     // A request made while the file was in the trash could only reach a copy in another entry.

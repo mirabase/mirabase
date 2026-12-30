@@ -1,6 +1,7 @@
 import type { Transaction } from "@mirabase/database"
 
 import { publishClaimLink } from "./claim-links.js"
+import { entryIdOfDistilledFact } from "../memory-model/distilled-facts.js"
 import {
   CLAIM_EXPLICITNESS,
   CLAIM_MODALITIES,
@@ -110,20 +111,31 @@ type ExistingClaimRow = {
   readonly source_fact_id: string
   readonly content_hash: string
   readonly recorded_to: string | null
-  readonly has_end: boolean
+  readonly valid_to: string | null
 }
 
 // Restore reads valid_from back from PostgreSQL as UTC with milliseconds. A distiller may spell the same instant
 // differently on its next pass. Compare its full assertion in that spelling before closing a claim with an end time.
 // Keep the stored hash and occurrence number. Nonzero sub-millisecond digits cannot round-trip through Date.
 function matchesRestoredClaim(claim: ExistingClaimRow, fact: MemoryFactInput): boolean {
-  if (!claim.has_end || fact.validFrom == null) return false
+  if (claim.valid_to === null || fact.validFrom == null) return false
   const start = MemoryFactValidFromSchema.safeParse(fact.validFrom)
   if (!start.success || /\.\d{3}0*[1-9]/u.test(start.data)) return false
   const time = Date.parse(start.data)
   if (!Number.isFinite(time)) return false
   const validFrom = new Date(time).toISOString()
   return validFrom !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom })
+}
+
+// Confirming a candidate opens an untyped claim. The next extraction can add a predicate even if only a
+// heading changed. Still record the typed revision, but keep the explicit end of that exact assertion.
+// Comparing against the untyped hash also rules out a change from one predicate to another.
+function endOnFirstTyping(claim: ExistingClaimRow | undefined, fact: MemoryFactInput): string | null {
+  if (claim?.valid_to == null || fact.validFrom == null || entryIdOfDistilledFact(fact.id) === undefined) return null
+  const untyped = { id: fact.id, kind: fact.kind, statement: fact.statement, validFrom: fact.validFrom }
+  return claim.content_hash === claimContentHash(untyped) || matchesRestoredClaim(claim, untyped)
+    ? claim.valid_to
+    : null
 }
 
 type DerivedObservation = {
@@ -232,7 +244,7 @@ export async function dualWriteSemanticKernel(
   const entries = new Map(entryRows.rows.map((row) => [row.id, row]))
 
   const claimRows = await tx.query<ExistingClaimRow>(
-    `SELECT id, source_fact_id, content_hash, recorded_to, valid_to IS NOT NULL AS has_end
+    `SELECT id, source_fact_id, content_hash, recorded_to, valid_to::text AS valid_to
        FROM claims
       WHERE tenant = $1 AND source_fact_id = ANY($2::text[])`,
     [tenant, [...byId.keys()]],
@@ -306,8 +318,8 @@ export async function dualWriteSemanticKernel(
         `INSERT INTO claims (
            id, tenant, source_fact_id, statement, content_hash, typing,
            predicate, polarity, modality, explicitness,
-           valid_from, extraction_activity
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+           valid_from, extraction_activity, valid_to
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           claimId,
           tenant,
@@ -321,6 +333,7 @@ export async function dualWriteSemanticKernel(
           typed?.explicitness ?? null,
           fact.validFrom ?? null,
           SEMANTIC_KERNEL_ACTIVITY,
+          typed === undefined ? null : endOnFirstTyping(openClaim, fact),
         ],
       )
       // The revision chain of one fact is a deterministically grounded `updates` edge: the new claim updates the old
