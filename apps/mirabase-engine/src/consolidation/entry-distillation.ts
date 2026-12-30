@@ -937,20 +937,38 @@ const WITHDRAWN_REASONS = ["user_request", "policy"] as const
  * and a new statement under the id of a marked closed row would otherwise be dropped for as long as the request stands.
  * Such a fact is written like any other, and the directives applied in the same commit cover it again by its content.
  */
-async function withdrawnFactIds(engine: Engine, ids: readonly string[]): Promise<ReadonlySet<string>> {
-  if (ids.length === 0) return new Set()
-  const rows = await engine.db.query<{ readonly memory_id: string }>(
-    `SELECT DISTINCT p.memory_id FROM memory_provenance p
+async function withdrawnFactIds(
+  engine: Engine, facts: readonly MemoryFactInput[],
+): Promise<{ readonly held: ReadonlySet<string>; readonly dropped: ReadonlySet<string> }> {
+  const held = new Set<string>()
+  const dropped = new Set<string>()
+  if (facts.length === 0) return { held, dropped }
+  const current = new Map(facts.map((fact) => [fact.id, fact]))
+  const rows = await engine.db.query<{ readonly memory_id: string; readonly statement: string | null; readonly sources: unknown }>(
+    `SELECT DISTINCT ON (p.memory_id) p.memory_id, f.statement, f.sources
+       FROM memory_provenance p
+       LEFT JOIN facts f ON f.tenant = p.tenant AND f.id = p.memory_id
       WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = ANY($2::text[])
         AND p.state = 'retired' AND p.reason = ANY($3::text[])
         AND NOT EXISTS (
           SELECT 1 FROM memory_provenance q
            WHERE q.tenant = p.tenant AND q.memory_kind = 'fact' AND q.memory_id = p.memory_id AND q.state IN ('live', 'stale'))
-        AND NOT EXISTS (
-          SELECT 1 FROM facts f WHERE f.tenant = p.tenant AND f.id = p.memory_id AND ${standingFactSql("f")})`,
-    [engine.tenant, [...new Set(ids)], [...WITHDRAWN_REASONS]],
+        AND ${standingFactSql("f")} IS NOT TRUE`,
+    [engine.tenant, [...current.keys()], [...WITHDRAWN_REASONS]],
   )
-  return new Set(rows.rows.map((row) => row.memory_id))
+  for (const row of rows.rows) {
+    // A reused id still blocks writes. It only permits undo if this extraction actually restates the withdrawn
+    // fact. As for an API forget below, a shared verbatim quote can survive a change of wording.
+    const fact = current.get(row.memory_id)
+    const quotes = new Set(quotedSources(row.sources).map((source) => source.quote?.trim()).filter(Boolean))
+    if (fact !== undefined && row.statement !== null && normalizeMemoryText(row.statement) !== normalizeMemoryText(fact.statement)
+      && !fact.sources?.some((source) => quotes.has(source.quote?.trim()))) {
+      dropped.add(row.memory_id)
+    } else {
+      held.add(row.memory_id)
+    }
+  }
+  return { held, dropped }
 }
 
 /**
@@ -1083,7 +1101,7 @@ export async function writeEntryDistillation(
     /**
      * Keep memories the user withdrew withdrawn (developer API): a fact whose provenance was retired with reason
      * `user_request` or `policy` and has no supporting row left is not written back in effect by this distillation,
-     * whatever the entry's kind. It stays in the ledger, so `POST /v2/forget-requests/{id}/undo` can still restore it.
+     * whatever the entry's kind. Keep the id available to undo when the extraction repeats the statement or quote.
      * A file distilled again (an edit, `memory_exclude` off and on) brought forgotten memories back.
      */
     readonly keepWithdrawn?: boolean
@@ -1129,9 +1147,10 @@ export async function writeEntryDistillation(
     ? await forgottenThroughApi(engine, { id: input.entryId, ...entry }, unsuppressed)
     : { held: new Set<string>(), dropped: new Set<string>() }
   const withdrawn = input.keepWithdrawn === true
-    ? new Set([...await withdrawnFactIds(engine, unsuppressed.map((fact) => fact.id)), ...forgotten.held])
-    : new Set<string>()
-  const kept = unsuppressed.filter((fact) => !withdrawn.has(fact.id) && !forgotten.dropped.has(fact.id))
+    ? await withdrawnFactIds(engine, unsuppressed)
+    : { held: new Set<string>(), dropped: new Set<string>() }
+  const kept = unsuppressed.filter((fact) => !withdrawn.held.has(fact.id) && !withdrawn.dropped.has(fact.id)
+    && !forgotten.held.has(fact.id) && !forgotten.dropped.has(fact.id))
   const facts = input.candidate === true ? await asCandidates(engine, kept) : await someAsCandidates(engine, kept, input.candidateKinds ?? [])
   // Candidates are not recalled and their relation endpoints are `deleted`, so relations are not stored. After
   // confirmation the facts go live and relations wait for the next distillation.
@@ -1141,8 +1160,8 @@ export async function writeEntryDistillation(
     [engine.tenant, input.entryId],
   )
   const previousIds = previous.rows[0]?.fact_ids ?? []
-  // A withdrawn fact is still a result of this entry: it stays in the ledger (not dropped, not written).
-  const nextIds = new Set([...facts.map((fact) => fact.id), ...withdrawn])
+  // Keep a withdrawn fact in the ledger only while this entry still yields it.
+  const nextIds = new Set([...facts.map((fact) => fact.id), ...withdrawn.held, ...forgotten.held])
   await dropRelationsTouching(engine, [...new Set([...previousIds, ...nextIds])])
   const dropped = previousIds.filter((id) => !nextIds.has(id))
   const retired = await tombstones(engine, dropped)

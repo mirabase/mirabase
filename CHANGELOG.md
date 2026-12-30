@@ -69,6 +69,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   for good. Its reply says so and carries `restorable: false`, and the descriptions of `mira_forget`,
   `mira.memory.forget` and `mira.memory.restore`, the forget line in the instructions and the docs name the exception
   (#512).
+- Undoing a forget request no longer brings back a file memory when a later extraction reused its ID
+  for a different statement with a different quote. This also applies when the file returns from the trash.
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
   repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
 - `@mirabase/migrate`: `agents` no longer takes a version, an address or an amount at the start of a line for a numbered
