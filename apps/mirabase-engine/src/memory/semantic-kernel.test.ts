@@ -70,6 +70,20 @@ test.each([
   expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO claims"))).toBe(!same)
 })
 
+test("a bounded file claim originally written in whole UTC seconds keeps its identity", async () => {
+  const bounded = { ...fact, validFrom: "2019-01-01T00:00:00Z" }
+  for (const [validFrom, same] of [
+    ["2019-01-01T00:00:00.000Z", true],
+    ["2018-12-31T19:00:00-05:00", true],
+    ["2019-01-01T00:00:00.001Z", false],
+  ] as const) {
+    const { tx, query } = projection("active", bounded)
+    await dualWriteSemanticKernel(tx, tenant, [{ ...fact, validFrom }])
+    expect(query.mock.calls.some(([sql]) => sql.startsWith("UPDATE claims"))).toBe(!same)
+    expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO claims"))).toBe(!same)
+  }
+})
+
 test("a new statement at the same instant gets a new claim", async () => {
   const { tx, query } = projection("active", { ...fact, validFrom: "2019-01-01T00:00:00.000Z" })
   await dualWriteSemanticKernel(tx, tenant, [{ ...fact, statement: "I live in Paris.", validFrom: "2019-01-01T00:00:00Z" }])

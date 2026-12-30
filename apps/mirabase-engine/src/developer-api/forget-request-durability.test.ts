@@ -74,7 +74,7 @@ const distiller = (secondQuote?: string): FactExtractor => ({
       if (!event.text.includes(rule.when)) continue
       const sources = [{ rawEventId: event.id, quote: rule.quote }]
       if (secondQuote !== undefined) sources.push({ rawEventId: event.id, quote: secondQuote })
-      const offset = event.text.includes("Another note.") && rule.fact["id"] === "release"
+      const offset = event.text.includes("Another note.") && rule.fact["validFrom"] === "2019-01-01T00:00:00Z"
       facts.push({ status: "active", ...rule.fact, ...(offset ? { validFrom: "2019-01-01T01:00:00+01:00" } : {}), sources })
     }
     for (const line of event.text.split("\n")) {
@@ -316,6 +316,8 @@ test.each([
   expect(before.valid_to).toBeDefined()
   const read = async () => ok<Memory>(await send(o, "GET", path))
   await putFile(o, file, "Note to self.\n" + text)
+  expect((await read()).valid_to).toBe(before.valid_to)
+  await putFile(o, file, "Another note.\n" + text)
   expect((await read()).valid_to).toBe(before.valid_to)
   await ok(await send(o, "DELETE", `/v2/entries/${entryId}`))
   await processUntilIdle(o.fixture.engine)

@@ -68,7 +68,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   keeps the end time when extraction spells the same start time differently or the database returns the
   same predicate fields in a different order (#757). A confirmed file memory also keeps its end time when
   extraction first adds a predicate to the same statement, kind and start time, even if a later edit
-  expresses that start time with a different UTC offset (#770). If you undo a forget
+  expresses that start time with a different UTC offset (#770). This also works before a restore for
+  file claims originally written in whole UTC seconds. If you undo a forget
   request while the only source is in the trash, restoring the same file before cleanup now brings the
   memory back with its original dates (#759). This also covers a new version that restores the exact
   document with all its citations at their original positions. A partial match leaves the memory

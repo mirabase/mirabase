@@ -123,10 +123,16 @@ function restoredStart(fact: MemoryFactInput): string | undefined {
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined
 }
 
-function matchesRestoredClaim(claim: ExistingClaimRow, fact: MemoryFactInput): boolean {
-  if (claim.valid_to === null) return false
+function matchesBoundedClaim(claim: ExistingClaimRow, fact: MemoryFactInput): boolean {
+  if (claim.valid_to === null || fact.validFrom == null) return false
   const validFrom = restoredStart(fact)
-  return validFrom !== undefined && validFrom !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom })
+  if (validFrom === undefined) return false
+  if (validFrom !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom })) return true
+  // A file claim can already have an end before review or restoration. Its original extraction may
+  // have used whole UTC seconds. Compare the full assertion in that spelling without rewriting its ID.
+  if (!validFrom.endsWith(".000Z") || entryIdOfDistilledFact(fact.id) === undefined) return false
+  const seconds = validFrom.slice(0, -5) + "Z"
+  return seconds !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom: seconds })
 }
 
 // Confirming a candidate opens an untyped claim. The next extraction can add a predicate even if only a
@@ -135,7 +141,7 @@ function matchesRestoredClaim(claim: ExistingClaimRow, fact: MemoryFactInput): b
 function endOnFirstTyping(claim: ExistingClaimRow | undefined, fact: MemoryFactInput): string | null {
   if (claim?.valid_to == null || fact.validFrom == null || entryIdOfDistilledFact(fact.id) === undefined) return null
   const untyped = { id: fact.id, kind: fact.kind, statement: fact.statement, validFrom: fact.validFrom }
-  return claim.content_hash === claimContentHash(untyped) || matchesRestoredClaim(claim, untyped)
+  return claim.content_hash === claimContentHash(untyped) || matchesBoundedClaim(claim, untyped)
     ? claim.valid_to
     : null
 }
@@ -294,7 +300,7 @@ export async function dualWriteSemanticKernel(
     }
     const incomingHash = claimContentHash(fact)
     let claimId: string
-    if (openClaim !== undefined && (openClaim.content_hash === incomingHash || matchesRestoredClaim(openClaim, fact))) {
+    if (openClaim !== undefined && (openClaim.content_hash === incomingHash || matchesBoundedClaim(openClaim, fact))) {
       claimId = openClaim.id
       const existing = evidenceByClaim.get(claimId) ?? new Set<string>()
       if (
