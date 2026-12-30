@@ -71,6 +71,13 @@ import { requireExternalObjects } from "../../entries/external-objects.js"
 
 const FILES = "/v2/spaces/:space_id/files"
 
+/**
+ * `prefix` is how a caller guesses at listing a directory, but `GET .../files` reads one file and lists nothing, and
+ * retrying with the directory as `path` only 404s. The 422 for `prefix` points at the route that does list (#752).
+ * Static text: it is the same whatever path or Space was asked for, so it reveals nothing about either.
+ */
+const FILE_READ_QUERY_HINTS = { prefix: "to list a directory, use GET .../tree?path=/folder" } as const
+
 function isEntryView(value: string): value is EntryView {
   return (ENTRY_VIEWS as readonly string[]).includes(value)
 }
@@ -411,7 +418,7 @@ async function readSnapshotPath(
 ): Promise<Response> {
   const { spaceId, snapshotId, raw } = input
   const head = context.req.method === "HEAD"
-  assertOnlyQuery(raw, head ? ["path", "snapshot"] : ["path", "view", "snapshot", ...TEXT_WINDOW_QUERY])
+  assertOnlyQuery(raw, head ? ["path", "snapshot"] : ["path", "view", "snapshot", ...TEXT_WINDOW_QUERY], FILE_READ_QUERY_HINTS)
   const query = head ? undefined : parseViewQuery(raw)
   // Entry metadata is current state and is not part of a snapshot.
   if (query?.view === "meta") throw new EngineError("view_not_available", 422, "a snapshot pins content, not metadata; read view=raw or text", "view")
@@ -467,7 +474,7 @@ async function readPathAsOf(
   const { spaceId, plan, raw } = input
   const { asOf } = plan
   const head = context.req.method === "HEAD"
-  assertOnlyQuery(raw, head ? ["path", "as_of"] : ["path", "view", "as_of", ...TEXT_WINDOW_QUERY])
+  assertOnlyQuery(raw, head ? ["path", "as_of"] : ["path", "view", "as_of", ...TEXT_WINDOW_QUERY], FILE_READ_QUERY_HINTS)
   const query = head ? undefined : parseViewQuery(raw)
   if (query?.view === "meta") throw metaNotAtMoment()
   const path = requiredPath(raw, readPathOptions(engine))
@@ -514,7 +521,7 @@ async function readFile(context: Context<CloudHonoEnv>, engine: Engine, authServ
   const branchId = await branchQuery(engine, auth, spaceId, raw)
   if (branchId !== undefined) {
     const head = context.req.method === "HEAD"
-    assertOnlyQuery(raw, head ? ["path", "branch"] : ["path", "view", "version", "branch", ...TEXT_WINDOW_QUERY])
+    assertOnlyQuery(raw, head ? ["path", "branch"] : ["path", "view", "version", "branch", ...TEXT_WINDOW_QUERY], FILE_READ_QUERY_HINTS)
     return readBranchPath(context, engine, auth, {
       spaceId, branchId, path: requiredPath(raw, readPathOptions(engine)), query: head ? undefined : parseViewQuery(raw),
     })
@@ -522,7 +529,7 @@ async function readFile(context: Context<CloudHonoEnv>, engine: Engine, authServ
   // Here `branch`, `snapshot` and `as_of` are absent (each took its own branch above), but the route accepts them, so a
   // 422 lists them too.
   if (context.req.method === "HEAD") {
-    assertOnlyQuery(raw, ["path", "branch", "snapshot", "as_of"])
+    assertOnlyQuery(raw, ["path", "branch", "snapshot", "as_of"], FILE_READ_QUERY_HINTS)
     const entry = await locateFile(engine, auth, spaceId, requiredPath(raw, readPathOptions(engine)))
     await recordAccessEvent(engine.db, auth, {
       action: "entry.read", resourceKind: "entry", resourceId: entry.id, versionId: entry.latest_version_id, spaceId,
@@ -535,7 +542,7 @@ async function readFile(context: Context<CloudHonoEnv>, engine: Engine, authServ
       },
     })
   }
-  assertOnlyQuery(raw, ["path", "view", "version", "branch", "snapshot", "as_of", ...TEXT_WINDOW_QUERY])
+  assertOnlyQuery(raw, ["path", "view", "version", "branch", "snapshot", "as_of", ...TEXT_WINDOW_QUERY], FILE_READ_QUERY_HINTS)
   const query = parseViewQuery(raw)
   // `view=meta` carries `summary`, as `GET /v2/entries/{id}` does (withheld the same way); the statement is the same for
   // every view.
