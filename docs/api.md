@@ -104,6 +104,8 @@ principal's trace also requires the `tenant_admin` role and `knowledge:manage`. 
 
 Lists return `{data, next_cursor}`. Pass `cursor=<next_cursor>` until `next_cursor` is absent. `limit` is the page size: 20 by default, 100 at most. Search is not paginated: its `limit` is the number of results, 20 by default and 50 at most.
 
+A list of knowledge items is computed anew for each page. If facts are forgotten or hidden between two pages, the next page goes on after the last item you received. When that item and the one after it are both gone, the cursor is refused with 422 `validation_error`: list again without `cursor`.
+
 ## Versions and compatibility
 
 New operations, new optional request fields and new response fields can appear in any release; clients should ignore response fields they do not know. Removing a field, changing its meaning or requiring a new request field is a breaking change and follows [Versioning](versioning.md).

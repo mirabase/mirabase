@@ -194,6 +194,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- The list of knowledge items (`GET /v2/spaces/{space_id}/knowledge/items`, and `mira.knowledge.search` with `q`) no
+  longer leaves out a fact when an earlier one is forgotten or hidden between two pages. The cursor now names the items
+  on both sides of the page break instead of a position. When both are gone it is refused with 422 `validation_error`,
+  and so is a cursor from an earlier version: list again without `cursor` (#743).
 
 ### Security
 

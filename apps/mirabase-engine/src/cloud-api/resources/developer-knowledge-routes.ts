@@ -108,20 +108,36 @@ function itemsQueryOf(raw: RawQuery): ItemsQuery {
   }
 }
 
-/** Cursor: an offset bound to the query, so a cursor of another query is refused rather than misread. */
 function queryDigest(spaceId: string, query: ItemsQuery): string {
   return createHash("sha256").update(JSON.stringify([spaceId, query])).digest("hex").slice(0, 12)
 }
 
-function offsetOf(cursor: string | undefined, digest: string): number {
-  if (cursor === undefined) return 0
-  const match = /^kc1\.(\d{1,5})\.([0-9a-f]{12})$/u.exec(cursor)
-  if (match === null || match[2] !== digest) throw queryError("cursor does not belong to this query", "cursor")
-  return Number(match[1])
+type ListedItem = KnowledgeItem | FactGroup
+
+/** What names an item in a cursor. A fact is named by its statement: its id is one of its memories, which may go. */
+function markOf(item: ListedItem, digest: string): string {
+  return createHash("sha256").update(JSON.stringify([digest, "statement_key" in item ? item.statement_key : item.id])).digest("hex").slice(0, 16)
 }
 
-function nextCursor(offset: number, digest: string): string {
-  return `kc1.${String(offset)}.${digest}`
+/**
+ * Where the page after `cursor` starts. A cursor is bound to the query, so one of another query is refused rather than
+ * misread. It names the last item sent and the first one not sent, not a position: each page lists anew, and an item
+ * forgotten or hidden since the last page would shift a position past one the caller has not seen. If one of the two is
+ * gone the other still tells the place; without both there is no telling, and the caller is asked to start over.
+ */
+function offsetOf(cursor: string | undefined, digest: string, items: readonly ListedItem[]): number {
+  if (cursor === undefined) return 0
+  const match = /^kc2\.([0-9a-f]{16})\.([0-9a-f]{16})\.([0-9a-f]{12})$/u.exec(cursor)
+  if (match === null || match[3] !== digest) throw queryError("cursor does not belong to this query", "cursor")
+  const sent = items.findIndex((item) => markOf(item, digest) === match[1])
+  const next = items.findIndex((item) => markOf(item, digest) === match[2])
+  if (sent === -1 && next === -1) throw queryError("the list has changed since this cursor was returned: start again without cursor", "cursor")
+  if (next === -1) return sent + 1
+  return sent === -1 ? next : Math.min(sent + 1, next)
+}
+
+function nextCursor(last: ListedItem, next: ListedItem, digest: string): string {
+  return `kc2.${markOf(last, digest)}.${markOf(next, digest)}.${digest}`
 }
 
 /**
@@ -235,18 +251,19 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
       return knowledgeSemanticItems(context, engine, auth, { spaceId, query: semantic, types, limit, budget })
     }
     const digest = queryDigest(spaceId, query)
-    const offset = offsetOf(singleQuery(raw, "cursor"), digest)
     const listed = await listKnowledgeItems(engine, auth, spaceId, query)
+    const offset = offsetOf(singleQuery(raw, "cursor"), digest, listed.items)
     const page = listed.items.slice(offset, offset + limit)
     const items: readonly KnowledgeItem[] = query.type === "fact"
       ? await withFactDetails(engine, auth, spaceId, page as readonly FactGroup[], { files: query.topic !== undefined })
       : page as readonly KnowledgeItem[]
     const fitted = fitItems(items, budget)
     const consumed = offset + (fitted.cut ? fitted.kept.length : page.length)
+    const [last, next] = [listed.items[consumed - 1], listed.items[consumed]]
     await recordAccessEvent(engine.db, auth, { action: "knowledge.items.read", resourceKind: "space", resourceId: spaceId, spaceId })
     return context.json(masked({
       data: fitted.kept,
-      ...(consumed < listed.items.length ? { next_cursor: nextCursor(consumed, digest) } : {}),
+      ...(last === undefined || next === undefined ? {} : { next_cursor: nextCursor(last, next, digest) }),
       truncated: fitted.cut, tokens: fitted.tokens,
       ...(listed.capped ? { capped: true } : {}),
     }))
