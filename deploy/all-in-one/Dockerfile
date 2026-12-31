@@ -33,7 +33,8 @@ RUN case "$(cat /etc/alpine-release)" in \
     esac
 # Packages the engine image already has, held at these revisions so that an engine image built before an Alpine security
 # update gets it here:
-# - sqlite-libs 3.54.1-r1 (CVE-2026-119371 to -119379, -119591, -119586), a dependency of python3, gpg and nss.
+# - sqlite-libs 3.54.1-r2 (CVE-2026-154739, -154740, and with r1 CVE-2026-119371 to -119379, -119591, -119586), a
+#   dependency of python3, gpg and nss.
 # - busybox 1.37.0-r34 (with busybox-binsh and ssl_client; CVE-2026-140044, -38753, -38754, -38755, -124747 and
 #   CVE-2025-60876).
 # - cups-libs 2.4.21-r0 (CVE-2026-107655, -107885, -118978), a LibreOffice dependency.
@@ -41,9 +42,9 @@ RUN case "$(cat /etc/alpine-release)" in \
 # same day; both architectures now have these revisions. An unknown architecture fails the build.
 # apk-tools 3 can leave the package index in /var/cache/apk in spite of --no-cache; it is removed in the same layer.
 RUN case "$(apk --print-arch)" in \
-      x86_64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 \
+      x86_64) apk add --no-cache sqlite-libs=3.54.1-r2 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 \
         ssl_client=1.37.0-r34 cups-libs=2.4.21-r0 ;; \
-      aarch64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 \
+      aarch64) apk add --no-cache sqlite-libs=3.54.1-r2 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 \
         ssl_client=1.37.0-r34 cups-libs=2.4.21-r0 ;; \
       *) echo "no pins for $(apk --print-arch)" >&2; exit 1 ;; \
     esac \
