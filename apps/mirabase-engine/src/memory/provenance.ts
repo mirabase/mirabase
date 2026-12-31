@@ -374,7 +374,7 @@ export function displacedQuoteSql(fact: string, entry: string): string {
 }
 
 /**
- * A version of the entry became current. With unchanged text every row of the entry simply moves to the new version.
+ * A version of the entry became current. With unchanged text rows normally move to the new version.
  * Otherwise each quote is looked up in the new text: found rows are `live` at their new position, the rest are `stale`
  * and wait for the next distillation, which replaces them atomically. Rows in the trash take part: a restore is a
  * publish of the same version.
@@ -382,26 +382,36 @@ export function displacedQuoteSql(fact: string, entry: string): string {
  * Look up the quote from `facts.sources` (the merged-in fact for an inherited row) or its observation. Both
  * represent the same quote hash. Check a window's old byte range against its exact document before falling back
  * to the first match. An unchanged prefix or suffix can prove which occurrence survived:
- * - With multiple hits, carry the window when the unchanged part covers it, including across successive edits.
+ * - Even with one hit, carry the window when the unchanged part covers it, including across successive edits.
  * - With just one hit, if that part ends before or starts after the window and contains the hit, it is a different
- *   copy. Keep the stale window on its original version until extraction or an exact revert.
+ *   copy. Keep the stale window even if both copies disappear. Only reuse it when its own occurrence returns.
  */
 export async function reanchorEntryProvenance(
   db: Queryable,
   tenant: string,
-  input: { readonly entryId: string; readonly versionId: string; readonly unchanged: boolean },
+  input: { readonly entryId: string; readonly versionId: string; readonly unchangedFrom: string | undefined },
 ): Promise<void> {
-  if (input.unchanged) {
-    await db.query(
-      `UPDATE memory_provenance
-          SET version_id = $3,
-              reason = CASE WHEN state = 'live' THEN reason ELSE 'reanchored' END,
-              state_changed_at = CASE WHEN state = 'live' THEN state_changed_at ELSE now() END,
-              state = 'live'
-        WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}`,
-      [tenant, input.entryId, input.versionId],
+  if (input.unchangedFrom !== undefined) {
+    // A quick revert matches the last extraction, but an intermediate publish can have shifted its windows.
+    // Carry the other rows as usual. Recheck windows against their own versions if any moved in the meantime.
+    const moved = await db.query(
+      `WITH moved AS (
+         SELECT 1 FROM memory_provenance
+          WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}
+            AND span_method = 'window' AND version_id IS DISTINCT FROM $4 LIMIT 1
+       ), carried AS (
+         UPDATE memory_provenance
+            SET version_id = $3,
+                reason = CASE WHEN state = 'live' THEN reason ELSE 'reanchored' END,
+                state_changed_at = CASE WHEN state = 'live' THEN state_changed_at ELSE now() END,
+                state = 'live'
+          WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}
+            AND (span_method IS DISTINCT FROM 'window' OR NOT EXISTS (SELECT 1 FROM moved))
+       )
+       SELECT 1 FROM moved`,
+      [tenant, input.entryId, input.versionId, input.unchangedFrom],
     )
-    return
+    if (moved.rows.length === 0) return
   }
   await db.query(
     `${PROVENANCE_ANCHOR_MARK}
@@ -426,31 +436,33 @@ export async function reanchorEntryProvenance(
          LEFT JOIN quoted q ON q.memory_id = p.memory_id AND q.quote_hash = p.quote_hash
          LEFT JOIN observations o ON o.tenant = p.tenant AND o.id = p.observation_id
         WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
+          AND (NOT $4 OR p.span_method = 'window')
      ), located AS MATERIALIZED (
        SELECT s.*, octet_length(s.quote) AS width, NULLIF(position(s.quote IN doc.body), 0) - 1 AS pos
          FROM sources s LEFT JOIN doc ON TRUE
      ), checked AS MATERIALIZED (
        SELECT l.memory_id, l.quote_hash, l.pos, l.width,
-              CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced'
-                   WHEN prev.body IS NULL THEN NULL
-                   -- Only a quote repeated in the old document could have lost its own occurrence.
-                   WHEN position(l.quote IN substr(prev.body, 1, l.byte_start)) = 0
-                    AND position(l.quote IN substr(prev.body, l.byte_end + 1)) = 0 THEN NULL
-                   WHEN position(l.quote IN substr(doc.body, l.pos + 2)) > 0 THEN
-                     CASE WHEN substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) THEN 'prefix'
-                          WHEN substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1)
-                          THEN 'suffix' END
-                   WHEN starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
-                                    ${lineText("substr(doc.body, 1, l.pos + l.width)")}) THEN 'displaced'
-                   WHEN starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
-                                    reverse(${lineText("substr(doc.body, l.pos + 1)")})) THEN 'displaced'
-                   WHEN ${replacedLine} THEN 'displaced' END AS anchor,
+              CASE WHEN prev.body IS NULL THEN
+                     CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced' END
+                   -- Check for the other copy first. At a file edge the suffix or prefix can be just the quote.
+                   WHEN (position(l.quote IN substr(prev.body, 1, l.byte_start)) > 0
+                      OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0)
+                    AND (l.pos IS NULL OR (position(l.quote IN substr(doc.body, l.pos + 2)) = 0 AND (
+                      starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
+                                  ${lineText("substr(doc.body, 1, l.pos + l.width)")})
+                      OR starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
+                                     reverse(${lineText("substr(doc.body, l.pos + 1)")}))
+                      OR ${replacedLine}
+                    ))) THEN 'displaced'
+                   WHEN substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) THEN 'prefix'
+                   WHEN substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) THEN 'suffix'
+                   WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted
          FROM located l LEFT JOIN doc ON TRUE
          LEFT JOIN LATERAL (
            SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
              FROM documents d
-            WHERE l.anchored AND l.pos IS NOT NULL AND d.version_id = l.version_id
+            WHERE l.anchored AND d.version_id = l.version_id
               AND ${documentHashSql("d")} = l.document_hash
               AND l.byte_end = l.byte_start + l.width
               AND substr(convert_to(d.content, 'UTF8'), l.byte_start + 1, l.width) = l.quote
@@ -474,7 +486,7 @@ export async function reanchorEntryProvenance(
        FROM target t
       WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
         AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
-    [tenant, input.entryId, input.versionId],
+    [tenant, input.entryId, input.versionId, input.unchangedFrom !== undefined],
   )
   // Account memories carry no quote to verify against an ordinary document: their rows only follow the entry.
   await db.query(

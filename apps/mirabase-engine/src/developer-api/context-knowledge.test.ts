@@ -103,6 +103,9 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first"], ["Approved plan", "last"],
     ["Archived plan", "first"], ["Archived plan", "last"],
     ["Approved plan", "first with intervening edit"],
+    ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
+    ["Approved plan", "first with archive revert"],
+    ["Approved plan", "first after both changed"], ["Archived plan", "first after both changed"],
     ["Archived plan", "last with reflow"],
     ["Archived plan", "first with reflow"], ["Approved plan", "last with reflow"],
   ])("an approval follows its source when only the %s date changes (archive %s)", async (changed, order) => {
@@ -148,8 +151,24 @@ describe("knowledge items in the context pack", () => {
       while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     }
     const note = order === "first with intervening edit" ? "\n\nNotes." : ""
-    const interim = note ? await client.write(path, original + note) : undefined
+    const gap = order.endsWith("after both changed")
+    if (order.endsWith("revert")) {
+      await client.write(path, order.endsWith("archive revert") ? plan("Ship March 7.", old) : "Preface 🪐.\n\n" + original)
+      await publish()
+      const restored = await client.write(path, original)
+      await publish()
+      const position = await at.fixture.admin.query(
+        "SELECT byte_start, span_method, version_id FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+      )
+      expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
+    }
+    const interim = gap ? await client.write(path, plan("Ship March 7.", "Ship March 6."))
+      : note ? await client.write(path, original + note) : undefined
     if (interim) await publish()
+    if (gap) {
+      const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
+      expect.soft(listed.data).toEqual([])
+    }
     const edit = await client.write(path, plan(archived, approved) + (reflow ? "\n\nReviewed today." : note))
     const check = async (stage: "published" | "distilled") => {
       const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
