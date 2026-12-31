@@ -538,6 +538,10 @@ test("the page of the repository, the handshake and the lists hold only the mani
   const page = await app.request(REPO)
   expect(page.status).toBe(200)
   assertNothingHidden(await page.text(), "GET")
+  // There is no push stream: a GET that accepts one is 405 even when it names JSON too, as Codex does.
+  for (const accept of ["text/event-stream", "text/event-stream, application/json"]) {
+    expect((await app.request(REPO, { headers: { accept } })).status, accept).toBe(405)
+  }
   const initialize = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } }
   for (const [method, params] of [["initialize", initialize], ["ping", {}], ["tools/list", {}]] as const) {
     expect(await rpc(method, params), method).toHaveProperty("result")

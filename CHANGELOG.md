@@ -169,6 +169,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   part-number order.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
+- MCP: a `GET` on an MCP address that accepts `text/event-stream` is now always answered with `405`, also when it accepts
+  JSON too. Codex sends both, got `200` with JSON, took it for a stream that had ended and connected again without end,
+  until the key reached its rate limit and its tool calls were refused with `429`.
 - MCP: `mira_forget` no longer says that a forgotten account memory can be restored, since forgetting one erases it
   for good. Its reply says so and carries `restorable: false`, and the descriptions of `mira_forget`,
   `mira.memory.forget` and `mira.memory.restore`, the forget line in the instructions and the docs name the exception

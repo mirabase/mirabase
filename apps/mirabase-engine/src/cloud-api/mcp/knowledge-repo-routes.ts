@@ -23,7 +23,7 @@ import {
   handleMcpPayload, MCP_ASSUMED_PROTOCOL_VERSION, mcpProtocolFeatures, rpcError, rpcSuccess,
   type JsonRpcId, type JsonRpcResponse, type McpProtocolNegotiation, type McpToolCatalog,
 } from "./protocol.js"
-import { acceptsEventStream, eventStream, requestVersion, streamHeaders, unsupportedVersion, wantsOnlyEventStream } from "./register.js"
+import { acceptsEventStream, eventStream, requestVersion, streamHeaders, unsupportedVersion } from "./register.js"
 
 /**
  * Read-only MCP address of a public knowledge repository: `GET|POST /mcp/@{owner}/{slug}`.
@@ -258,9 +258,9 @@ export function registerKnowledgeRepoRoutes(
     if (!decision.allowed) return tooMany(context, decision)
     const version = requestVersion(KNOWLEDGE_REPO_NEGOTIATION, context.req.header("mcp-protocol-version"), undefined)
     if (!version.ok) return context.json(unsupportedVersion(KNOWLEDGE_REPO_NEGOTIATION, version.requested), 400)
-    // Streamable HTTP: a server that sends no server-initiated messages answers 405 to a GET that accepts only an event
-    // stream.
-    if (wantsOnlyEventStream(context.req.header("accept"))) {
+    // Streamable HTTP: a server that sends no server-initiated messages answers 405 to a GET that accepts an event
+    // stream, whatever else it accepts (`register.ts`).
+    if (acceptsEventStream(context.req.header("accept"))) {
       return context.body(null, 405, { Allow: "POST", "Mcp-Protocol-Version": version.version })
     }
     const auth = await repoAuth(repo)

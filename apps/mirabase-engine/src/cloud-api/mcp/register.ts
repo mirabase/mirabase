@@ -34,17 +34,6 @@ export function eventStream(value: unknown): string {
   return `event: message\ndata: ${JSON.stringify(value)}\n\n`
 }
 
-/**
- * Streamable HTTP: the client uses GET to ask for an SSE stream only. This server sends no server-initiated messages.
- */
-export function wantsOnlyEventStream(value: string | undefined): boolean {
-  if (!acceptsEventStream(value)) return false
-  return value?.split(",").some((entry) => {
-    const type = entry.trim().split(";")[0]
-    return type === "application/json" || type === "*/*" || type === "application/*"
-  }) !== true
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
@@ -197,9 +186,10 @@ export function registerMcpTransport(app: Hono<CloudHonoEnv>, authServices: Auth
       if (!version.ok) return context.json(unsupportedVersion(negotiation, version.requested), 400)
       headerVersion = version.version
     }
-    // MCP Streamable HTTP: a server without a server push stream answers 405 to this GET. A 200 with JSON would be
-    // parsed by the SDK as an SSE stream, read to the end and retried with backoff.
-    if (wantsOnlyEventStream(context.req.header("accept"))) {
+    // MCP Streamable HTTP: a server without a server push stream answers 405 to a GET that accepts one, whatever else it
+    // accepts: rmcp (Codex) always names JSON too. A 200 with JSON would be read as a stream that ended, and the client
+    // would connect again without end.
+    if (acceptsEventStream(context.req.header("accept"))) {
       return context.body(null, 405, { Allow: "POST", "Mcp-Protocol-Version": headerVersion })
     }
     return context.json({

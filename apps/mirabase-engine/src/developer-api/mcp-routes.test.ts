@@ -120,6 +120,21 @@ describe("identity", () => {
     expect(stream.status).toBe(405)
   })
 
+  // rmcp, the MCP library in Codex, names JSON next to the event stream when it opens the push stream. It takes any 200 for
+  // a stream that ended and connects again at once; only a 405 makes it stop.
+  test.each(["/mcp", "/mcp/lean", "/mcp/full"])("GET %s that accepts an event stream is 405, whatever else it accepts", async (path) => {
+    const get = (accept: string) => app.request(path, { headers: keyHeaders(admin.token, { accept }) })
+    for (const accept of ["text/event-stream", "text/event-stream, application/json", "application/json, text/event-stream", "text/event-stream, */*"]) {
+      const response = await get(accept)
+      expect(response.status, accept).toBe(405)
+      expect(response.headers.get("allow"), accept).toBe("POST")
+      expect(await response.text(), accept).toBe("")
+    }
+    for (const accept of ["application/json", "*/*", "text/html, application/xhtml+xml, */*;q=0.8"]) {
+      expect((await get(accept)).status, accept).toBe(200)
+    }
+  })
+
   test("with dreaming off the tool list and handshake are identical to the baseline; with it on there is one more read tool, mira.memory.get, on the retrieval endpoint too but not on the ingest endpoint", async () => {
     const off = fixture.appWithEnv({ ...FILE_ENV, MIRABASE_MEMORY_DREAMING: "off" })
     const listed = async (target: ApiKeyFixture["app"]): Promise<string> =>
