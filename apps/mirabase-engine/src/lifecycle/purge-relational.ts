@@ -10,13 +10,13 @@ import { ContendedRetryError } from "../processing-contracts/contended-retry.js"
 import { UNDERSTANDING_KEY_PREFIX } from "../organization/understanding.js"
 import { DISTILL_WINDOW_REPLIES_PREFIX, SUMMARY_META_PREFIX } from "../processing-contracts/derived-keys.js"
 import { hashParts } from "../processing-contracts/hashing.js"
-import { scheduleProjectionRestore } from "../search-projection/refresh.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 import { purgeReleaseIdPrefix, type PurgeIdentity } from "./purge-candidates.js"
 import { recordReleasedBlobs } from "../branches/store.js"
 import { retireAccountMemoryForEntry } from "../memory-store/deletion.js"
 import { eraseEntrySuppressions } from "../memory/suppression-scopes.js"
 import { deleteEntryInTransaction } from "../entries/entries.js"
+import { restoreReleasedEntries } from "../entries/released-entries.js"
 import { eraseChangePathsOfEntry, eraseMemoryIdsOfChanges, recordMemoryEvents, recordsMemoryEvents } from "../change-feed/feed.js"
 import { eraseFreshTextOfEntry } from "../fresh-text/buffer.js"
 import { erasePathsOfEntry } from "../paths/store.js"
@@ -683,10 +683,11 @@ export async function completeRelationalPurge(
     }
     await eraseFreshTextOfEntry(tx, purge.tenant, purge.entryId)
     await eraseChangePathsOfEntry(tx, purge.tenant, purge.entryId)
-    // Entries it superseded are retrievable again and need their projection back, as in the cleanup of stage-deletion.
+    // Entries it superseded are retrievable again and need their projection and memories back, as in the cleanup of
+    // stage-deletion.
     // The intents share this transaction with the rewrite.
     if (!options.tenantLifecycleFenceHeld) {
-      await scheduleProjectionRestore(tx, scopedEngine, { tenant: purge.tenant, entryIds: restored })
+      await restoreReleasedEntries(tx, scopedEngine, { tenant: purge.tenant, entryIds: restored })
     }
     await tx.query(
       `UPDATE lifecycle_purges

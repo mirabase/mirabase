@@ -60,7 +60,7 @@ import { withEngineTenant } from "../engine.js"
 import { developerApiEnabled, developerBillingEnabled, memoryEvidenceEnabled, resolveDeveloperLimits } from "../developer-api/config.js"
 import { resolveLlmBackgroundRpm } from "../adapters/llm-call-budget.js"
 import type { ConversationReview } from "../entries/entry-create.js"
-import { AGENT_CONVERSATION_SOURCE_TYPE } from "../entries/source-types.js"
+import { ACCOUNT_MEMORY_SOURCE_TYPE, AGENT_CONVERSATION_SOURCE_TYPE } from "../entries/source-types.js"
 import { assertActiveLease } from "../jobs/lease-guard.js"
 import { currentJobSignal, runWithJobSignal } from "../jobs/job-signal.js"
 import { signalJobReadyOnce } from "../jobs/wakeup.js"
@@ -564,6 +564,47 @@ export async function scheduleDistillAfterPublish(
   // and a finished one is stopped by the fingerprint.
   const schedule = await publishDistillSchedule(tx, engine, job)
   await scheduleIfEnabled(tx, engine, { ...job, rescheduleKey: `publish:${randomUUID()}` }, schedule.delaySeconds, schedule.spacingSeconds)
+}
+
+/**
+ * Schedules a distillation for entries that are visible again: the entry that superseded them was deleted, purged,
+ * moved or rewritten, or they came back from the trash. A distillation that came up while an entry was hidden found no
+ * target (`loadDistillTarget`) and ended without a follow-up, so nothing else would ever extract its memories.
+ *
+ * An entry whose current version is already in the ledger is left alone: its memories were kept while it was hidden,
+ * and asking again could cost a model call when the prompt has changed since. Memories the user withdrew stay
+ * withdrawn, as in every distillation (`writeEntryDistillation`).
+ *
+ * Call it after the last write to entries and memories of the transaction: it takes the tenant's pacing lock, which
+ * publish takes after those rows. Restoring a tree from the trash is the exception: it takes the lock at the first file
+ * and then locks the others, and refuses a busy row instead of waiting for it.
+ */
+export async function scheduleDistillAfterRelease(
+  tx: Transaction,
+  engine: Engine,
+  input: { readonly tenant: string; readonly entryIds: readonly string[] },
+): Promise<void> {
+  if (input.entryIds.length === 0 || !autoDistillEnabled(engine.env) || !isFactExtractorConfigured(engine.distiller)) return
+  const rows = await tx.query<{ readonly id: string; readonly current_version_id: string }>(
+    `SELECT e.id, e.current_version_id
+       FROM entries e
+       JOIN versions v ON v.id = e.current_version_id AND v.status = 'published'
+      WHERE e.tenant = $1 AND e.id = ANY($2::text[]) AND e.deleted = FALSE AND e.superseded_by IS NULL
+        AND e.memory_exclude = FALSE AND e.source_type <> $3
+        AND NOT EXISTS (
+          SELECT 1 FROM entry_distillations ledger
+           WHERE ledger.tenant = e.tenant AND ledger.entry_id = e.id AND ledger.version_id = e.current_version_id
+             AND ledger.resumed_at IS NULL
+        )
+      ORDER BY e.id`,
+    [input.tenant, [...input.entryIds], ACCOUNT_MEMORY_SOURCE_TYPE],
+  )
+  for (const row of rows.rows) {
+    const job = { tenant: input.tenant, entryId: row.id, versionId: row.current_version_id }
+    const schedule = await publishDistillSchedule(tx, engine, job)
+    // The job queued at publish is done, so a new id is needed to schedule this version again.
+    await scheduleIfEnabled(tx, engine, { ...job, rescheduleKey: `release:${randomUUID()}` }, schedule.delaySeconds, schedule.spacingSeconds)
+  }
 }
 
 /**

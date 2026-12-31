@@ -18,8 +18,9 @@ import { DeveloperApiConfigurationError, MCP_DEFAULT_TOOLSETS_ENV } from "../../
 import { MIRABASE_DEVELOPER_MCP_PROTOCOL_VERSIONS } from "../../version.js"
 import {
   developerScopeDenied, developerToolInvalidParams, developerToolResponse, developerToolSuccess, hintEnvOf, requestDeveloperResource,
-  requestDeveloperText, withStructuredContent, type DeveloperResourceRequest,
+  requestDeveloperText, withPreconditionArguments, withStructuredContent, type DeveloperResourceRequest,
 } from "./developer-bridge.js"
+import { argumentProblems, type GivenArguments } from "./argument-errors.js"
 import {
   mcpProtocolFeatures, rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse, type McpProtocolFeatures, type McpProtocolNegotiation, type McpServerDisplay,
   type McpToolCatalog,
@@ -250,11 +251,9 @@ export type DeveloperMcpTool<Name extends string = DeveloperMcpToolName> = {
 
 const NO_PROTOCOL_FEATURES: McpProtocolFeatures = { structuredOutput: false, inputErrorsAsToolResults: false }
 
-/** Most clients pass only `error.message` to the model, so the field and reason must be in it. */
-export function invalidParams(id: JsonRpcId, tool: string, error: z.ZodError): JsonRpcResponse {
-  const issue = error.issues[0]
-  const field = issue === undefined || issue.path.length === 0 ? undefined : issue.path.join(".")
-  const reason = issue?.message ?? "invalid input"
+/** Most clients pass only `error.message` to the model, so the field and reason must be in it (`argument-errors.ts`). */
+export function invalidParams(id: JsonRpcId, tool: string, error: z.ZodError, given?: GivenArguments): JsonRpcResponse {
+  const { field, reason } = argumentProblems(error, given)
   return rpcError(id, {
     code: -32_602,
     message: `Invalid params: ${field === undefined ? "" : `${field}: `}${reason}`,
@@ -331,8 +330,8 @@ export function developerTool<Schema extends z.ZodType, Name extends string>(spe
         // From 2025-11-25 the specification requires argument errors to be tool results, so the model sees the reason
         // and can retry. Earlier versions still get -32602.
         return protocol.inputErrorsAsToolResults
-          ? developerToolInvalidParams(context.id, spec.name, parsed.error)
-          : invalidParams(context.id, spec.name, parsed.error)
+          ? developerToolInvalidParams(context.id, spec.name, parsed.error, { schema: spec.input, input })
+          : invalidParams(context.id, spec.name, parsed.error, { schema: spec.input, input })
       }
       let response: JsonRpcResponse
       try {
@@ -552,7 +551,24 @@ async function emptyResultHint(context: DeveloperToolContext, spaceIds: readonly
   const ids = spaceIds?.filter((id) => id !== "default" && !id.startsWith("ext:"))
   const named = ids !== undefined && spaceIds !== undefined && ids.length === spaceIds.length ? ids : undefined
   const counts = (await context.libraryCounts(context.auth, named)).total
-  return missHint(counts, [searched], context.guide)
+  return missHint(counts, [searched], context.guide, searched === "fast")
+}
+
+/**
+ * A page of memories without the groups of one. With dreaming on, `/v2` gives every distilled memory a `group_id` and
+ * `sources`; in a group that holds only the memory itself both repeat its `id` and `entry_id`, on every row the model
+ * reads. Both are optional in the contract, and a memory that shares its group keeps them.
+ */
+function withoutOwnGroups(body: unknown): unknown {
+  const data = (body as { readonly data?: unknown } | null)?.data
+  if (!Array.isArray(data)) return body
+  return { ...body as object, data: data.map((memory: unknown) => {
+    if (memory === null || typeof memory !== "object") return memory
+    const { group_id: group, sources, ...rest } = memory as Record<string, unknown>
+    const [only, ...others] = Array.isArray(sources) ? sources as readonly ({ readonly memory_id?: unknown; readonly entry_id?: unknown } | null)[] : []
+    const alone = others.length === 0 && group === rest["id"] && only?.memory_id === rest["id"] && only?.entry_id === rest["entry_id"]
+    return alone ? rest : memory
+  }) }
 }
 
 export async function forward(context: DeveloperToolContext, request: DeveloperResourceRequest): Promise<JsonRpcResponse> {
@@ -1024,11 +1040,11 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       wait_seconds: Wait,
       idempotency_key: IdempotencyKey,
     }).strict(),
-    run: async (context, input) => fileReceipt(context, await withSavedSpace(context, withIndexingNote(await forward(context, {
+    run: async (context, input) => fileReceipt(context, await withSavedSpace(context, withIndexingNote(withPreconditionArguments(await forward(context, {
       method: "PUT", path: filePath(input.space_id, input.path, input.session_id, input.branch), body: input.content,
       headers: { "content-type": input.media_type ?? "text/markdown", ...writeHeaders(input) },
       ...idempotency(input.idempotency_key),
-    }), FILE_CHECK), input.space_id), input.path),
+    })), FILE_CHECK), input.space_id), input.path),
   }),
   developerTool({
     name: "mira.files.edit", title: "Edit file", behavior: ADDS, group: "core",
@@ -1045,21 +1061,21 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       wait_seconds: Wait,
       idempotency_key: IdempotencyKey,
     }).strict(),
-    run: async (context, input) => withSavedSpace(context, withIndexingNote(await forward(context, {
+    run: async (context, input) => withSavedSpace(context, withIndexingNote(withPreconditionArguments(await forward(context, {
       method: "PATCH", path: filePath(input.space_id, input.path, input.session_id, input.branch), body: JSON.stringify({ edits: input.edits }),
       headers: writeHeaders(input),
       ...idempotency(input.idempotency_key),
-    }), FILE_CHECK), input.space_id),
+    })), FILE_CHECK), input.space_id),
   }),
   developerTool({
     name: "mira.files.delete", title: "Move file to trash", behavior: REMOVES, group: "core",
     description: "Moves file at path to trash (restorable via mira.trash.restore). To modify a file, write or edit instead. Not for memories (use mira.memory.forget).",
     requiredCapability: "knowledge:write", lane: "write",
     input: z.object({ space_id: SpaceRef, path: FilePath, if_match: IfMatch, branch: BranchRef }).strict(),
-    run: async (context, input) => withProposalHint(await forward(context, {
+    run: async (context, input) => withProposalHint(withPreconditionArguments(await forward(context, {
       method: "DELETE", path: filePath(input.space_id, input.path, undefined, input.branch),
       headers: input.if_match === undefined ? {} : { "if-match": input.if_match },
-    })),
+    }))),
   }),
   developerTool({
     name: "mira.search", title: "Search", behavior: READS, group: "core",
@@ -1152,7 +1168,10 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       limit: Limit,
     }).strict(),
     // Memory text was written by whoever could write the Space, or distilled from what they stored: labelled like files.
-    run: (context, input) => forward(context, { method: "GET", path: `/v2/memories${queryOf(input)}` }).then(withStoredContentNotice),
+    run: async (context, input) => {
+      const result = await requestDeveloperResource(context, { method: "GET", path: `/v2/memories${queryOf(input)}` })
+      return withStoredContentNotice(developerToolResponse(context, result.ok ? { ...result, body: withoutOwnGroups(result.body) } : result))
+    },
   }),
   developerTool({
     name: "mira.memory.remember", title: "Remember statement", behavior: UPDATES, group: "core",
@@ -1412,11 +1431,11 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       if_match: z.string().min(1).max(256).describe("Current etag (mira.files.read view meta, or mira.files.list)."),
       idempotency_key: IdempotencyKey,
     }).strict(),
-    run: async (context, input) => withSavedSpace(context, withProposalHint(withIndexingNote(await forward(context, {
+    run: async (context, input) => withSavedSpace(context, withProposalHint(withIndexingNote(withPreconditionArguments(await forward(context, {
       method: "POST", path: spacePath(input.space_id, `files/revert${queryOf({ path: input.path })}`),
       body: JSON.stringify({ version_id: input.version_id }), headers: { "if-match": input.if_match },
       ...idempotency(input.idempotency_key),
-    }), FILE_CHECK)), input.space_id),
+    })), FILE_CHECK)), input.space_id),
   }),
   developerTool({
     name: "mira.files.move", title: "Move, copy or delete files", behavior: REMOVES, group: "history",

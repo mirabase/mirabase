@@ -110,6 +110,12 @@ describe("agent guide", () => {
     expect(missHint({ items: 9, processing: 0, blocked_by_balance: 0 }, ["fast", "standard"], undefined).say.en).not.toContain("Only word matching")
   })
 
+  test("a miss of a chosen fast search says that fast matches words only, not that meaning search was unavailable", () => {
+    const chosen = missHint({ items: 9, processing: 0, blocked_by_balance: 0 }, ["fast"], undefined, true).say
+    expect(chosen.en).toBe("Nothing stored matches this. The fast search matches words only; the standard one also searches by meaning.")
+    expect(chosen.zh).toContain("standard")
+  })
+
   test("a miss in a library with items still in process says so beside the miss", () => {
     const processing = missHint({ items: 9, processing: 3, blocked_by_balance: 0 }, ["fast", "standard"], HOSTED)
     expect(processing.say.en).toContain("Nothing stored matches this.")
