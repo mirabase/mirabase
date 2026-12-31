@@ -380,7 +380,7 @@ const KNOWN_ALTERNATES: Readonly<Record<string, readonly string[]>> = {
 type SchemaNode = { readonly _zod?: { readonly def?: Record<string, unknown> } }
 
 /** The keys a strict object accepts at `path` of `schema`, when the path leads through plain objects and wrappers. */
-function acceptedKeysAt(schema: unknown, path: readonly PropertyKey[]): readonly string[] | undefined {
+export function acceptedKeysAt(schema: unknown, path: readonly PropertyKey[]): readonly string[] | undefined {
   let node = schema as SchemaNode | undefined
   let index = 0
   for (let guard = 0; guard < 64 && node !== undefined; guard += 1) {

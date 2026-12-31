@@ -16,6 +16,8 @@
 .x-mem-timeline .ml-side .section-title:first-child, .x-mem-timeline .ml-side > .ml-section:first-child .section-title { margin-top: 12px; }
 /* A list of the view could not be read: one line above what is still shown. */
 .x-mem-unread { display: flex; flex: none; align-items: center; gap: 12px; min-height: 32px; margin: 0; padding: 0 var(--x-pad, 20px); border-bottom: 1px dashed var(--line); color: var(--danger); font-size: 12.5px; }
+/* Only the paths of the files are missing: a note, not an alarm. */
+.x-mem-unread[data-tone="quiet"] { color: var(--muted); }
 
 /* The list beside the graph. Inside a frame of fixed height the two fill it; where the page scrolls they are as tall as the window allows. */
 .x-mem-body { display: grid; flex: 1 1 auto; grid-template-columns: 300px minmax(0, 1fr); height: calc(100dvh - 232px); min-height: 320px; overflow: hidden; }

@@ -316,6 +316,10 @@ export function gettingStartedHint(
 /** How many items of the library in scope are searchable, being processed, or parked for want of balance. */
 export type LibraryCounts = { readonly items: number; readonly processing: number; readonly blocked_by_balance: number }
 
+const WORDS_ONLY_NOTE: Say = { en: "Only word matching ran; meaning search was not available.", zh: "这次只做了字面匹配，没能用语义搜索。" }
+/** `fast` and `standard` are the values of `tier` (`mira.context`) and of `mode` (`mira_search`). */
+const FAST_CHOSEN_NOTE: Say = { en: "The fast search matches words only; the standard one also searches by meaning.", zh: "fast 搜索只做字面匹配；改用 standard 还会按语义搜索。" }
+
 export function libraryIsEmpty(counts: LibraryCounts): boolean {
   return counts.items === 0 && counts.processing === 0 && counts.blocked_by_balance === 0
 }
@@ -325,9 +329,9 @@ export function libraryIsEmpty(counts: LibraryCounts): boolean {
  * for balance, or a real miss. Checked in that order, but only a library with nothing searchable yet blames processing or
  * the balance: once something is searchable, a miss is a miss and the unfinished items are named beside it, so a user who
  * saves often is never told to wait for an answer that is not coming. `searched` says what ran: only word matching when
- * meaning search was not available.
+ * the caller chose the fast search (`fastChosen`) or when meaning search was not available.
  */
-export function missHint(counts: LibraryCounts, searched: readonly ("fast" | "standard")[], edition: AgentGuideEdition | undefined): Hint {
+export function missHint(counts: LibraryCounts, searched: readonly ("fast" | "standard")[], edition: AgentGuideEdition | undefined, fastChosen = false): Hint {
   if (libraryIsEmpty(counts)) return makeHint("empty_library")
   const nothingSearchable = counts.items === 0
   if (nothingSearchable && counts.processing > 0) return makeHint("processing", { values: { n: counts.processing }, data: { counts, searched } })
@@ -337,7 +341,7 @@ export function missHint(counts: LibraryCounts, searched: readonly ("fast" | "st
   }
   const wordsOnly = !searched.includes("standard")
   const notes: Say[] = [
-    ...(wordsOnly ? [{ en: "Only word matching ran; meaning search was not available.", zh: "这次只做了字面匹配，没能用语义搜索。" }] : []),
+    ...(wordsOnly ? [fastChosen ? FAST_CHOSEN_NOTE : WORDS_ONLY_NOTE] : []),
     ...(counts.processing > 0 ? [{ en: `${String(counts.processing)} more are still being processed and may match once they are.`, zh: `另有 ${String(counts.processing)} 条还在处理，处理完可能会有。` }] : []),
     ...(counts.blocked_by_balance > 0 ? [{ en: `${String(counts.blocked_by_balance)} more are waiting for the account's token balance.`, zh: `另有 ${String(counts.blocked_by_balance)} 条在等账户充值 token。` }] : []),
   ]
