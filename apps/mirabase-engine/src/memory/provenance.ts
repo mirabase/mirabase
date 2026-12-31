@@ -514,8 +514,12 @@ export async function reanchorEntryProvenance(
                    WHEN restored.pad > 0 AND l.byte_start >= restored.pad
                     AND l.byte_end <= restored.pad + octet_length(doc.body)
                     AND position(doc.body IN substr(prev.body, restored.pad + 2)) = 0 THEN 'contained'
+                   -- One edit can also add both ends. Only the whole old document locates the original
+                   -- window inside the new one. Search again one byte later to catch overlapping copies.
+                   WHEN wrapped.pad > 0 AND position(prev.body IN substr(doc.body, wrapped.pad + 2)) = 0 THEN 'wrapped'
                    WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
-              l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped
+              l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped,
+              l.byte_start + wrapped.pad AS enclosed
          FROM located l LEFT JOIN doc ON TRUE
          LEFT JOIN LATERAL (
            SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
@@ -531,10 +535,16 @@ export async function reanchorEntryProvenance(
             WHERE $4 AND l.pos IS NOT NULL AND octet_length(prev.body) > octet_length(doc.body)
             OFFSET 0
          ) restored ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT position(prev.body IN doc.body) - 1 AS pad
+            WHERE l.pos IS NOT NULL AND octet_length(doc.body) > octet_length(prev.body)
+              AND position(l.quote IN substr(doc.body, l.pos + 2)) > 0
+            OFFSET 0
+         ) wrapped ON TRUE
      ), target AS (
        SELECT memory_id, quote_hash, width, anchor,
               CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted
-                          WHEN 'contained' THEN unwrapped ELSE pos END AS start_at
+                          WHEN 'contained' THEN unwrapped WHEN 'wrapped' THEN enclosed ELSE pos END AS start_at
          FROM checked
      )
      UPDATE memory_provenance p
