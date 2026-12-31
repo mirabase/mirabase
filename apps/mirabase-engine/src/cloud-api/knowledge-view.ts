@@ -266,7 +266,7 @@ async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string
  */
 export function knowledgeFactsCte(auth: AuthContext, spaceId: string): (params: unknown[]) => string {
   return (params) => {
-    const visible = visibleFactRowsSql(params, auth, { spaceId })
+    const visible = visibleFactGroupRowsSql(params, auth, spaceId)
     const clauses = [
       "vis.cell = 'project'", `vis.status = ANY($${params.push([...FACT_STATUSES])}::text[])`,
       `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,

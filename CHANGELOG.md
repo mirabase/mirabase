@@ -72,6 +72,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   key's name beside it.
 - Console: several connections of one client by the same person are one line on the Agents page. The line opens to each
   connection, with its own access, last use and end, and each can be revoked alone.
+- Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
+  out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
+  memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.
 - Console: a memory you just confirmed stays readable. Only rejected memories are struck through.
 - Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
   longer looks up claim dates and superseded memories for every fact in the Space.

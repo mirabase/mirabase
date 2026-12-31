@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "vitest"
 
+import type { AuthContext } from "../access/auth/model.js"
 import { engineInTransaction } from "../access/tenant-scope.js"
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { boundedListRead, MEMORY_LIST_STATEMENT_TIMEOUT_MS } from "../cloud-api/memory-view.js"
+import { boundedListRead, MEMORY_LIST_STATEMENT_TIMEOUT_MS, withGroup } from "../cloud-api/memory-view.js"
+import type { DeveloperMemory } from "../cloud-api/memory-governance.js"
 import { processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { recordRoundTrips, statementsOf } from "../testing/round-trips.js"
@@ -136,7 +138,7 @@ describe("a page of the memory list", () => {
   test("the facts of a list are paired with their entries by a full join, which PostgreSQL never plans as a nested loop", async () => {
     const at = await open()
     await talk(at, "s-plan", "Fact 1. Fact 2.")
-    for (const query of ["limit=100", "limit=100&status=superseded", "limit=100&status=rejected"]) {
+    for (const query of ["limit=100", "limit=100&status=superseded", "limit=100&status=rejected", "limit=100&status=forgotten"]) {
       const recorder = recordRoundTrips()
       await page(at, query)
       const list = statementsOf(recorder.take()).filter((sql) => sql.includes("entry_distillations") && /LIMIT/u.test(sql))
@@ -145,5 +147,27 @@ describe("a page of the memory list", () => {
       const plan = (await at.fixture.admin.query<{ readonly "QUERY PLAN": string }>(`EXPLAIN (GENERIC_PLAN) ${list[0] ?? ""}`)).rows.map((row) => row["QUERY PLAN"]).join("\n")
       expect(plan.match(/Full Join/gu)?.length ?? 0, `${query}\n${plan}`).toBeGreaterThanOrEqual(2)
     }
+  })
+
+  test("the group of one memory is read in bulk under the timeout, and past it the memory comes back without its group", async () => {
+    const at = await open()
+    await talk(at, "s-one", "Fact 7.")
+    await talk(at, "s-two", "Fact 7.")
+    await talk(at, "s-other", "Fact 8.")
+    const same = (await page(at, "limit=100")).data.filter((memory) => memory.text === "Distilled fact 7.").map((memory) => memory.id)
+    const id = same[0] ?? ""
+    const memory = await (await at.app.request(`/v2/memories/${encodeURIComponent(id)}`, { headers: keyHeaders(at.admin.token) })).json() as DeveloperMemory
+    const tenant = (await at.fixture.admin.query<{ readonly tenant: string }>("SELECT tenant FROM facts WHERE id = $1", [id])).rows[0]?.tenant
+    const auth = { principal_id: "principal-alice", tenant_id: tenant, roles: ["tenant_admin"], entitlements: [], capabilities: ["knowledge:read"] } as unknown as AuthContext
+    const recorder = recordRoundTrips()
+    const grouped = await withGroup(at.fixture.engine, auth, memory)
+    const statement = statementsOf(recorder.take()).find((sql) => sql.includes("/* memory-group */")) ?? ""
+    recorder.stop()
+    expect(grouped.sources?.map((source) => source.memory_id)).toEqual(same.toSorted())
+    const plan = (await at.fixture.admin.query<{ readonly "QUERY PLAN": string }>(`EXPLAIN (GENERIC_PLAN) ${statement}`)).rows.map((row) => row["QUERY PLAN"]).join("\n")
+    expect(plan.match(/Full Join/gu)?.length ?? 0, plan).toBeGreaterThanOrEqual(2)
+
+    // One millisecond is less than this statement needs to be planned.
+    expect(await withGroup(at.fixture.engine, auth, memory, 1)).toBe(memory)
   })
 })
