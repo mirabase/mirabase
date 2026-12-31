@@ -76,6 +76,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   longer looks up claim dates and superseded memories for every fact in the Space.
 - Console: Home loads files and memories independently. When one list times out, the other stays visible, the message names what could not be read, and Retry reads it again. A failed check no longer looks like an empty Space or like nothing to review.
 - Console: when the memory list times out, the Memory page says so and offers Retry. A page that failed to load no longer stops another status from loading.
+- Console: the Memory page shows memories without waiting for the file list. When the files cannot be read, the memories stay visible, one line says that some source paths are missing, and Retry reads only the files again.
 - `GET /v2/memories` no longer runs into its 5-second limit (`504 deadline_exceeded`) in accounts with tens of thousands
   of distilled memories. The query could compare every memory with every entry; its time now grows with the number of
   memories. The results are the same. The list of forgotten memories (`status=forgotten`) is read as before.
