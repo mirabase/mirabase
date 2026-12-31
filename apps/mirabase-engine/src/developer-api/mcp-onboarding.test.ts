@@ -113,7 +113,8 @@ describe("an empty library", () => {
 })
 
 describe("a connection that can use no Space", () => {
-  const whoami = async (token: string) => (await rpc("/mcp/full", "tools/call", { name: "mira.whoami", arguments: {} }, token)).result as unknown as Tool
+  const full = async (name: string, args: unknown, token: string) => (await rpc("/mcp/full", "tools/call", { name, arguments: args }, token)).result as unknown as Tool
+  const whoami = (token: string) => full("mira.whoami", {}, token)
 
   test("both setup tools say so while the account has none, and stop saying so once it is given access", async () => {
     await fixture.admin.query("INSERT INTO principals (id, tenant, roles, capabilities) VALUES ('principal-no-space', 'tenant-acme', ARRAY[]::text[], ARRAY['knowledge:read'])")
@@ -125,12 +126,26 @@ describe("a connection that can use no Space", () => {
     // The Space exists, but this account cannot see it: the answer is the same as for one that does not exist.
     expect(await lean("mira_list_spaces", { query: TREE_SPACE }, token)).toEqual(await lean("mira_list_spaces", { query: "col-nowhere" }, token))
     expect((await whoami(token)).structuredContent).toMatchObject({ principal: { id: "principal-no-space" }, hint: { code: "no_spaces" } })
+    // An agent that searches before it lists the Spaces is told the same, never that the library is empty.
+    const misses = async () => [await lean("mira_search", { query: "x" }, token), await full("mira.context", { task: "x" }, token), await full("mira.search", { query: "x" }, token)]
+    for (const miss of await misses()) {
+      expect(miss.isError).toBe(false)
+      expect(miss.structuredContent?.["hint"]).toEqual(listed.structuredContent?.["hint"])
+      expect(JSON.stringify(miss)).not.toMatch(/library is empty|Once something is saved/u)
+    }
 
     await fixture.admin.query("INSERT INTO space_acl (tenant, space_id, principal_id, role) VALUES ('tenant-acme', $1, 'principal-no-space', 'viewer')", [TREE_SPACE])
     const given = await lean("mira_list_spaces", {}, token)
     expect(given.structuredContent?.["spaces"]).toMatchObject([{ id: TREE_SPACE, access_role: "viewer" }])
     expect(hintOf(given).code).toBe("read_only")
     expect((await whoami(token)).structuredContent).toMatchObject({ hint: { code: "read_only" } })
+    for (const miss of await misses()) expect(miss.structuredContent).toMatchObject({ hint: { code: "empty_library" } })
+    // Found by the id the person was given. Another Space of the tenant gets the answer of one that does not exist.
+    expect((await lean("mira_list_spaces", { query: TREE_SPACE }, token)).structuredContent?.["spaces"]).toMatchObject([{ id: TREE_SPACE, access_role: "viewer" }])
+    await fixture.admin.query("INSERT INTO collections (id, tenant, name, owner_principal_id) VALUES ('col-unshared', 'tenant-acme', 'Unshared', 'principal-alice')")
+    const unshared = await lean("mira_list_spaces", { query: "col-unshared" }, token)
+    expect(hintOf(unshared).code).toBe("no_space_match")
+    expect(unshared).toEqual(await lean("mira_list_spaces", { query: "col-nowhere" }, token))
   })
 
   test("a key limited to a Space that was removed is told that another one has to be chosen", async () => {

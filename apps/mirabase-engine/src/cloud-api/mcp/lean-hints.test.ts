@@ -4,7 +4,7 @@ import type { AuthContext } from "../../access/auth/index.js"
 import { routeOf } from "../../contracts/console-links.js"
 import { COMPACT_HEADER } from "../../recall/context-router/compact-render.js"
 import type { AgentGuideEdition, LibraryCounts } from "./agent-guide.js"
-import { HINT_PREFIX, makeHint, noSpacesHint, renderHintLine, tryAsking } from "./agent-guide.js"
+import { HINT_PREFIX, makeHint, noSpaceMatchHint, noSpacesHint, renderHintLine, tryAsking } from "./agent-guide.js"
 import { developerMcpTool, keptPreview } from "./developer-tools.js"
 import { leanMcpTool } from "./lean-tools.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
@@ -120,8 +120,18 @@ describe("a connection that can use no Space", () => {
   test("a query that matches nothing says so, and does not say there are no Spaces", async () => {
     const some: Routes = { [SPACES]: () => ({ data: [{ id: "col_a", name: "Plain", access_role: "owner", is_default: true }] }) }
     const result = await run("mira_list_spaces", { query: "zzz" }, context(some, ZERO))
-    expect(result.text).toBe("No Space matches this query (searched the 1 this connection can use). Call mira_list_spaces without query to see them.")
-    expect(result.structured).toEqual({ spaces: [], truncated: false })
+    expect(result.lines).toHaveLength(2)
+    expect(result.lines[1]).toMatch(/^No Space matches this query \(searched the 1 this connection can use\)\. Call mira_list_spaces without query to see them\./u)
+    expect(result.text).not.toMatch(/No Spaces\.|zzz/u)
+    // The person may be signed in with the wrong account, so both readers of the result get the next step.
+    expect(result.structured).toEqual({ spaces: [], truncated: false, hint: noSpaceMatchHint(false) })
+    expect(result.lines[0]).toBe(renderHintLine(noSpaceMatchHint(false)))
+    expect(noSpaceMatchHint(false).say.en).toContain("ask its owner to give this account access, or connect with the account that has it")
+    expect(result.lines[1]).toContain("does not tell whether a Space the user named exists")
+    expect(result.lines[1]).toContain("do not switch accounts, create a Space or use another one instead unless the user asks")
+    const limited = await run("mira_list_spaces", { query: "zzz" }, context(some, ZERO, limitedAuth()))
+    expect(limited.structured?.["hint"]).toEqual(noSpaceMatchHint(true))
+    expect(noSpaceMatchHint(true).say.en).toContain("connect again and choose it")
   })
 
   test("a Space is found by its whole id, and part of an id matches nothing", async () => {
@@ -132,7 +142,7 @@ describe("a connection that can use no Space", () => {
       const result = await run("mira_list_spaces", { query }, context(some, ZERO))
       expect(result.structured).toMatchObject({ spaces: [{ id: "col_abc123" }] })
     }
-    expect((await run("mira_list_spaces", { query: "col_" }, context(some, ZERO))).structured).toEqual({ spaces: [], truncated: false })
+    expect((await run("mira_list_spaces", { query: "col_" }, context(some, ZERO))).structured).toMatchObject({ spaces: [], hint: { code: "no_space_match" } })
   })
 
   test("a list that could not be read is a failure, not an empty list", async () => {
@@ -142,6 +152,20 @@ describe("a connection that can use no Space", () => {
     const malformed = await call({ [SPACES]: () => ({}) })
     expect(malformed).toContain("\"error\":")
     for (const text of [refused, malformed]) expect(text).not.toMatch(/no_spaces|No Spaces/u)
+  })
+
+  test("a search says it too, instead of calling the library empty; with a Space it does not, and an unread list is a plain miss", async () => {
+    const pack: Routes = { "/v2/retrieval/context": () => ({ pack_id: "p1", items: [], rendered: { text: "Nothing relevant was found." } }) }
+    const asked = (hasSpaces: boolean | undefined, counts = ZERO, authContext = auth()) =>
+      run("mira_search", { query: "x" }, { ...context(pack, counts, authContext), hasSpaces: async () => hasSpaces })
+    const none = await asked(false)
+    expect(none.structured).toMatchObject({ items: [], hint: noSpacesHint(false) })
+    expect(none.text).toContain("do not switch accounts, create a Space or retry unless the user asks")
+    expect(none.text).not.toMatch(/library is empty|Nothing relevant/u)
+    expect((await asked(false, ZERO, limitedAuth())).structured).toMatchObject({ hint: noSpacesHint(true) })
+    expect((await asked(true)).structured).toMatchObject({ hint: { code: "empty_library" } })
+    expect((await asked(undefined)).structured).toMatchObject({ hint: { code: "not_found" } })
+    expect((await asked(false, { ...ZERO, items: 1 })).structured).toMatchObject({ hint: { code: "not_found" } })
   })
 
   test("mira.whoami says it too, instead of calling the library empty; with a Space, or an unread list, it does not", async () => {
