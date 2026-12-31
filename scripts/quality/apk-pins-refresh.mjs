@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Moves the Alpine package pins of the runtime images to the revisions Alpine serves today, for each architecture.
 //
-//   node scripts/quality/apk-pins-refresh.mjs [--write] [--index-dir DIR] [--summary FILE]
+//   node scripts/quality/apk-pins-refresh.mjs [--write | --check] [--index-dir DIR] [--summary FILE]
 //
 // Alpine keeps only the newest revision of a package in a stable branch, so a pinned revision that it has superseded
 // fails a build without cache ("unable to select packages"; .github/workflows/image-cold-build.yml), and the image keeps
@@ -22,7 +22,8 @@
 // A version read from an index is used only when it has the form of an apk version (digits, letters, `.`, `_`, `~`,
 // `+`, then `-rN`), so nothing else can be written into a Dockerfile.
 //
-// Without --write nothing changes on disk. --index-dir reads `<branch>-<repo>-<arch>.APKINDEX` files (for example
+// Without --write nothing changes on disk. --check exits 3 when a pin is not the revision Alpine serves: a release image
+// would not build (scripts/publish/preflight.sh asks before the tag). --index-dir reads `<branch>-<repo>-<arch>.APKINDEX` files (for example
 // v3.23-main-aarch64.APKINDEX) instead of downloading the indexes. --summary writes a Markdown report (the pull
 // request body of .github/workflows/apk-pins-refresh.yml).
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -232,4 +233,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (changes.length === 0) console.log(`apk pins: every pin is the revision Alpine ${branch} serves`)
   const summaryFile = option('--summary')
   if (summaryFile !== undefined) writeFileSync(summaryFile, summary({ branch, changes, problems }))
+  if (args.includes('--check') && changes.length + problems.length > 0) process.exit(3)
 }

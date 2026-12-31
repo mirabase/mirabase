@@ -1,7 +1,7 @@
 # Builds, scans, tries, signs and publishes the all-in-one image (deploy/all-in-one/Dockerfile: the engine, PostgreSQL
 # and the embedding model in one container, for trying Mirabase out; not for production) for amd64 and arm64, to
-# ghcr.io/<owner>/mirabase and, once its secrets exist, to docker.io/<namespace>/mirabase. Called by release.yml for
-# every release tag, after release-image.yml has given the engine image its tags.
+# ghcr.io/<owner>/mirabase. release.yml calls it for every release tag, after release-image.yml has given the engine
+# image its tags.
 #
 # The all-in-one image is built on the engine image of the same release, by the digest release-image.yml signed
 # (input engine_digest), never on the default of the Dockerfile's ENGINE_IMAGE: plan checks that the digest carries
@@ -18,7 +18,8 @@
 #   smoke   per platform: pulls the index by digest without logging in, then the smoke test on it
 #   tag     X.Y.Z, and for final releases X.Y and latest, all pointing at the signed digest; never replaces X.Y.Z; X.Y and latest
 #           only move forward, never back to an older version
-#   dockerhub  the same digest and tags on Docker Hub, copied from ghcr.io, signed there; it does not fail the release
+#
+# Docker Hub gets the same digest, tags and signature after that, from release.yml (job dockerhub-all-in-one).
 #
 # A failure here never stops the engine image or the packages: release.yml calls this file in a job of its own that no
 # package job, chart, installer check or engine note waits for. The release run shows it failed; fix the cause and use
@@ -45,19 +46,10 @@ on:
       MIRABASE_RELEASE_SCAN_RULES:
         description: "Deployment-specific gitleaks rules for the release scan (scripts/publish/release-scan.sh)"
         required: false
-      DOCKERHUB_USERNAME:
-        description: "Docker Hub user or organization that pushes the copy (the job is skipped without it)"
-        required: false
-      DOCKERHUB_TOKEN:
-        description: "Docker Hub access token with Read & Write on the repository (the job is skipped without it)"
-        required: false
     outputs:
       digest:
         description: "Digest of the published multi-platform index"
         value: ${{ jobs.tag.outputs.digest }}
-      dockerhub:
-        description: "The Docker Hub repository that serves the same digest, or empty when it was not copied there"
-        value: ${{ jobs.dockerhub.outputs.image }}
   workflow_dispatch:
 
 permissions:
@@ -458,122 +450,3 @@ jobs:
             echo
             echo "\`$IMAGE:$version@$DIGEST\` (also tagged: ${moving_tags:-nothing else})"
           } >>"$GITHUB_STEP_SUMMARY"
-
-  # Docker Hub, docker.io/<namespace>/mirabase (the namespace is the repository variable DOCKERHUB_NAMESPACE, mirabase
-  # when unset): the signed index copied by digest from ghcr.io, tagged, signed there and read logged out. As in
-  # release-image.yml, every step after the first has continue-on-error and a timeout, so the job always succeeds and
-  # a failure shows as an error annotation; copy that version by hand (docs/releasing.md, "Docker Hub").
-  dockerhub:
-    name: Copy to Docker Hub
-    needs: [plan, index, tag]
-    runs-on: ubuntu-latest
-    timeout-minutes: 50 # above the 45 minutes its step timeouts add up to, so a step times out first
-    permissions:
-      contents: read
-      id-token: write # keyless signing
-    outputs:
-      image: ${{ steps.verify.outputs.image }}
-    env:
-      HUB_IMAGE: docker.io/${{ vars.DOCKERHUB_NAMESPACE || 'mirabase' }}/mirabase
-    steps:
-      - name: Docker Hub is set up
-        id: enabled
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "enabled=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >>"$GITHUB_OUTPUT"
-            echo "Docker Hub is not set up (secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN): nothing was copied there." >>"$GITHUB_STEP_SUMMARY"
-            # A release tag without the copy is allowed, but it should not pass unseen: the notes then leave out
-            # Docker Hub, and the README's docker.io line stays on an older version (docs/releasing.md, "Docker Hub").
-            case "$GITHUB_REF" in
-              refs/tags/v*) echo "::warning title=Docker Hub not set up::${GITHUB_REF#refs/tags/} was not copied to $HUB_IMAGE: the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are missing (docs/releasing.md, One-time setup, step 12)." ;;
-            esac
-          fi
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        id: buildx
-        if: steps.enabled.outputs.enabled == 'true'
-        continue-on-error: true
-        timeout-minutes: 5
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        id: login
-        if: steps.buildx.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-        with:
-          registry: docker.io
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Copy the signed digest and tag it
-        id: copy
-        if: steps.login.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 20
-        env:
-          DIGEST: ${{ needs.index.outputs.digest }}
-          version: ${{ needs.plan.outputs.version }}
-          moving_tags: ${{ needs.plan.outputs.moving_tags }}
-        run: |
-          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty'; }
-          have=$(digest_of "$HUB_IMAGE:$version" || true)
-          if [ -n "$have" ] && [ "$have" != "$DIGEST" ]; then
-            echo "$HUB_IMAGE:$version already points at $have, not at $DIGEST; an image tag is never pushed twice" >&2
-            exit 1
-          fi
-          for tag in "$version" $moving_tags; do
-            docker buildx imagetools create -t "$HUB_IMAGE:$tag" "$IMAGE@$DIGEST"
-            have=$(digest_of "$HUB_IMAGE:$tag")
-            [ "$have" = "$DIGEST" ] || { echo "$HUB_IMAGE:$tag resolves to $have, not to the signed $DIGEST" >&2; exit 1; }
-          done
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          # cosign 3 signs in another format. docs/self-hosting.md ("Verify a release") and the release notes give the
-          # commands for this one.
-          cosign-release: v2.5.2
-        id: cosign
-        if: steps.copy.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-      - name: Sign the index on Docker Hub
-        id: sign
-        if: steps.cosign.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          DIGEST: ${{ needs.index.outputs.digest }}
-        run: cosign sign --yes "$HUB_IMAGE@$DIGEST"
-      - name: Logged out, the tag reads as the signed digest and the signature verifies
-        id: verify
-        if: steps.sign.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          DIGEST: ${{ needs.index.outputs.digest }}
-          version: ${{ needs.plan.outputs.version }}
-          moving_tags: ${{ needs.plan.outputs.moving_tags }}
-        run: |
-          docker logout docker.io >/dev/null 2>&1 || true
-          have=$(docker buildx imagetools inspect "$HUB_IMAGE:$version" --format '{{json .Manifest}}' | jq -er .digest) || {
-            echo "::error::$HUB_IMAGE:$version cannot be read anonymously. Make the repository public on Docker Hub, then copy the version by hand (docs/releasing.md, Docker Hub)."
-            exit 1
-          }
-          [ "$have" = "$DIGEST" ] || { echo "$HUB_IMAGE:$version resolves to $have for anonymous users, not to $DIGEST" >&2; exit 1; }
-          cosign verify "$HUB_IMAGE@$DIGEST" \
-            --certificate-identity-regexp "^${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/\.github/workflows/release-image-all-in-one\.yml@refs/tags/v" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
-          {
-            echo "### Docker Hub (all-in-one)"
-            echo
-            echo "\`$HUB_IMAGE:$version@$DIGEST\` (also tagged: ${moving_tags:-nothing else})"
-          } >>"$GITHUB_STEP_SUMMARY"
-          echo "image=$HUB_IMAGE" >>"$GITHUB_OUTPUT"
-      - name: Report a failed copy
-        if: always() && steps.enabled.outputs.enabled == 'true' && steps.verify.outcome != 'success'
-        env:
-          version: ${{ needs.plan.outputs.version }}
-        run: |
-          echo "::error::Docker Hub copy of the all-in-one image $version did not complete (buildx ${{ steps.buildx.outcome }}, login ${{ steps.login.outcome }}, copy ${{ steps.copy.outcome }}, cosign ${{ steps.cosign.outcome }}, sign ${{ steps.sign.outcome }}, verify ${{ steps.verify.outcome }}). The release is not affected; copy that version by hand (docs/releasing.md, Docker Hub)."
-          echo "Docker Hub copy of the all-in-one image $version did not complete; see the error annotation. Copy it by hand (docs/releasing.md, Docker Hub)." >>"$GITHUB_STEP_SUMMARY"

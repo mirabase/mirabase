@@ -1,6 +1,6 @@
 # Mirabase Homebrew tap
 
-[Website](https://mirabase.io) · [CLI documentation](https://mirabase.io/developers/cli) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
+[Website](https://mirabase.io), [CLI documentation](https://mirabase.io/developers/cli), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
 [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.

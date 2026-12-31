@@ -62,7 +62,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | 入门环境（`compose.quickstart.yml`） | 在一台机器上试用，不需要 Key | [Starter](../self-hosting.md#starter) |
 | Docker Compose（单机） | 在一台服务器上正式运行：PostgreSQL、Qdrant、SeaweedFS（兼容 S3）、向量模型和引擎 | [Docker Compose](../self-hosting.md#docker-compose-one-machine) |
 | Kubernetes（Helm chart） | 在集群中运行 | [Kubernetes](../self-hosting.md#kubernetes) |
-| AWS | 用仓库中的模板部署到自己的 AWS 账户 | [AWS](../self-hosting.md#aws) |
+| AWS | 用仓库中的模板部署到自己的 AWS 账号 | [AWS](../self-hosting.md#aws) |
 
 <a id="models"></a>
 ## 连接模型

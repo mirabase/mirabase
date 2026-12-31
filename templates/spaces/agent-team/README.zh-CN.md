@@ -89,7 +89,7 @@ mkdir -p ~/rider-guide/researcher ~/rider-guide/writer
 
 > 取下一个等 writer 处理的任务，对相应的指南页面提出改动。
 
-写稿的 Agent 说轮到你时，运行 `team.sh review`。自托管的控制台在 [Reviews](../../../docs/access-and-reviews.md#reviews) 页面列出同样的改动。Mirabase Cloud 的控制台还没有这个页面，请设置 `MIRABASE_API_URL=https://api.mirabase.io`，把密钥放在 `MIRABASE_API_KEY`，用 `team.sh` 审批。
+写稿的 Agent 说轮到你时，运行 `team.sh review`。自部署的控制台在 [Reviews](../../../docs/access-and-reviews.md#reviews) 页面列出同样的改动。Mirabase Cloud 的控制台还没有这个页面，请设置 `MIRABASE_API_URL=https://api.mirabase.io`，把密钥放在 `MIRABASE_API_KEY`，用 `team.sh` 审批。
 
 ## 换成你自己的
 

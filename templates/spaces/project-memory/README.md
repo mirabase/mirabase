@@ -106,4 +106,4 @@ the progress and the hand-off then waits for you too.
 
 Do not put keys or customer data in it. Everyone who can open the Space can read them.
 
-[All templates](../README.md) · [Make your own](../README.md#make-your-own)
+[All templates](../README.md), [Make your own](../README.md#make-your-own)

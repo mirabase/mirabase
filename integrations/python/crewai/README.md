@@ -1,7 +1,7 @@
 # mirabase-crewai
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#crewai) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Example: crew memory](examples/crew_memory.py) · [Use case: knowledge shared by several agents](https://mirabase.io/use-cases/multi-agent-shared-knowledge)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers/integrations#crewai), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[Example: crew memory](examples/crew_memory.py), [Use case: knowledge shared by several agents](https://mirabase.io/use-cases/multi-agent-shared-knowledge)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers

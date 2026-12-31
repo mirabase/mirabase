@@ -1,7 +1,11 @@
 // node --test scripts/quality/*.test.mjs
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import {
   alpineBranch,
@@ -134,4 +138,25 @@ test('ignores index versions that are not apk versions, so nothing else reaches 
   assert.equal(parsed.get('zlib'), '1.4-r0')
   assert.equal(parsed.get('ffmpeg'), undefined)
   assert.equal(parsed.get('curl'), undefined, 'every Alpine package version ends with -rN')
+})
+
+test('--check fails when a release image would not build, which is what preflight.sh asks', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'apk-index-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const script = fileURLToPath(new URL('./apk-pins-refresh.mjs', import.meta.url))
+  const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+  const branch = alpineBranch(read('apps/mirabase-engine/Dockerfile'))
+  const pins = new Map([...`${read('apps/mirabase-engine/Dockerfile')}\n${read('deploy/all-in-one/Dockerfile')}`.matchAll(/\b([a-z0-9][a-z0-9._+-]*)=([0-9][\w.]*-r\d+)/gu)].map((match) => [match[1], match[2]]))
+  const check = () => {
+    for (const arch of ['x86_64', 'aarch64']) {
+      writeFileSync(join(dir, `${branch}-main-${arch}.APKINDEX`), index([...pins]))
+      writeFileSync(join(dir, `${branch}-community-${arch}.APKINDEX`), '')
+    }
+    return spawnSync(process.execPath, [script, '--check', '--index-dir', dir], { encoding: 'utf8' })
+  }
+  assert.equal(check().status, 0)
+  pins.set('sqlite-libs', '99.0-r0')
+  const stale = check()
+  assert.equal(stale.status, 3, stale.stderr)
+  assert.match(stale.stdout, /sqlite-libs \S+ -> 99\.0-r0/u)
 })

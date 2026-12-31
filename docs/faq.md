@@ -18,7 +18,7 @@ Services that only store memories keep short facts. Mirabase keeps the source to
 
 ### Is Mirabase a vector database or a RAG framework?
 
-Neither. It uses full-text and vector search internally, but what it stores and returns are files with versions, passages, memories with sources, and a context pack for a task. A Space has three layers over the same data: versioned files, extracted knowledge and memory with provenance. The context compiler reads across all three. See [Architecture](architecture.md).
+Neither. It uses full-text and vector search internally, but what it stores and returns are files with versions, passages, memories with sources, and a context pack for a task. A Space has three layers over the same data: versioned files, extracted knowledge and memory with provenance. The Context Compiler reads across all three. See [Architecture](architecture.md).
 
 ### What happens to a memory when its source file changes?
 
@@ -97,11 +97,11 @@ TypeScript (`@mirabase/sdk`), Python (`mirabase`) and Go, plus a Go CLI that mou
 
 ### Which agent frameworks are supported?
 
-In TypeScript: the Vercel AI SDK, LangChain.js, LangGraph.js, the OpenAI Agents SDK and Mastra. In Python: LangChain, LangGraph, LlamaIndex, the OpenAI Agents SDK, CrewAI, Google ADK and Haystack (the last two are not on PyPI yet). Strands Agents connects over MCP, without a package. For Open Multi-Agent (TypeScript) there is a store in one file that you copy. See [Framework integrations](integrations.md).
+In TypeScript: the Vercel AI SDK, LangChain.js, LangGraph.js, the OpenAI Agents SDK and Mastra. In Python: LangChain, LangGraph, LlamaIndex, the OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, Microsoft Agent Framework and Haystack (the last four are not on PyPI yet: build them from the repository). Strands Agents connects over MCP, without a package. For Open Multi-Agent (TypeScript) there is a store in one file that you copy. See [Framework integrations](integrations.md).
 
 ### Can I move from Mem0, Zep, Letta, Hindsight or another memory system?
 
-Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee and ChatGPT, Claude or Open WebUI exports, and for anything else in a documented JSON Lines format. [`@mirabase/migrate`](../integrations/migrate/README.md) reads the export on your disk, never contacts the other service, detects its format, prints what it will write, and imports it when you pass `--apply`. Running it again adds only what is new and corrects memories edited in the source (rows that carry an id). `npx @mirabase/migrate agents` opens a page on your computer that imports what your coding agents remember, such as Claude Code, Codex and Cursor.
+Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee and ChatGPT or Claude exports, and for anything else in a documented JSON Lines format. [`@mirabase/migrate`](../integrations/migrate/README.md) reads the export on your disk, never contacts the other service, detects its format, prints what it will write, and imports it when you pass `--apply`. Running it again adds only what is new and corrects memories edited in the source (rows that carry an id). `npx @mirabase/migrate agents` opens a page on your computer that imports what your coding agents remember, such as Claude Code, Codex and Cursor.
 
 ### Which file types can agents store?
 

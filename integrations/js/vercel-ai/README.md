@@ -1,7 +1,7 @@
 # @mirabase/vercel-ai
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#vercel-ai-sdk) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Example: chat with your files](../../../examples/chat-with-your-files/) · [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers/integrations#vercel-ai-sdk), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[Example: chat with your files](../../../examples/chat-with-your-files/), [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers

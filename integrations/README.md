@@ -11,9 +11,9 @@ it), with `next_offset` to read on. `mirabase_write_file` replaces a file that i
 agent has read it to its end, or wrote it; otherwise it answers `not_read_to_the_end` and writes nothing. An agent that
 is given the writing tool without the reading tool is not checked.
 
-**Status.** Everything here is `0.12.0`, Apache-2.0, and released with the SDKs under the same version, by the
-same release tag: each package is on npm or PyPI and takes the SDK of its own minor version. To change one,
-build it from this checkout (see "Develop").
+**Status.** The released packages are `0.12.0`, Apache-2.0, on npm or PyPI, and published with the SDKs by the same
+release tag; each takes the SDK of its own minor version. The packages marked "not released" in the table are not on
+npm or PyPI: build them from this checkout (see "Develop"). The Dify plugin has its own version, 0.1.0.
 
 ## Integrations
 
@@ -27,17 +27,17 @@ build it from this checkout (see "Develop").
 | [LlamaIndex](python/llamaindex/) | `mirabase-llamaindex` | Five agent tools, retriever, query engine with citations and abstention, reader and memory block for `Memory` | `llama-index-core` 0.14.26 |
 | [OpenAI Agents SDK (TS)](js/openai-agents/) | `@mirabase/openai-agents` | Strict tools; `Session` on Mirabase conversations | `@openai/agents` 0.22.0 |
 | [OpenAI Agents SDK (Python)](python/openai-agents/) | `mirabase-openai-agents` | Strict tools; `SessionABC` on Mirabase conversations | `openai-agents` 0.28.0 |
-| [OpenCode](js/opencode/) (in development) | `@mirabase/opencode` | Plugin: each session starts with a cited context pack from the repository's Space | `@opencode/cli` 2.6.7 |
+| [OpenCode](js/opencode/) (in development) | `@mirabase/opencode` (not released) | Plugin: each session starts with a cited context pack from the repository's Space | `@opencode/cli` 2.6.7 |
 | [Mastra](js/mastra/) | `@mirabase/mastra` | Tools; memory processor (input: context, output: store the turn) | `@mastra/core` 1.83.0 |
 | [CrewAI](python/crewai/) | `mirabase-crewai` | Tools; `Knowledge` searched in Mirabase (no local vector store or embedder); unified `Memory` on Mirabase | `crewai` 1.15.54 |
-| [Google ADK](python/google-adk/) | `mirabase-google-adk` | Memory service (`BaseMemoryService`: sessions stored as conversations, memories searched by meaning, one Space per app and user); tools | `google-adk` 2.17.1 |
-| [Pydantic AI](python/pydantic-ai/) | `mirabase-pydantic-ai` | Strict `FunctionToolset` (`MirabaseToolset`); memory capability (`MirabaseMemory`: recalled context, background turn storage with `flush()`, per-Space history) | `pydantic-ai-slim` 2.84.0 |
-| [Microsoft Agent Framework](python/agent-framework/) | `mirabase-agent-framework` | Recall from a pinned Space before a model call via `MirabaseContextProvider` | `agent-framework-core` 1.29.0 |
-| [Haystack](python/haystack/) | `mirabase-haystack` | Retriever (cited passages as `Document`s) for pipelines, saved and loaded without the key | `haystack-ai` 3.6.0 |
-| [Hermes Agent](python/hermes/) (in development) | `mirabase-hermes` | Memory provider: recalls memories with their source before a turn, saves the turn after it through an outbox on disk; one Space per profile | `hermes-agent` 0.19.0 |
+| [Google ADK](python/google-adk/) | `mirabase-google-adk` (not released) | Memory service (`BaseMemoryService`: sessions stored as conversations, memories searched by meaning, one Space per app and user); tools | `google-adk` 2.17.1 |
+| [Pydantic AI](python/pydantic-ai/) | `mirabase-pydantic-ai` (not released) | Strict `FunctionToolset` (`MirabaseToolset`); memory capability (`MirabaseMemory`: recalled context, background turn storage with `flush()`, per-Space history) | `pydantic-ai-slim` 2.84.0 |
+| [Microsoft Agent Framework](python/agent-framework/) | `mirabase-agent-framework` (not released) | Recall from a pinned Space before a model call via `MirabaseContextProvider` | `agent-framework-core` 1.29.0 |
+| [Haystack](python/haystack/) | `mirabase-haystack` (not released) | Retriever (cited passages as `Document`s) for pipelines, saved and loaded without the key | `haystack-ai` 3.6.0 |
+| [Hermes Agent](python/hermes/) (in development) | `mirabase-hermes` (not released) | Memory provider: recalls memories with their source before a turn, saves the turn after it through an outbox on disk; one Space per profile | `hermes-agent` 0.19.0 |
 | [Dify](dify/) | [Mirabase plugin](https://marketplace.dify.ai/plugin/mirabase/mirabase) on the Dify Marketplace | Two read-only tools: file search, and answers with citations | Plugin 0.1.0 |
 | [MCP install](mcp/) | `@mirabase/mcp` | Interactive installer that adds Mirabase to the hosts found on a machine, signing in with OAuth or using an API key; copy-paste configs and install links for Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5) (`/mcp/lean` by default) | formats checked 2026-11-17 to 2026-12-22, see its README |
-| [Import from Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee, ChatGPT, Claude and Open WebUI exports](migrate/) | `@mirabase/migrate` | One command: detects the export on disk (JSON, JSON Lines, a folder or a ZIP archive) and writes memories, conversations, documents and files to Mirabase with their source ids and times; dry run by default, re-runs add only what is new | shapes read 2026-11-26; Hindsight 2026-12-18; other sources 2026-12-19 |
+| [Import from Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee, ChatGPT and Claude exports](migrate/) | `@mirabase/migrate` | One command: detects the export on disk (JSON, JSON Lines, a folder or a ZIP archive) and writes memories, conversations, documents and files to Mirabase with their source ids and times; dry run by default, re-runs add only what is new | shapes read 2026-11-26; Hindsight 2026-12-18; other sources 2026-12-19 |
 
 **Held back from releases:** `mirabase-google-adk`, `mirabase-hermes`, `mirabase-pydantic-ai`, `mirabase-agent-framework` and `mirabase-haystack`. CI tests them with the others, but their
 `pyproject.toml` has `[tool.mirabase] release = false`, so the release workflow does not build, check or upload them.

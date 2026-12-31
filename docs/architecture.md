@@ -4,10 +4,10 @@ Mirabase is an open-source context system for AI agents (Apache-2.0). It keeps w
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.svg">
-  <img alt="Architecture: callers, the Mirabase API, a Space with its three layers (a file system, a knowledge base and memory) and the context compiler, workers, optional models, and storage." src="assets/overview-light.svg" width="720">
+  <img alt="Architecture: callers, the Mirabase API, a Space with its three layers (a file system, a knowledge base and memory) and the Context Compiler, workers, optional models, and storage." src="assets/overview-light.svg" width="720">
 </picture>
 
-What an agent puts in is stored and then processed into the shapes it takes out: the original with its versions, searchable knowledge, memories with sources, and a context pack for the task. Three kinds of clients use one API. A Space holds three layers over the same data, each built from the one before it: the file system (paths, versions, branches); the knowledge extracted from it (chunks, vectors, full text, tables); and memory, where the provenance record ties each memory to a file version and a sentence. The context compiler reads all three and packs what one task needs. Workers do the parsing, indexing, extraction and lifecycle sweeps in the background; models are optional. Data lives in the main database, the vector index and the object store; the [starter](self-hosting.md#starter) keeps all three in PostgreSQL and on a local disk.
+What an agent puts in is stored and then processed into the shapes it takes out: the original with its versions, searchable knowledge, memories with sources, and a context pack for the task. Three kinds of clients use one API. A Space holds three layers over the same data, each built from the one before it: the file system (paths, versions, branches); the knowledge extracted from it (chunks, vectors, full text, tables); and memory, where the provenance record ties each memory to a file version and a sentence. The Context Compiler reads all three and packs what one task needs. Workers do the parsing, indexing, extraction and lifecycle sweeps in the background; models are optional. Data lives in the main database, the vector index and the object store; the [starter](self-hosting.md#starter) keeps all three in PostgreSQL and on a local disk.
 
 One engine process can serve the API and run the workers. In larger deployments they scale separately (`MIRABASE_ROLE`).
 
@@ -121,7 +121,7 @@ sequenceDiagram
 
 The agent's changes stay on the branch and main does not change. When the agent's key may only propose changes (a member with `write_mode: proposal`), its merged changes to files of others become proposals; a reviewer reads each diff and approves or rejects it. Over REST that takes the header `Prefer: handling=proposal`, which the MCP tool sends itself. Without the header, or when the merge deletes a file of others, the merge is refused with `403 proposal_required` and writes nothing. New files, and files the agent created, merge directly. A reviewer with write access can also merge the branch directly. A merge of up to 1,000 paths applies all of its changes or none; a larger one runs as a job in chunks (see [Concepts](concepts.md)). Files on a branch are not searchable until they are merged; merged files then go through the core loop.
 
-### The context compiler
+### The Context Compiler
 
 `POST /v2/retrieval/context` takes a task and a token budget (`budget_tokens`, 500 to 16,000; 2,500 by default with `render: "compact"`, which is the default render, and 4,000 by default with `render: "text"` or `render: "json"`) and returns one pack:
 
@@ -172,7 +172,7 @@ flowchart TB
 
 An arrow points from a layer to the layers it may import. A module may import its own layer and any layer below it.
 
-Which of these directories and packages make up each part of the product (the three layers, the context compiler, the
+Which of these directories and packages make up each part of the product (the three layers, the Context Compiler, the
 API, the clients) is listed once, in [components.json](components.json); the
 [Engineering Overview](https://mirabase.io/roadmap/overview) on mirabase.io is drawn from it, with each component's guide and
 what is planned for it.
@@ -256,7 +256,7 @@ A write, from the HTTP request to an answer that cites it:
    or deleted, or fails; it stays when processing failed for a reason outside the text
    (`processing-contracts/index-failure.ts`), so the words are still found until the retry (`jobs/processing-retry.ts`)
    or a reprocess. When a current-state question finds identical excerpts
-   in this buffer, the context compiler keeps the highest-ranked copy with its own date. It marks the value as
+   in this buffer, the Context Compiler keeps the highest-ranked copy with its own date. It marks the value as
    outdated only if the conflicting source is newer than every dated copy it considered in the same Space.
 3. **Jobs.** Jobs are rows in PostgreSQL. `jobs/worker-pool.ts` claims them with leases; `ingest/worker.ts` dispatches
    each stage listed in `jobs/types.ts`: `parse` (`ingest/stage-parse.ts`, parsers in `adapters/parsers.ts`, run in
@@ -268,7 +268,7 @@ A write, from the HTTP request to an answer that cites it:
    (`memory/provenance.ts`). A background sweep applies the forgetting rules (`memory/forgetting.ts`).
 5. **Retrieve.** `POST /v2/retrieval/search`, `/context` and `/answer` are in
    `cloud-api/resources/developer-retrieval-routes.ts`. Candidates come from the lexical index, the vector index and
-   memories (`recall/retrieval-candidates.ts`); the context compiler (`recall/context-router/route-context.ts`) plans
+   memories (`recall/retrieval-candidates.ts`); the Context Compiler (`recall/context-router/route-context.ts`) plans
    the budget, rechecks every candidate against the main database and packs the result.
 6. **Change and delete.** Edits, trash, restore and purge go through `lifecycle/`; the memories follow their
    provenance rows (see [The core loop](#the-core-loop)).

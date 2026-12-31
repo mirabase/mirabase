@@ -10,7 +10,7 @@
 
 ```sh
 npx @mirabase/migrate <your export>            # 自动识别格式并打印导入计划，不发送任何数据
-npx @mirabase/migrate <your export> --apply    # 导入到 MIRABASE_API_KEY 所属的账户
+npx @mirabase/migrate <your export> --apply    # 导入到 MIRABASE_API_KEY 所属的账号
 ```
 
 导出文件可以是 JSON 或 JSON Lines 文件、目录或 ZIP 压缩包，保持来源系统写出的原样即可。导入计划会说明识别到了什么格式、将写入多少条记忆、对话、文本和文件、写入哪个 Space、哪些内容被排除及原因，以及导入大约需要多长时间。在终端中不带 `--apply` 运行时，命令会在打印计划后询问 `Import N items now? [y/N]`。
@@ -19,7 +19,9 @@ npx @mirabase/migrate <your export> --apply    # 导入到 MIRABASE_API_KEY 所�
 
 ## 从 Mem0、Zep、Letta、Hindsight 等系统导出数据
 
-导入读取的是你手上已有的文件，从不连接原服务，也不需要原服务的任何凭据。`pull mem0` 是一个独立的只读命令，它使用你自己放在 `MEM0_API_KEY` 里的 Mem0 密钥，先把完整列表保存到文件。`pull openwebui` 同样只读：它使用 `OPENWEBUI_API_KEY` 里的密钥，把你的 Open WebUI 账户的记忆和你自己创建的知识库文件保存到一个新文件夹；再把这个文件夹传给 `mirabase-migrate`，记忆会存为记忆，知识库文件会存到 `/imports/openwebui/<知识库>/` 下（PDF、Word 文档存为提取出的文本，文件名后加 `.txt`）。
+导入读取的是你手上已有的文件，从不连接原服务，也不需要原服务的任何凭据。`pull mem0` 是一个独立的只读命令，它使用你自己放在 `MEM0_API_KEY` 里的 Mem0 密钥，先把完整列表保存到文件。`pull openwebui` 同样只读：它使用 `OPENWEBUI_API_KEY` 里的密钥，把你的 Open WebUI 账号的记忆和你自己创建的知识库文件保存到一个新文件夹；再把这个文件夹传给 `mirabase-migrate`，记忆会存为记忆，知识库文件会存到 `/imports/openwebui/<知识库>/` 下（PDF、Word 文档存为提取出的文本，文件名后加 `.txt`）。
+
+> **尚未发布。** `pull openwebui` 和读取 Open WebUI 导出文件的功能不在已发布的 0.12.0 中。下一版本发布前，请构建本仓库，并用 `node integrations/migrate/dist/cli.js` 代替 `npx @mirabase/migrate`。
 
 | 来源 | 如何导出数据 | Mirabase 保留的内容 |
 | --- | --- | --- |
@@ -40,7 +42,7 @@ npx @mirabase/migrate <your export> --apply    # 导入到 MIRABASE_API_KEY 所�
 | 这台电脑上的所有编码 Agent | 不用导出：`npx @mirabase/migrate agents`（[见下文](#import-what-the-agents-on-your-computer-remember)） | 每句话存为一条记忆，相同的只存一次；较长的内容存为文件 |
 | 其他任何系统 | [通用格式](#any-other-system)的 JSON Lines | 记忆、对话和文档 |
 
-ChatGPT 和 Claude 的导出按其结构读取：读取器不认识的记录形状会在计划的 Left out（排除）中计数，绝不会靠猜测处理。账户文件（`user.json`、`users.json`、`login_history.json` 等）从不打开。
+ChatGPT 和 Claude 的导出按其结构读取：读取器不认识的记录形状会在计划的 Left out（排除）中计数，绝不会靠猜测处理。账号文件（`user.json`、`users.json`、`login_history.json` 等）从不打开。
 
 ## 数据去向
 
@@ -85,15 +87,15 @@ curl -sS -G "${MIRABASE_API_URL:-https://api.mirabase.io}/v2/entries" -H "Author
 - **没有 id 的行**按内容识别，因此调换顺序后重新导出的文件不会写入任何新内容。
 - **同一项的两份副本**内容不同时（例如同时传入了较旧和较新的导出），只算一次：保留来源中最后修改的那份副本，与各个文件在命令中的先后顺序无关。
 
-这份记录与它写入时所对应的 API 和放置位置绑定。把同一份导出连同同一份记录导入另一个账户、引擎或 Space 会被拒绝：请改用 `--state <another file>`。由 0.11.7 版本写出的记录会就地升级（保留一份副本，名为 `<file>.v1.bak`），其中的项仍算作已写入。每次写入还会发送一个 `Idempotency-Key`，服务会在 24 小时内遵守它。记录在每次写入之后追加，且只有你自己可读（权限 0600）。在 Windows 上，该文件改为继承所在文件夹的访问权限，因此请把它放在私有文件夹中。
+这份记录与它写入时所对应的 API 和放置位置绑定。把同一份导出连同同一份记录导入另一个账号、引擎或 Space 会被拒绝：请改用 `--state <another file>`。由 0.11.7 版本写出的记录会就地升级（保留一份副本，名为 `<file>.v1.bak`），其中的项仍算作已写入。每次写入还会发送一个 `Idempotency-Key`，服务会在 24 小时内遵守它。记录在每次写入之后追加，且只有你自己可读（权限 0600）。在 Windows 上，该文件改为继承所在文件夹的访问权限，因此请把它放在私有文件夹中。
 
 ## 大批量导入：限流、续传与 Ctrl-C
 
-每一项是一次写入请求；每条记忆还要多一次请求来写入来源信息，导入计划会打印总数。对于 Mirabase Cloud，计划还会说明在免费套餐（每分钟 60 次写入）下需要多长时间；当导入量超过免费套餐每月 10,000 次写入的额度时，会说明命令将在额度用尽时干净地停下，并在你再次运行时继续。自部署的引擎有各自的限制。导入过程中，命令会：
+每一项是一次写入请求；每条记忆还要多一次请求来写入来源信息，导入计划会打印总数。对于 Mirabase Cloud，计划还会说明在免费版（每分钟 60 次写入）下需要多长时间；当导入量超过免费版的写入额度时，会说明命令将在额度用尽时干净地停下，并在你再次运行时继续。自部署的引擎有各自的限制。导入过程中，命令会：
 
 - 等待限流或繁忙的 Space 恢复（`Rate limited. Waiting N s.`），并重试同一项，最多五次；
 - 连接中断后，在 2 秒、8 秒和 30 秒后各重试一次，然后停止（`Cannot reach <api>.`）；
-- 遇到密钥被拒绝、套餐未付费或每月额度用尽时立即停止；连续五项以相同方式失败时也会停止，而不是让剩下的每一项都失败一遍；
+- 遇到密钥被拒绝、套餐未付费或额度用尽时立即停止；连续五项以相同方式失败时也会停止，而不是让剩下的每一项都失败一遍；
 - 收到 Ctrl-C 时，先完成正在发送的那一项，打印汇总后退出。
 
 中断的运行不会丢失任何内容：再次运行同一条命令即可继续。
@@ -115,7 +117,7 @@ Imported into Mirabase (https://api.mirabase.io)
   Undo: mirabase-migrate undo --state memories.json.mirabase-import.state
 ```
 
-`Verified` 会从 Mirabase 读回本次运行中写入的最多五条记忆和五个 Entry 进行核对（`--no-verify` 跳过）。`mirabase-migrate undo --state <file>` 会列出这次导入写入的内容；加上 `--apply` 后，它会遗忘这次导入创建的记忆（可恢复），并把创建的 Entry 移入回收站。导入之前就已存在的记忆以及各个 Space 都保持原样。
+`Verified` 会从 Mirabase 读回本次运行中写入的最多五条记忆和五个 Entry 进行核对（`--no-verify` 跳过）。`mirabase-migrate undo --state <file>` 会列出这次导入写入的内容；加上 `--apply` 后，它会遗忘这次导入创建的记忆（可恢复），并把创建的 Entry 移入废纸篓。导入之前就已存在的记忆以及各个 Space 都保持原样。
 
 ## 退出码
 

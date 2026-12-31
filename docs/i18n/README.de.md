@@ -1,12 +1,12 @@
 <p align="center"><a href="https://github.com/mirabase/mirabase/blob/main/docs/assets/films/mirabase.mp4"><img src="../assets/films/mirabase.gif" alt="Mirabase: Better context, smarter AI. Many agents. One memory." width="820"></a></p>
 
-**Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten: alles, was du brauchst, um deinen Agenten besseren Kontext zu geben.** Sein Context Compiler macht aus versionierten Dateien, durchsuchbarem Wissen und Langzeitgedächtnis pro Aufgabe ein Kontextpaket mit Quellenangaben, innerhalb eines Token-Budgets und stimmig über dein ganzes Agenten-Netzwerk. Claude Code, Codex, Cursor und jeder andere MCP-Client teilen sich einen Space, und Anwendungen erreichen ihn über die REST-API oder die SDKs für TypeScript, Python und Go, jeder mit eigenen Berechtigungen. Mirabase steht unter Apache-2.0: Betreibe es selbst oder nutze [Mirabase Cloud](https://mirabase.io), das dieselbe Engine und dieselbe API ausführt.
+**Files in. Context out. Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten.** Sein Context Compiler macht aus versionierten Dateien, durchsuchbarem Wissen und Langzeitgedächtnis pro Aufgabe ein Kontextpaket mit Quellenangaben, innerhalb eines Token-Budgets und stimmig über dein ganzes Agenten-Netzwerk. Claude Code, Codex, Cursor und jeder andere MCP-Client teilen sich einen Space, und Anwendungen erreichen ihn über die REST-API oder die SDKs für TypeScript, Python und Go, jeder mit eigenen Berechtigungen. Mirabase steht unter Apache-2.0: Betreibe es selbst oder nutze [Mirabase Cloud](https://mirabase.io), das dieselbe Engine und dieselbe API ausführt.
 
 Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag auf Montag. Sobald Mirabase die Änderung indexiert hat, fragst du Codex in einem neuen Chat nach dem Termin. Codex kann **Montag** nennen und die genaue Dateiversion als Quelle angeben, ohne den bisherigen Chat zu kennen. [Probiere die Übergabe mit Docker Compose aus](../mcp.md#pick-up-the-starter-demo).
 
 **82% weniger Eingabe-Tokens, 96% der Genauigkeit des vollständigen Kontexts.** Bei 1.540 nicht-adversarialen [LoCoMo](#benchmarks)-Fragen, beantwortet von Claude Haiku, brauchten die Kontextpakete von Mirabase 82% weniger Eingabe-Tokens pro Frage (5.510 statt 31.299) und hielten 96% der Genauigkeit des vollständigen Kontexts (82,92% gegenüber 86,10%). Auf einem zurückgehaltenen synthetischen Projekt-Fragensatz beantworteten die Kontextpakete von Mirabase alle 22 von 22 Fragen mit insgesamt 8.829 Tokens, während die Suche nach den 20 besten Passagen 18 von 22 mit 18.856 beantwortete. Im EverOS-Evaluierungs-Framework erreichte Mirabase auf 1.540 LoCoMo-Fragen mit demselben Antwortmodell für jedes System (gpt-4.1-mini) 82,21% und lag damit über den 80,76% für MemOS und den 64,20% für Mem0, die das EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) angibt.
 
-[Lokal ausführen](#in-einem-einzelnen-container-ausführen) · [Agenten verbinden](#agenten-oder-code-verbinden) · [Mirabase selbst hosten](#deployment) · [Benchmarks ansehen](../benchmarks.md)
+[Lokal ausführen](#in-einem-einzelnen-container-ausführen), [Agenten verbinden](#agenten-oder-code-verbinden), [Mirabase selbst hosten](#deployment), [Benchmarks ansehen](../benchmarks.md)
 
 <p align="center"><img alt="Der Erinnerungsgraph der Mirabase-Konsole: zuerst der ganze Graph, dann bewegt sich der Zeiger auf die Erinnerung 'The Tern launch is on March 18.' und ihre drei Quelldateien leuchten auf, die Ansicht zoomt an sie heran, ihre Infokarte öffnet sich mit diesen Quellen, und die Ansicht zoomt zurück auf den ganzen Graphen." src="../assets/films/console-graph.gif" width="820"></p>
 <p align="center"><sub><strong>Verfolge die Erinnerung eines Agenten bis zu ihren Quellen zurück.</strong> Wähle im interaktiven Graphen der Konsole (<code>mirabase web</code>) eine Erinnerung aus, um die Dateien zu sehen, die sie belegen; jede extrahierte Erinnerung nennt ihre Quellversion und ihren Quellsatz.</sub></p>
@@ -14,11 +14,10 @@ Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag a
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="Neuestes Release"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/ci.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL · main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/ci.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL, main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mirabase/mirabase"><img src="https://api.scorecard.dev/projects/github.com/mirabase/mirabase/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://github.com/mirabase/mirabase/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
-  <a href="https://github.com/mirabase/mirabase"><img src="https://img.shields.io/github/stars/mirabase/mirabase" alt="GitHub stars"></a>
 </p>
 
 <details><summary>Pakete, Integrationen, Release-Verifizierung und Community</summary>
@@ -39,7 +38,7 @@ Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag a
   <a href="https://www.npmjs.com/package/@mirabase/sdk"><img src="https://img.shields.io/npm/dm/@mirabase/sdk?label=npm%20SDK" alt="npm @mirabase/sdk downloads per month"></a>
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/dm/mirabase?label=PyPI%20SDK" alt="PyPI mirabase downloads per month"></a>
   <a href="https://github.com/mirabase/mirabase/releases"><img src="https://img.shields.io/github/downloads/mirabase/mirabase/total?label=GitHub%20releases" alt="GitHub release asset downloads"></a>
-  <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub pulls · mirabase/mirabase-engine"></a>
+  <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub pulls, mirabase/mirabase-engine"></a>
 </p>
 
 <p align="center">
@@ -86,11 +85,11 @@ Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag a
 
 <p align="center">
   <strong>Builds und Beiträge</strong><br>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml/badge.svg?branch=main" alt="Image cold build · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml/badge.svg?branch=main" alt="Helm chart on kind · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml/badge.svg?branch=main" alt="Homebrew · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/dco.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/dco.yml/badge.svg?event=pull_request" alt="DCO · pull requests"></a>
-  <a href="https://github.com/mirabase/mirabase/blob/main/CONTRIBUTING.md#commits"><img src="https://img.shields.io/badge/DCO-git%20commit%20--s-238636.svg" alt="Developer Certificate of Origin · git commit -s"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml/badge.svg?branch=main" alt="Image cold build, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml/badge.svg?branch=main" alt="Helm chart on kind, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml/badge.svg?branch=main" alt="Homebrew, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/dco.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/dco.yml/badge.svg?event=pull_request" alt="DCO, pull requests"></a>
+  <a href="https://github.com/mirabase/mirabase/blob/main/CONTRIBUTING.md#commits"><img src="https://img.shields.io/badge/DCO-git%20commit%20--s-238636.svg" alt="Developer Certificate of Origin, git commit -s"></a>
 </p>
 
 <p align="center">
@@ -107,13 +106,13 @@ Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag a
 </details>
 <!-- badges:end -->
 
-<p align="center"><a href="../../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="../../README.md">English</a>, <a href="README.zh-CN.md">简体中文</a>, <a href="README.es.md">Español</a>, <a href="README.ja.md">日本語</a>, <a href="README.ko.md">한국어</a>, <a href="README.de.md">Deutsch</a>, <a href="README.fr.md">Français</a></p>
 
-<p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Dokumentation</a> · <a href="https://mirabase.io/compare">Vergleich</a> · <a href="https://mirabase.io/pricing">Preise</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering-Überblick</a></p>
+<p align="center"><a href="https://mirabase.io">Website</a>, <a href="https://mirabase.io/developers">Dokumentation</a>, <a href="https://mirabase.io/compare">Vergleich</a>, <a href="https://mirabase.io/pricing">Preise</a>, <a href="https://mirabase.io/roadmap">Roadmap</a>, <a href="https://mirabase.io/roadmap/overview">Engineering-Überblick</a></p>
 
 ## Was ist Mirabase?
 
-Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten unter der Apache-2.0-Lizenz: Eine Engine hält ein versioniertes Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis auf denselben Daten, und ihr Context Compiler liefert pro Aufgabe ein Kontextpaket mit Quellenangaben innerhalb eines Token-Budgets. Hoste es selbst oder nutze Mirabase Cloud, den gehosteten Dienst unter [mirabase.io](https://mirabase.io) mit derselben Engine und API. [Dokumentation](https://mirabase.io/developers) · [Vergleich](https://mirabase.io/compare) · [Preise](https://mirabase.io/pricing) · [Häufige Fragen](#häufige-fragen)
+Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten unter der Apache-2.0-Lizenz: Eine Engine hält ein versioniertes Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis auf denselben Daten, und ihr Context Compiler liefert pro Aufgabe ein Kontextpaket mit Quellenangaben innerhalb eines Token-Budgets. Hoste es selbst oder nutze Mirabase Cloud, den gehosteten Dienst unter [mirabase.io](https://mirabase.io) mit derselben Engine und API. [Dokumentation](https://mirabase.io/developers), [Vergleich](https://mirabase.io/compare), [Preise](https://mirabase.io/pricing), [Häufige Fragen](#häufige-fragen)
 
 **Wie bleiben Agenten synchron, wenn sich eine Datei ändert?** Angenommen, dein Team verschiebt den Release-Termin in `launch.md` von Freitag auf Montag. Der nächste Agent findet Montag in der aktuellen Version, sieht sich den Diff an und ruft `POST /v2/retrieval/context` auf, um belegte Passagen innerhalb eines Token-Budgets zu erhalten. Mit angebundenem Sprachmodell extrahiert Mirabase im Hintergrund Erinnerungen, jede mit der Quellversion und dem Quellsatz verknüpft, und aktualisiert sie, wenn sich die Datei ändert.
 
@@ -122,7 +121,7 @@ Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten unter der Apache-2.0
 - **Dateisystem.** Jede Änderung erzeugt eine unveränderliche Version, die Agenten vergleichen und zurücksetzen können, auf main oder auf einem Branch; Dateien und Gespräche kommen über REST oder MCP herein.
 - **Wissensbasis.** Text, der auf main geschrieben wird, ist schon bei der nächsten Anfrage über seine Wörter durchsuchbar; danach parsen und indizieren Worker jede Dateiversion, Tabellen eingeschlossen, für Volltext- und semantische Suche.
 - **Langzeitgedächtnis.** Jede aus Dateien und Gesprächen extrahierte Erinnerung nennt ihre Quellversion und ihren Quellsatz und folgt der Datei, wenn sie sich ändert; überholte Fakten bleiben in der Historie. Auch Erinnerungen, die du direkt schreibst, können Quellen mitführen.
-- **Context Compiler.** Ein Aufruf liefert die belegten Passagen und Erinnerungen, die eine Aufgabe braucht, innerhalb ihres Token-Budgets: bei 1.540 LoCoMo-Fragen 82% weniger Eingabe-Tokens als der vollständige Kontext, bei 96% seiner Genauigkeit ([Benchmarks](#benchmarks)).
+- **Context Compiler.** Ein Aufruf liefert die belegten Passagen und Erinnerungen, die eine Aufgabe braucht, innerhalb ihres Token-Budgets ([Benchmarks](#benchmarks)).
 
 **Wie schneidet Mirabase im Vergleich zu anderen Gedächtnissystemen ab?** Bei den sieben Datei- und Gedächtnisfähigkeiten, die [mirabase.io/compare](https://mirabase.io/compare) anhand der öffentlichen Dokumentation jedes Anbieters prüft, unterstützt Mirabase alle sieben; die Dokumentation von OpenViking beschreibt vier vollständig, die von Hindsight drei, die von Zep zwei, die von Letta eine und die von Mem0 keine ([Häufige Fragen](#faq)).
 
@@ -135,8 +134,8 @@ Mirabase lässt sich an die Agenten, Chat-Apps, Arbeitsumgebungen und Frameworks
 
 | Tool | Was Mirabase leistet | Einrichtung |
 | --- | --- | --- |
-| Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness | Gibt jedem verbundenen Agenten MCP-Tools für Dateien, Suche, Gedächtnis und Kontextpakete | `npx @mirabase/mcp install` ([alle Clients](../mcp.md#all-clients-on-this-machine)) |
-| Gemini CLI, goose | Gibt dem Agenten MCP-Tools für Dateien, Suche, Gedächtnis und Kontextpakete | Konfiguration einfügen: [Gemini CLI](../../integrations/mcp/hosts/gemini-cli/README.md) · [goose](../../integrations/mcp/hosts/goose/README.md) |
+| Claude Code, Codex, Cursor, Devin Desktop (früher Windsurf), VS Code, Claude Desktop, DeepSeek Harness | Gibt jedem verbundenen Agenten MCP-Tools für Dateien, Suche, Gedächtnis und Kontextpakete | `npx @mirabase/mcp install` ([alle Clients](../mcp.md#all-clients-on-this-machine)) |
+| Gemini CLI, goose | Gibt dem Agenten MCP-Tools für Dateien, Suche, Gedächtnis und Kontextpakete | Konfiguration einfügen: [Gemini CLI](../../integrations/mcp/hosts/gemini-cli/README.md), [goose](../../integrations/mcp/hosts/goose/README.md) |
 | Claude, ChatGPT | Holt deinen Space aus Mirabase Cloud über einen Connector, bei dem du dich anmeldest, in den Chat | `https://api.mirabase.io/mcp` als Connector hinzufügen ([gehostete Chat-Apps](../mcp.md#hosted-chat-apps)) |
 | Orca | Gibt den Agenten, die Orca auf einem Host ausführt, einen gemeinsamen Mirabase-Server | Custom server mit der `/mcp`-Adresse und einem `Authorization`-Header ([Orca](../mcp.md#orca)) |
 | Multica | Verbindet jeden Multica-Agenten mit einem eigenen Schlüssel, sodass seine Schreibvorgänge seinen eigenen Namen tragen | Der MCP-Tab des Agenten ([Multica](../mcp.md#multica)) |
@@ -168,7 +167,7 @@ Um Schreiben, Versionshistorie und Suche ohne Modellschlüssel auszuprobieren, [
 | Modelle | Lokale semantische Suche eingebaut. Wähle ein Sprachmodell für Erinnerungen und belegte Antworten: einen Anbieterschlüssel oder Ollama | Inklusive: semantische Suche, Extraktion von Erinnerungen und belegte Antworten funktionieren ab der Anmeldung |
 | API-Adresse | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | Geeignet für | Volle Datenkontrolle: vom lokalen Docker-Schnellstart bis zur Produktion auf einem Server, in Kubernetes oder in deinem eigenen Cloud-Konto ([Deployment](#deployment)) | Dieselbe Engine und API als verwalteter Dienst: Modelle inklusive, OAuth-Anmeldung für MCP-Clients, kein Server zu betreiben |
-| Kosten | Kostenlos und quelloffen unter Apache-2.0; kein Speicher- und kein monatliches Schreibkontingent, keine Nutzungstelemetrie | Kostenloser Tarif: 1 GiB Speicher, 10.000 Schreibvorgänge und 10 Millionen Modell-Tokens pro Monat; keine Karte nötig ([Preise](https://mirabase.io/pricing)) |
+| Kosten | Kostenlos und quelloffen unter Apache-2.0; kein Speicher- und kein monatliches Schreibkontingent, keine Nutzungstelemetrie | Kostenloser Tarif, keine Karte nötig; bezahlte Tarife sind noch nicht verfügbar ([Preise](https://mirabase.io/pricing)) |
 
 <a id="migrate"></a>
 ### Von Mem0, Zep, Letta, Hindsight und weiteren migrieren
@@ -191,7 +190,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # importiert in das Konto vo
 | ChatGPT, Claude | dein Datenexport | `npx @mirabase/migrate chatgpt export.zip` | jedes Gespräch mit seinen Datumsangaben, benutzerdefinierte Anweisungen, Projektdokumente |
 | Alles andere | JSON Lines | `npx @mirabase/migrate generic export.jsonl` | Erinnerungen, Gespräche und Dokumente |
 
-Führe es erneut aus, sobald die Quelle gewachsen ist: Neue Erinnerungen und Nachrichten kommen hinzu, in der Quelle bearbeitete Erinnerungen (Zeilen mit einer ID) werden an Ort und Stelle korrigiert, und nichts wird doppelt geschrieben. **Was du in Mirabase gewinnst:** Importierte Dokumente und Gespräche werden zu versionierten Dateien, und jede daraus extrahierte Erinnerung nennt die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert. Benötigt Node.js 22 oder neuer. [Formate, Exportschritte und Optionen](../../integrations/migrate/) · [Dokumentation](https://mirabase.io/developers/integrations)
+Führe es erneut aus, sobald die Quelle gewachsen ist: Neue Erinnerungen und Nachrichten kommen hinzu, in der Quelle bearbeitete Erinnerungen (Zeilen mit einer ID) werden an Ort und Stelle korrigiert, und nichts wird doppelt geschrieben. **Was du in Mirabase gewinnst:** Importierte Dokumente und Gespräche werden zu versionierten Dateien, und jede daraus extrahierte Erinnerung nennt die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert. Benötigt Node.js 22 oder neuer. [Formate, Exportschritte und Optionen](../../integrations/migrate/), [Dokumentation](https://mirabase.io/developers/integrations)
 
 ### Vom Agenten einrichten lassen
 
@@ -244,7 +243,7 @@ Der erste Start holt das Engine-Image (etwa 600 MB) und lädt parallel einmalig 
 Das Engine-Image wird auch auf Docker Hub als [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine) veröffentlicht. Um den Starter mit dem Image von Docker Hub zu starten, führe im Verzeichnis `mirabase` Folgendes aus:
 
 ```bash
-echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
 
@@ -269,7 +268,7 @@ Verbinde dann einen Agenten und öffne die Konsole, im Verzeichnis `mirabase`:
 Um Mirabase mit einem einzigen Befehl auszuprobieren, startet das All-in-one-Image [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) die Engine, die Datenbank und ein kleines Embedding-Modell in einem Container:
 
 ```bash
-docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.8
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.12.0
 docker logs -f mirabase                                               # auf "Mirabase is ready" warten, dann Ctrl-C
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
@@ -298,10 +297,10 @@ Die Clients funktionieren mit einer selbst gehosteten Engine und mit Mirabase Cl
 | --- | --- | --- |
 | Selbst gehostetes MCP | `npx @mirabase/mcp install --api-url "${MIRABASE_API_URL:?}" --key-env AGENT_KEY --dry-run` | Node.js 22+. [Stelle einen eigenen Agentenschlüssel aus](../mcp.md#give-the-agent-its-own-key), prüfe die Adresse in der Vorschau und entferne dann `--dry-run` |
 | Mirabase Cloud MCP | `npx @mirabase/mcp install` | Node.js 22+. Fragt, welche Agenten verbunden werden sollen und ob sie sich per OAuth anmelden oder einen API-Schlüssel verwenden ([Details](../mcp.md#all-clients-on-this-machine)) |
-| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([Im Code verwenden](#im-code-verwenden)) |
-| CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS oder Linux; `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([CLI](../sdks.md#cli)) |
+| SDK | `npm install @mirabase/sdk` oder `pip install mirabase` | `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([Im Code verwenden](#im-code-verwenden)) |
+| CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` oder `npm install -g @mirabase/cli` | macOS oder Linux; `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([CLI](../sdks.md#cli)) |
 
-**Eine Seite pro Agent** (auf Englisch), mit den Schritten, einer Prüfung und den häufigen Fehlern: [Claude Code](../integrations/claude-code.md) · [Codex](../integrations/codex.md) · [Cursor](../integrations/cursor.md) · [VS Code](../integrations/vscode.md) · [Windsurf](../integrations/windsurf.md) · [Claude Desktop](../integrations/claude-desktop.md) · [Gemini CLI](../integrations/gemini-cli.md) · [DeepSeek Harness](../integrations/deepseek-harness.md).
+**Eine Seite pro Agent** (auf Englisch), mit den Schritten, einer Prüfung und den häufigen Fehlern: [Claude Code](../integrations/claude-code.md), [Codex](../integrations/codex.md), [Cursor](../integrations/cursor.md), [VS Code](../integrations/vscode.md), [Devin Desktop](../integrations/windsurf.md), [Claude Desktop](../integrations/claude-desktop.md), [Gemini CLI](../integrations/gemini-cli.md), [DeepSeek Harness](../integrations/deepseek-harness.md).
 
 Um Dateien, Versionen und Erinnerungen im Browser anzusehen, installiere die CLI und führe `./scripts/self-host.sh console` im Checkout eines Stacks für einen Rechner aus (`--starter` für den Starter), oder `mirabase web --open` in der Shell, in die du API-Adresse und Schlüssel geladen hast ([die Konsole](../sdks.md#the-console)).
 
@@ -377,7 +376,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Der Klon ist der Release-Tag, also lädt der Starter das veröffentlichte Image dieses Releases. Um den Code zu ändern, klone stattdessen `main` (ohne `--branch` und `--depth`). `main` nennt ebenfalls das veröffentlichte Image des neuesten Releases. Um die aus deinem Checkout gebaute Engine zu starten, setze `MIRABASE_IMAGE=mirabase-engine:local` und ergänze `--build` in der `up`-Zeile. Der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk, und braucht 12 GB Speicherplatz und 6 GiB Arbeitsspeicher. Um das Image stattdessen von Docker Hub zu laden, setze `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8` (wie oben gezeigt) oder eine neuere Version, falls [Docker Hub eine listet](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
+Der Klon ist der Release-Tag, also lädt der Starter das veröffentlichte Image dieses Releases. Um den Code zu ändern, klone stattdessen `main` (ohne `--branch` und `--depth`). `main` nennt ebenfalls das veröffentlichte Image des neuesten Releases. Um die aus deinem Checkout gebaute Engine zu starten, setze `MIRABASE_IMAGE=mirabase-engine:local` und ergänze `--build` in der `up`-Zeile. Der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk, und braucht 12 GB Speicherplatz und 6 GiB Arbeitsspeicher. Um das Image stattdessen von Docker Hub zu laden, setze `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0` (wie oben gezeigt) oder eine neuere Version, falls [Docker Hub eine listet](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
 
 </details>
 
@@ -616,7 +615,7 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 
 <img alt="Film: Drei Agenten teilen sich einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei wird auf eine frühere Version zurückgesetzt." src="../assets/films/01-file-system.gif" width="820">
 
-Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version: Agenten vergleichen Versionen, setzen zurück, arbeiten auf Branches, schlagen Änderungen zur Freigabe vor und stellen Dateien aus dem Papierkorb wieder her.
+Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version: Agenten vergleichen Versionen, setzen zurück, arbeiten auf Branches, schlagen Änderungen zur Freigabe vor und stellen Dateien aus dem Papierkorb wieder her. Vorschläge werden von Menschen auf der Seite „Reviews“ der selbst gehosteten Konsole oder in Mirabase Cloud mit einem API-Schlüssel genehmigt ([Reviews](../access-and-reviews.md#reviews)).
 
 <details><summary>Was der Film zeigt</summary>
 
@@ -700,7 +699,7 @@ Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen,
 
 <details><summary>Unterschiede zwischen Clients</summary>
 
-`npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness (ab 0.11.5). Claude Code führt die Hooks des Plugins standardmäßig aus, und `assign --codex` (unten) gibt einem Codex-Checkout dieselben Hooks, sodass Übergaben, Bearbeitungs-Leases und das Speichern von Gesprächen in beiden funktionieren. Ohne die Hooks verbindet sich Codex über MCP und liest einen Abschnitt in `AGENTS.md`. Cursor und andere MCP-Clients erhalten den vollen Tool-Satz für Dateien, Suche, Gedächtnis und Kontextpakete; die Hooks in Claude Code und Codex ergänzen das Speichern von Gesprächen, Übergaben und Bearbeitungs-Leases.
+`npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Devin Desktop, VS Code, Claude Desktop und DeepSeek Harness (ab 0.11.5). Claude Code führt die Hooks des Plugins standardmäßig aus, und `assign --codex` (unten) gibt einem Codex-Checkout dieselben Hooks, sodass Übergaben, Bearbeitungs-Leases und das Speichern von Gesprächen in beiden funktionieren. Ohne die Hooks verbindet sich Codex über MCP und liest einen Abschnitt in `AGENTS.md`. Cursor und andere MCP-Clients erhalten den vollen Tool-Satz für Dateien, Suche, Gedächtnis und Kontextpakete; die Hooks in Claude Code und Codex ergänzen das Speichern von Gesprächen, Übergaben und Bearbeitungs-Leases.
 
 `mirabase-team init` legt pro Rolle (lead, worker, reviewer, reader) einen Agenten an, jeden mit eigenem Schlüssel und Anzeigenamen; der worker ändert Dateien anderer Agenten über Vorschläge, und der reader liest nur. `assign --codex` gibt einem Codex-Checkout dieselben Hooks: Seine Übergaben und Bearbeitungs-Leases funktionieren, und seine Gespräche werden wie bei Claude Code im Space gespeichert. Die Befehle stehen in [mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project).
 
@@ -799,7 +798,7 @@ Bei 1.540 nicht-adversarialen [LoCoMo](#benchmarks)-Fragen, beantwortet von Clau
 
 ### Was kostet Mirabase?
 
-Die Mirabase-Engine ist kostenlos: Sie ist quelloffen unter Apache-2.0, und ein selbst gehostetes Deployment hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst. Mirabase Cloud hat einen kostenlosen Tarif mit 1 GiB Speicher, 10.000 Schreibvorgängen und 10 Millionen Modell-Tokens pro Monat; für die Anmeldung ist keine Karte nötig ([Preise](https://mirabase.io/pricing)).
+Die Mirabase-Engine ist kostenlos: Sie ist quelloffen unter Apache-2.0, und ein selbst gehostetes Deployment hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst. Mirabase Cloud hat einen kostenlosen Tarif, und für die Anmeldung ist keine Karte nötig. Bezahlte Tarife sind noch nicht verfügbar. Was der kostenlose Tarif umfasst und welche Grenzen gelten, steht unter [Preise](https://mirabase.io/pricing).
 
 ### Kann ich Mirabase selbst hosten?
 
@@ -811,9 +810,9 @@ Mirabase ist die quelloffene Engine; Mirabase Cloud ist der gehostete Dienst unt
 
 ### Welche Agenten und Frameworks funktionieren mit Mirabase?
 
-Jeder MCP-Client und jeder HTTP-Client. `npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness; dazu kommen SDKs für TypeScript, Python und Go sowie Integrationen für LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, das OpenAI Agents SDK und das Vercel AI SDK ([Integrationen](#integrationen)). · [Mit deinen Tools nutzen](#which-tools-does-mirabase-work-with)
+Jeder MCP-Client und jeder HTTP-Client. `npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Devin Desktop, VS Code, Claude Desktop und DeepSeek Harness; dazu kommen SDKs für TypeScript, Python und Go sowie Integrationen für LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, das OpenAI Agents SDK und das Vercel AI SDK ([Integrationen](#integrationen)). [Mit deinen Tools nutzen](#which-tools-does-mirabase-work-with)
 
-Weitere Antworten: [docs/faq.md](../faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
+Weitere Antworten: [docs/faq.md](../faq.md), [mirabase.io/faq](https://mirabase.io/faq).
 
 <a id="deploy"></a>
 ## Deployment
@@ -883,7 +882,7 @@ Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen und untersch
 
 Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Melde dich auf [console.mirabase.io](https://console.mirabase.io) mit GitHub oder mit einem per E-Mail gesendeten Code an und erstelle einen API-Schlüssel; die API liegt unter `https://api.mirabase.io`, und MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`.
 
-**Was kostet Mirabase Cloud?** Der kostenlose Tarif umfasst 1 GiB Speicher, 10.000 Schreibvorgänge und 10 Millionen Modell-Tokens pro Monat; für die Anmeldung ist keine Karte nötig: [Preise](https://mirabase.io/pricing).
+**Was kostet Mirabase Cloud?** Mirabase Cloud hat einen kostenlosen Tarif, und für die Anmeldung ist keine Karte nötig. Bezahlte Tarife sind noch nicht verfügbar. Was der kostenlose Tarif umfasst und welche Grenzen gelten, steht unter [Preise](https://mirabase.io/pricing).
 
 <details><summary>Standardadresse, Telemetrie und Datenumzug</summary>
 
@@ -902,10 +901,10 @@ Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mir
 
 | Kategorie | Enthalten |
 |---|---|
-| Agenten-Clients | MCP-Server unter `/mcp`; Konfigurationen und Installer für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness (ab 0.11.5) ([integrations/mcp](../../integrations/mcp/)); ein Agenten-Plugin mit Skills und Hooks ([mirabase/skills](https://github.com/mirabase/skills)) |
+| Agenten-Clients | MCP-Server unter `/mcp`; Konfigurationen und Installer für Claude Code, Codex, Cursor, Devin Desktop, VS Code, Claude Desktop und DeepSeek Harness (ab 0.11.5) ([integrations/mcp](../../integrations/mcp/)); ein Agenten-Plugin mit Skills und Hooks ([mirabase/skills](https://github.com/mirabase/skills)) |
 | SDKs | TypeScript (`@mirabase/sdk`), Python (`mirabase`), Go sowie eine Go-CLI, die einen Space einbindet und synchronisiert ([docs/sdks.md](../sdks.md#cli)) |
 | TypeScript-Frameworks | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
-| Python-Frameworks | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
+| Python-Frameworks | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI und, aus dem Quellcode, Google ADK |
 | Beispiele | Chat mit eigenen Dateien, Branch-Review, nutzerbezogene Erinnerungen, Recherche-Assistent, Erinnerungen für einen Coding-Agenten ([examples](../../examples/README.md)) |
 
 Wie du SDKs und CLI aus diesem Checkout baust, steht in [docs/sdks.md](../sdks.md). Framework-Adapter findest du in [integrations/README.md](../../integrations/README.md).
@@ -955,7 +954,7 @@ Pull Requests sind willkommen: Such dir unter [Start here](https://github.com/mi
 
 <details><summary>Wie Beiträge geprüft werden und wo du anfangen kannst</summary>
 
-Jeder genehmigte Pull Request landet auf `main`, in einem Commit, der dich mit einer `Co-authored-by`-Zeile nennt, und die Release Notes der nächsten Version führen dich auf; der Pull Request erhält dann das Label `landed` und wird mit einem Link auf diesen Commit geschlossen ([wie er auf main gelangt](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). In [CONTRIBUTING.md](../../CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](../../CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, auszuführende Tests und den Review-Ablauf; [triage.md](../community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest es [AGENTS.md](../../AGENTS.md): Sag ihm, was du bauen willst, und es beginnt mit dem Aufbau, den Befehlen und den Regeln dieses Repositorys.
+Ein Maintainer übernimmt jeden genehmigten Pull Request per Squash-Merge in `main`. Der Commit nennt dich als Autor, und die Release Notes der nächsten Version führen dich auf ([wie er auf main gelangt](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main)). In [CONTRIBUTING.md](../../CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](../../CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, auszuführende Tests und den Review-Ablauf; [triage.md](../community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest es [AGENTS.md](../../AGENTS.md): Sag ihm, was du bauen willst, und es beginnt mit dem Aufbau, den Befehlen und den Regeln dieses Repositorys.
 
 </details>
 
@@ -965,15 +964,8 @@ Jeder genehmigte Pull Request landet auf `main`, in einem Commit, der dich mit e
 - Fehlerberichte und Funktionswünsche: [Issues](https://github.com/mirabase/mirabase/issues)
 - Sicherheitsmeldungen: [SECURITY.md](../../SECURITY.md), niemals als öffentliches Issue; was gespeicherte Inhalte bei einem Agenten bewirken können: [docs/security-model.md](../security-model.md)
 - Design-Tokens, Komponenten und Styleguide von mirabase.io und der Konsole: [mirabase/design-system](https://github.com/mirabase/design-system)
-- Mitwirken: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [Verhaltenskodex](../../.github/CODE_OF_CONDUCT.md) · [Governance](../../.github/GOVERNANCE.md)
+- Mitwirken: [CONTRIBUTING.md](../../CONTRIBUTING.md), [Verhaltenskodex](../../.github/CODE_OF_CONDUCT.md), [Governance](../../.github/GOVERNANCE.md)
 - Gib dem Repository einen Stern, damit mehr Entwickler Mirabase finden
-
-<a href="https://star-history.com/#mirabase/mirabase&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
-    <img alt="Sternverlauf von mirabase/mirabase: GitHub-Sterne im Zeitverlauf" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
-  </picture>
-</a>
 
 ## Lizenz
 
