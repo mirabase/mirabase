@@ -101,25 +101,36 @@ Every step is in the audit log (`GET /v2/audit/events`), with the management key
 
 A group is a set of agents that share one Space, each with its own key. The CLI sets one up with one command. Its keys open that Space and no other, so the agents of two groups cannot search, read or write each other's content.
 
-The command needs the CLI ([install](../clients/mirabase-cli/README.md#install)) and a [management key](#management-keys) of the account's Owner, which engine 0.12.0 or newer has. On the starter, make one with the root key; this puts it in a file only you can read and does not show it:
+The command needs a CLI newer than 0.12.0 ([install](../clients/mirabase-cli/README.md#install); `mirabase group --help` prints its usage when yours has it) and a [management key](#management-keys) of the account's Owner, which engine 0.12.0 or newer has. On the starter, make one with the root key. This puts a key that ends after a day in a file only you can read, and does not show it:
 
 ```bash
 (
   umask 077; mkdir -p ~/.config/mirabase
   eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
-  curl -fsS -X POST "$MIRABASE_API_URL/v2/management-keys" -H "Authorization: Bearer $MIRABASE_API_KEY" \
-    -H "Content-Type: application/json" -d '{"name": "groups"}' |
-    jq -er '"MIRABASE_MANAGEMENT_KEY=" + .token' > ~/.config/mirabase/manage.env
+  jq -n '{name: "groups", expires_at: (now + 86400 | todate)}' |
+    curl -fsS -X POST "$MIRABASE_API_URL/v2/management-keys" -H "Authorization: Bearer $MIRABASE_API_KEY" \
+      -H "Content-Type: application/json" -d @- |
+    jq -er '"# " + .id, "MIRABASE_MANAGEMENT_KEY=" + .token' > ~/.config/mirabase/manage.env
 )
 export MIRABASE_API_URL=http://127.0.0.1:4010   # leave it out for Mirabase Cloud
 ```
 
-Then make the group and start an agent. The first command shows what it will do and asks before it does it:
+**This file opens every group.** An agent that runs commands as you can read it, and can then give itself access to any shared Space. Set the groups up first, and [end the key](#end-the-management-key) before you start an agent.
+
+Then make the group. The command shows what it will do and asks before it does it. In a script, `--yes` agrees beforehand; without it and without a terminal, nothing changes and the exit code is 1.
 
 ```bash
 mirabase group create web-team --agents planner:lead,coder,auditor:reader --connect codex --key-file ~/.config/mirabase/manage.env
-mirabase group run web-team coder -- codex
 ```
+
+End the management key as below, and start an agent in each terminal. `run` needs no management key:
+
+```bash
+mirabase group run web-team planner -- codex   # "Plan the login page. Save the plan to /plan.md in the Mirabase Space ext:web-team."
+mirabase group run web-team coder -- codex     # "Read /plan.md in the Mirabase Space ext:web-team, do step 1, and save what you did to /result.md there."
+```
+
+The agents hand work over through files like these: what one saves in the Space, the others can read and search at once. A `worker` that changes a file of another agent makes a [proposal](#reviews), which the `lead` accepts. For handoff notes written for you, use [`mirabase-team`](#handoffs-in-claude-code-and-codex) as well.
 
 | Role | Its key | In the Space |
 |---|---|---|
@@ -129,9 +140,9 @@ mirabase group run web-team coder -- codex
 | `reader` | `knowledge:read` | Viewer |
 
 - **The Space** is `ext:web-team`. It is made when it is not there, and otherwise used as it is. A default Space is refused, because it holds somebody's own notes.
-- **The keys** end after 90 days (`--expires`). Each is in `~/.config/mirabase/team/<Space id>/<agent>.env`, mode 600, in a folder that Git ignores, and is never printed. `group run` puts the agent's key into the environment of one command and takes a management key out of it. An agent that can run commands as you can still open the key files of the others: on one computer, a group separates content by key, not programs from each other.
-- **`--connect`** adds the MCP entry to Claude Code (`.mcp.json` in the current directory), Codex, Cursor or DeepSeek Harness. The entry names the variable and holds no key, so all agents of the group share it.
-- **Running it again** changes nothing for an agent that is set up, and goes on from where a run stopped. On another computer it does not take over an agent: use another name there, or `group add web-team coder --new-key`, which ends the key on the first computer.
+- **The keys** end after 90 days (`--expires`). Each is in `~/.config/mirabase/team/<Space id>/<agent>.env`, mode 600, in a folder that Git ignores, and is never printed. A key folder that other users can write to is refused. `group run` puts the agent's key into the environment of one command and takes a management key out of it. An agent that can run commands as you can still open the key files of the others: on one computer, a group separates content by key, not programs from each other.
+- **`--connect`** adds the MCP entry to Claude Code (`.mcp.json` in the current directory), Codex, Cursor or DeepSeek Harness. The entry names the variable and holds no key, so all agents of the group share it. `remove` and `revoke` leave the entry there; without a key it opens nothing.
+- **Running it again** changes nothing for an agent that is set up, and sets up the others. When a run was killed just as it made a key, the next one names that agent and the `group add ... --new-key` that repairs it. On another computer it does not take over an agent: use another name there, or `group add web-team coder --new-key`, which ends the key on the first computer.
 
 ```bash
 mirabase group list web-team             # the Space id, roles, when the keys end and when they were last used
@@ -140,9 +151,36 @@ mirabase group remove web-team coder     # its key stops working at once
 mirabase group revoke web-team           # the same for every agent of the group
 ```
 
-These take `--key-file` or `MIRABASE_MANAGEMENT_KEY` too. `remove` and `revoke` delete no content: the Space, its files and memories stay, with the names of who wrote them. They end the access of the agents the command made; it names who else can use the Space, and `mirabase space access` changes that. An agent that also has keys for other places keeps those.
+These take `--key-file` or `MIRABASE_MANAGEMENT_KEY` too. `remove` and `revoke` delete no content: the Space, its files and memories stay, with the names of who wrote them. An agent that also has keys for other places keeps those. An agent that you remove and add again is a new agent: files it wrote before count as files of others.
 
-In Claude Code and Codex, the [`mirabase-team`](https://github.com/mirabase/skills#several-agents-on-one-project) script adds handoffs and edit leases to a checkout. It takes an agent of the group as its role: `node <plugin folder>/bin/mirabase-team.mjs assign --role coder --space <Space id> --api-url "$MIRABASE_API_URL" --dir <checkout>`.
+**When you cut off a leaked key, read what the command says.** It knows the agents of a group by their keys, also after the Space, the agent or the key was renamed. Only on a computer without the key files, a renamed key looks like one that somebody else made. `remove` and `revoke` exit with 1 when they cannot tell, or find nobody to take out while others than the owner can use the Space, and name who still has access. `mirabase space access ext:web-team` lists them and can end it.
+
+After a Space was deleted, `group revoke` ends what is left of its keys and removes their files. So does `group create` with the same name.
+
+### End the management key
+
+When the groups are set up, end the key and delete its file. Make a new one when you change a group. On the starter, with the file from above:
+
+```bash
+(
+  eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+  curl -fsS -X DELETE "$MIRABASE_API_URL/v2/management-keys/$(sed -n 's/^# //p' ~/.config/mirabase/manage.env)" \
+    -H "Authorization: Bearer $MIRABASE_API_KEY" > /dev/null && rm ~/.config/mirabase/manage.env
+)
+```
+
+On Mirabase Cloud, revoke it in the console on the **Agents** page and delete the file.
+
+### Handoffs in Claude Code and Codex
+
+The [`mirabase-team`](https://github.com/mirabase/skills#several-agents-in-roles) script adds handoff notes and edit leases to a checkout. It takes an agent of the group as its role. `mirabase group list web-team` prints the Space id:
+
+```bash
+git clone --depth 1 https://github.com/mirabase/skills ~/.local/share/mirabase-skills
+node ~/.local/share/mirabase-skills/bin/mirabase-team.mjs assign --role coder --space col_... --api-url "$MIRABASE_API_URL" --dir ~/code/web
+```
+
+For Mirabase Cloud, use `--api-url https://api.mirabase.io`. The script writes its own MCP entry for Claude Code, and stops when the folder's `.mcp.json` has one from `--connect claude-code`. Leave out that option for a folder that uses the script, or add `--mcp none` and start Claude Code with `mirabase group run`.
 
 ## Reviews
 

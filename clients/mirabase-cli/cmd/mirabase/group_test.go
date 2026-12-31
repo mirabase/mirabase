@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -164,10 +165,10 @@ func keyFileOf(space, agent string) string {
 func TestGroupCreateShowsThePlanThenMakesItOnce(t *testing.T) {
 	s := newGroupServer(t)
 	args := []string{"create", "web-team", "--agents", "planner:lead,coder,auditor:reader"}
-	for _, extra := range []string{"", "--dry-run"} {
-		printed := mustGroup(t, append(args, strings.Fields(extra)...)...)
-		if !strings.Contains(printed, "ext:web-team: will be made") || !strings.Contains(printed, "planner") {
-			t.Fatalf("no plan:\n%s", printed)
+	for extra, want := range map[string]int{"": 1, "--dry-run": 0} {
+		printed, code, err := group(t, append(args, strings.Fields(extra)...)...)
+		if !strings.Contains(printed, "ext:web-team: will be made") || !strings.Contains(printed, "planner") || code != want {
+			t.Fatalf("code %d, %v, want %d and a plan:\n%s", code, err, want, printed)
 		}
 	}
 	if len(s.writes) != 0 {
@@ -266,9 +267,8 @@ func TestGroupRemoveAndRevokeKeepContentAndOthers(t *testing.T) {
 	s.keys = append(s.keys, api.APIKey{ID: "key_lin", PrincipalID: "prn_lin", Name: "Lin"},
 		api.APIKey{ID: "key_other", PrincipalID: "prn_3", Name: "elsewhere", AllowedSpaceIds: []string{"col_2"}})
 
-	mustGroup(t, "remove", "web-team", "coder")
-	if len(s.working()) != 6 {
-		t.Fatal("remove changed something without --yes")
+	if _, code, err := group(t, "remove", "web-team", "coder"); code != 1 || !strings.Contains(err.Error(), "--yes") || len(s.working()) != 6 {
+		t.Fatalf("without --yes: code %d, %v, keys %v", code, err, s.working())
 	}
 	mustGroup(t, "remove", "web-team", "coder", "--yes")
 	if _, err := os.Stat(keyFileOf("col_1", "coder")); !os.IsNotExist(err) {
@@ -289,11 +289,162 @@ func TestGroupRemoveAndRevokeKeepContentAndOthers(t *testing.T) {
 			t.Fatalf("the Space was deleted: %s", w)
 		}
 	}
+	// Nobody left to take out, and somebody can still use the Space: that is said, and it is no success.
+	for _, args := range [][]string{{"revoke", "web-team"}, {"remove", "web-team", "coder"}} {
+		if _, code, err := group(t, append(args, "--yes")...); code != 1 || !strings.Contains(err.Error(), "Lin (editor)") {
+			t.Fatalf("%v: code %d, %v", args, code, err)
+		}
+	}
+	s.members["col_1"] = []api.SpaceMember{{PrincipalID: "prn_me", Role: "owner"}}
 	if printed := mustGroup(t, "revoke", "web-team", "--yes"); !strings.Contains(printed, "Nothing to do") {
 		t.Fatalf("a second revoke:\n%s", printed)
 	}
 	if printed := mustGroup(t, "list"); strings.Contains(printed, "web-team") || !strings.Contains(printed, "docs") {
 		t.Fatalf("list:\n%s", printed)
+	}
+}
+
+// Whoever cuts off a leaked key must not be told that it is done while it works.
+func TestGroupEndsAccessWhateverWasRenamed(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(s *groupServer)
+		ref    string
+	}{
+		"the Space":            {func(s *groupServer) { s.spaces[0].ExternalID = "alpha2" }, "alpha2"},
+		"the Space, by its id": {func(s *groupServer) { s.spaces[0].ExternalID = "alpha2" }, "col_1"},
+		"the agent":            {func(s *groupServer) { s.principals[0].DisplayName = "Lead one" }, "alpha"},
+		"the key":              {func(s *groupServer) { s.keys[0].Name = "old laptop" }, "alpha"},
+		"all three": {func(s *groupServer) {
+			s.spaces[0].ExternalID, s.principals[0].DisplayName, s.keys[0].Name = "alpha2", "Lead one", "old laptop"
+		}, "alpha2"},
+	} {
+		for _, here := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, key files here: %v", name, here), func(t *testing.T) {
+				start := func() *groupServer {
+					s := newGroupServer(t)
+					mustGroup(t, "create", "alpha", "--agents", "lead1:lead,coder", "--yes")
+					c.change(s)
+					if !here {
+						t.Setenv("MIRABASE_TEAM_HOME", filepath.Join(t.TempDir(), "team"))
+					}
+					return s
+				}
+				// Without a key file, a key that was renamed too cannot be told from one that somebody else made.
+				unsure := !here && strings.Contains(start().keys[0].Name, "laptop")
+
+				s := start()
+				_, code, err := group(t, "remove", c.ref, "lead1", "--yes")
+				if got := s.working(); unsure {
+					if code != 1 || !strings.Contains(err.Error(), "no access was ended") || !strings.Contains(err.Error(), s.principals[0].DisplayName+" (editor)") {
+						t.Errorf("remove: code %d, %v", code, err)
+					}
+				} else if code != 0 || !slices.Equal(got, []string{"key_2"}) {
+					t.Errorf("remove: code %d, %v; working keys %v", code, err, got)
+				}
+
+				s = start()
+				_, code, err = group(t, "revoke", c.ref, "--yes")
+				if got := s.working(); unsure {
+					if code != 1 || !strings.Contains(err.Error(), "still with access: "+s.principals[0].DisplayName) || !slices.Equal(got, []string{"key_1"}) {
+						t.Errorf("revoke: code %d, %v; working keys %v", code, err, got)
+					}
+				} else if code != 0 || len(got) != 0 {
+					t.Errorf("revoke: code %d, %v; working keys %v", code, err, got)
+				}
+			})
+		}
+	}
+}
+
+func TestGroupKnowsARenamedAgentAndSpace(t *testing.T) {
+	s := newGroupServer(t)
+	mustGroup(t, "create", "alpha", "--agents", "lead1:lead,coder", "--yes")
+	// The new name of one is the old name of the other: the group's own names count.
+	s.principals[0].DisplayName, s.principals[1].DisplayName = "coder", "Bob\x1b[2J"
+	before := len(s.writes)
+	if printed := mustGroup(t, "create", "alpha", "--agents", "lead1,coder", "--yes"); !strings.Contains(printed, "Nothing to do.") || len(s.writes) != before {
+		t.Fatalf("a second run changed %v:\n%s", s.writes[before:], printed)
+	}
+	if printed := mustGroup(t, "list", "alpha"); !strings.Contains(printed, "lead1 (now named coder)") || strings.Contains(printed, "\x1b") {
+		t.Fatalf("list:\n%q", printed)
+	}
+	if printed := mustGroup(t, "remove", "alpha", "coder", "--yes"); !slices.Equal(s.working(), []string{"key_1"}) || strings.Contains(printed, "\x1b") {
+		t.Fatalf("working keys %v\n%q", s.working(), printed)
+	}
+
+	s.spaces[0].ExternalID = "alpha2"
+	if printed := mustGroup(t, "list"); !strings.Contains(printed, "alpha2") || !strings.Contains(printed, "lead1") {
+		t.Fatalf("list:\n%s", printed)
+	}
+	mustGroup(t, "create", "alpha2", "--agents", "lead1", "--yes")
+	if k, err := readGroupKey(keyFileOf("col_1", "lead1")); err != nil || k.space != "ext:alpha2" || k.token != "mb_live_token_of_key_1" || len(s.working()) != 1 {
+		t.Fatalf("key file %+v, %v; working keys %v", k, err, s.working())
+	}
+	mustGroup(t, "run", "alpha2", "lead1", "--", "true")
+}
+
+func TestGroupAfterItsSpaceWasDeleted(t *testing.T) {
+	s := newGroupServer(t)
+	mustGroup(t, "create", "four", "--agents", "a,b", "--yes")
+	other := keyFileOf("col_1", "c")
+	if err := writeGroupKey(groupKey{file: other, agent: "c", token: "x", url: s.url, space: "ext:four", keyID: "key_of_another_account", expires: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	s.spaces[0] = api.Space{ID: "col_0", ExternalID: "gone"} // the server keeps the keys of a deleted Space
+	mustGroup(t, "create", "four", "--agents", "a", "--yes")
+	if got := s.working(); !slices.Equal(got, []string{"key_3"}) {
+		t.Fatalf("working keys %v, want the new one only", got)
+	}
+	mustGroup(t, "run", "four", "a", "--", "true")
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("a key file of another account was removed: %v", err)
+	}
+
+	// Deleted and not made again: revoke clears it, by name on this computer and on another one.
+	for _, home := range []string{os.Getenv("MIRABASE_TEAM_HOME"), filepath.Join(t.TempDir(), "team")} {
+		t.Setenv("MIRABASE_TEAM_HOME", home)
+		s.keys[2].RevokedAt = ""
+		s.spaces[1] = api.Space{ID: "col_00", ExternalID: "gone too"}
+		mustGroup(t, "revoke", "four", "--yes")
+		if got := s.working(); len(got) != 0 {
+			t.Fatalf("working keys %v", got)
+		}
+		if _, err := os.Stat(keyFileOf("col_2", "a")); !os.IsNotExist(err) {
+			t.Fatalf("the key file is still there: %v", err)
+		}
+	}
+	if _, code, err := group(t, "revoke", "four", "--yes"); code != 1 || !strings.Contains(err.Error(), "no Space") {
+		t.Fatalf("code %d, %v", code, err)
+	}
+}
+
+func TestGroupRunWithOneNameForTwoSpaces(t *testing.T) {
+	s := newGroupServer(t)
+	mustGroup(t, "create", "alpha", "--agents", "a", "--yes")
+	s.spaces[0].ExternalID = "beta"
+	mustGroup(t, "create", "alpha", "--agents", "a", "--yes")
+	if len(s.working()) != 2 {
+		t.Fatalf("working keys %v: the renamed Space is still there", s.working())
+	}
+	if _, code, err := group(t, "run", "alpha", "a", "--", "true"); code != 1 || !strings.Contains(err.Error(), "col_1, col_2") || strings.Contains(err.Error(), "MIRABASE_API_URL") {
+		t.Fatalf("code %d, %v", code, err)
+	}
+	// The name in the key file is out of date; the id is not.
+	mustGroup(t, "run", "col_1", "a", "--", "sh", "-c", `[ "$MIRABASE_SPACE" = col_1 ]`)
+}
+
+func TestGroupKeyFolderOthersCanWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no modes")
+	}
+	s := newGroupServer(t)
+	s.spaces = []api.Space{{ID: "col_1", ExternalID: "web-team"}}
+	dir := filepath.Dir(keyFileOf("col_1", "a"))
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.Chmod(dir, 0o777)); err != nil {
+		t.Fatal(err)
+	}
+	if _, code, err := group(t, "create", "web-team", "--agents", "a", "--yes"); code != 1 || !strings.Contains(err.Error(), "chmod 700") || len(s.working()) != 0 {
+		t.Fatalf("code %d, %v, working keys %v", code, err, s.working())
 	}
 }
 

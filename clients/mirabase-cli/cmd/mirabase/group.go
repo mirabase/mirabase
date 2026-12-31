@@ -97,11 +97,21 @@ func groupKeyName(space *api.Space, agent string) string {
 }
 
 type groupAgent struct {
+	// name is what the group calls the agent. It stays when the agent is renamed on the server.
+	name      string
 	principal api.Principal
 	member    api.SpaceMember
 	// live are the group's keys that still work; otherKeys counts working keys it has besides them.
 	live      []api.APIKey
 	otherKeys int
+}
+
+// label is the agent's name, with the one the server shows now when that is another.
+func (a *groupAgent) label() string {
+	if a.principal.DisplayName == a.name {
+		return a.name
+	}
+	return fmt.Sprintf("%s (now named %s)", a.name, cell(a.principal.DisplayName))
 }
 
 func (a *groupAgent) role() string {
@@ -125,18 +135,52 @@ type groupState struct {
 	ref    string
 	space  *api.Space
 	agents []*groupAgent
-	// others can use the Space and are not of the group, its owner included; guests counts them without the owner.
-	others []string
-	guests int
+	keys   []api.APIKey
+	// owner and guests can use the Space and are not of the group. unsure are the guests with a key for this Space only,
+	// as the group's agents have, that nothing shows to be the group's.
+	owner, guests, unsure []string
 }
 
 func (g *groupState) agent(name string) *groupAgent {
 	for _, a := range g.agents {
-		if a.principal.DisplayName == name {
+		if a.name == name {
 			return a
 		}
 	}
 	return nil
+}
+
+func (g *groupState) others() string {
+	return cell(strings.Join(slices.Concat(g.owner, g.guests), ", "))
+}
+
+// agentOfKey is the name of the agent a key of the group in this Space was made for, "" for another key. Names on the
+// server can change: the agent's, the key's and the Space's. What a key opens cannot be widened, so it opens this Space
+// only; and either a key file on this computer has its id (local), or its name still ends as groupKeyName made it.
+func agentOfKey(k api.APIKey, spaceID string, local map[string]string) string {
+	if !slices.Equal(k.AllowedSpaceIds, []string{spaceID}) {
+		return ""
+	}
+	if name := local[k.ID]; name != "" {
+		return name
+	}
+	if at := strings.LastIndex(k.Name, "/"); at > 0 && agentNamePattern.MatchString(k.Name[at+1:]) {
+		return k.Name[at+1:]
+	}
+	return ""
+}
+
+// localKeys are the keys of a Space that this computer has files of: key id -> agent.
+func localKeys(home, spaceID string) map[string]string {
+	out := map[string]string{}
+	files, _ := filepath.Glob(filepath.Join(home, spaceID, "*.env"))
+	for _, file := range files {
+		// Also a file whose mode is too open: it says which key it is all the same.
+		if k, _ := readGroupKey(file); k != nil && k.keyID != "" {
+			out[k.keyID] = k.agent
+		}
+	}
+	return out
 }
 
 func keyWorks(k api.APIKey, now time.Time) bool {
@@ -148,14 +192,19 @@ func keyWorks(k api.APIKey, now time.Time) bool {
 }
 
 // loadGroup reads the group. Its space is nil when the Space does not exist.
-func loadGroup(ctx context.Context, c *api.Client, ref string) (*groupState, error) {
+func loadGroup(ctx context.Context, c *api.Client, ref, home string) (*groupState, error) {
 	g := &groupState{ref: ref}
 	space, err := c.GetSpace(ctx, ref)
-	if api.StatusOf(err) == http.StatusNotFound {
-		return g, nil
-	}
-	if err != nil {
+	if err != nil && api.StatusOf(err) != http.StatusNotFound {
 		return nil, groupRefused(err)
+	}
+	keys, failed := c.ListKeys(ctx)
+	if failed != nil {
+		return nil, groupRefused(failed)
+	}
+	g.keys = keys
+	if err != nil {
+		return g, nil
 	}
 	if space.IsDefault {
 		return nil, fmt.Errorf("%s is somebody's default Space, with their own notes: a group needs a Space of its own", ref)
@@ -169,11 +218,8 @@ func loadGroup(ctx context.Context, c *api.Client, ref string) (*groupState, err
 	if err != nil {
 		return nil, groupRefused(err)
 	}
-	keys, err := c.ListKeys(ctx)
-	if err != nil {
-		return nil, groupRefused(err)
-	}
 	now := time.Now()
+	local := localKeys(home, space.ID)
 	for _, m := range members {
 		at := slices.IndexFunc(principals, func(p api.Principal) bool { return p.ID == m.PrincipalID })
 		p := api.Principal{ID: m.PrincipalID}
@@ -181,29 +227,38 @@ func loadGroup(ctx context.Context, c *api.Client, ref string) (*groupState, err
 			p = principals[at]
 		}
 		a := &groupAgent{principal: p, member: m}
-		marked := false
+		alike := false
 		for _, k := range keys {
 			if k.PrincipalID != p.ID {
 				continue
 			}
-			ours := k.Name == groupKeyName(space, p.DisplayName) && slices.Equal(k.AllowedSpaceIds, []string{space.ID})
-			marked = marked || ours
+			name := agentOfKey(k, space.ID, local)
+			// A key file here outweighs the name of another key.
+			if name != "" && (a.name == "" || local[k.ID] != "") {
+				a.name = name
+			}
 			switch {
 			case !keyWorks(k, now):
-			case ours:
+			case name != "":
 				a.live = append(a.live, k)
 			default:
 				a.otherKeys++
+				alike = alike || slices.Equal(k.AllowedSpaceIds, []string{space.ID})
 			}
 		}
-		if p.Kind == "agent" && !p.Removed && marked {
+		if p.Kind == "agent" && !p.Removed && a.name != "" {
 			g.agents = append(g.agents, a)
 			continue
 		}
-		if m.Role != "owner" {
-			g.guests++
+		if m.Role == "owner" {
+			g.owner = append(g.owner, "the Space's owner, "+cmp.Or(p.DisplayName, p.ID))
+			continue
 		}
-		g.others = append(g.others, fmt.Sprintf("%s (%s)", cmp.Or(p.DisplayName, p.ID), m.Role))
+		who := fmt.Sprintf("%s (%s)", cmp.Or(p.DisplayName, p.ID), m.Role)
+		g.guests = append(g.guests, who)
+		if alike {
+			g.unsure = append(g.unsure, who)
+		}
 	}
 	return g, nil
 }
@@ -219,9 +274,95 @@ func groupRefused(err error) error {
 	return err
 }
 
+// deadSpace is a deleted Space that had this group's name or id, with what is left of its group.
+type deadSpace struct {
+	id    string
+	keys  []api.APIKey // still work, though they open nothing any more
+	files []string
+}
+
+// deadSpaces finds them by the key files on this computer and by the names of the keys. Only keys of this account count.
+func deadSpaces(ctx context.Context, c *api.Client, g *groupState, home string) ([]deadSpace, error) {
+	files := map[string][]string{} // Space id -> key files
+	ids := []string{}
+	note := func(id string) {
+		if !slices.Contains(ids, id) && (g.space == nil || g.space.ID != id) {
+			ids = append(ids, id)
+		}
+	}
+	all, _ := filepath.Glob(filepath.Join(home, "*", "*.env"))
+	for _, file := range all {
+		k, _ := readGroupKey(file)
+		if k == nil || !k.isOf(g.ref) || !slices.ContainsFunc(g.keys, func(known api.APIKey) bool { return known.ID == k.keyID }) {
+			continue
+		}
+		files[k.spaceID()] = append(files[k.spaceID()], file)
+		note(k.spaceID())
+	}
+	now := time.Now()
+	for _, k := range g.keys {
+		if len(k.AllowedSpaceIds) != 1 || !keyWorks(k, now) {
+			continue
+		}
+		id := k.AllowedSpaceIds[0]
+		if agent := agentOfKey(k, id, nil); agent != "" && (id == g.ref || "ext:"+strings.TrimSuffix(k.Name, "/"+agent) == g.ref) {
+			note(id)
+		}
+	}
+	var out []deadSpace
+	for _, id := range ids {
+		if _, err := c.GetSpace(ctx, id); err == nil {
+			continue
+		} else if api.StatusOf(err) != http.StatusNotFound {
+			return nil, groupRefused(err)
+		}
+		dead := deadSpace{id: id, files: files[id]}
+		local := localKeys(home, id)
+		for _, k := range g.keys {
+			if keyWorks(k, now) && agentOfKey(k, id, local) != "" {
+				dead.keys = append(dead.keys, k)
+			}
+		}
+		if len(dead.keys)+len(dead.files) > 0 {
+			out = append(out, dead)
+		}
+	}
+	return out, nil
+}
+
+func describeDead(tio groupIO, dead []deadSpace) {
+	for _, d := range dead {
+		fmt.Fprintf(tio.out, "  Space %s was deleted: %d of its keys end, and %d key files on this computer are removed\n", cell(d.id), len(d.keys), len(d.files))
+	}
+}
+
+func clearDead(ctx context.Context, c *api.Client, tio groupIO, dead []deadSpace) error {
+	for _, d := range dead {
+		for _, k := range d.keys {
+			if _, err := c.RevokeKey(ctx, k.ID); err != nil {
+				return fmt.Errorf("the key %s of the deleted Space %s was not ended: %w", cell(k.ID), cell(d.id), groupRefused(err))
+			}
+		}
+		for _, file := range d.files {
+			if err := os.Remove(file); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(tio.out, "  Space %s: its keys and key files are gone\n", cell(d.id))
+	}
+	return nil
+}
+
 // groupKey is an agent's key file.
 type groupKey struct {
 	file, agent, token, url, space, keyID, expires string
+}
+
+func (k *groupKey) spaceID() string { return filepath.Base(filepath.Dir(k.file)) }
+
+// isOf says whether the file is of the group: made by this command, for the Space with this name or id.
+func (k *groupKey) isOf(ref string) bool {
+	return k.keyID != "" && (k.space == ref || k.spaceID() == ref)
 }
 
 func teamHome() (string, error) {
@@ -232,7 +373,8 @@ func teamHome() (string, error) {
 	return filepath.Join(home, ".config", "mirabase", "team"), err
 }
 
-// readGroupKey reads a key file; nil when there is none. The error names the file, never what it holds.
+// readGroupKey reads a key file; nil when there is none. The error names the file, never what it holds. A file that other
+// users can read comes back with an error.
 func readGroupKey(file string) (*groupKey, error) {
 	info, err := os.Lstat(file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -243,9 +385,6 @@ func readGroupKey(file string) (*groupKey, error) {
 	}
 	if !info.Mode().IsRegular() || info.Size() > 16<<10 {
 		return nil, fmt.Errorf("%s is not a key file", file)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("other users can read %s: run chmod 600 on it first", file)
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
@@ -258,6 +397,9 @@ func readGroupKey(file string) (*groupKey, error) {
 			*fields[name] = value
 		}
 	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return k, fmt.Errorf("other users can read %s: run chmod 600 on it first", file)
+	}
 	return k, nil
 }
 
@@ -267,6 +409,11 @@ func writeGroupKey(k groupKey) error {
 	dir := filepath.Dir(k.file)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	if info, err := os.Stat(dir); err != nil {
+		return err
+	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("other users can change files in %s: run chmod 700 on it first", dir)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
 		return err
@@ -323,16 +470,16 @@ type groupIO struct {
 	yes, dry bool
 }
 
-// agree asks before a change. It is false when nothing is to be changed.
-func (tio groupIO) agree(ctx context.Context) bool {
+// agree asks before a change. It is false when nothing is to be changed; with nobody to ask that is an error, so that a
+// script without --yes does not go on as if it was done.
+func (tio groupIO) agree(ctx context.Context) (bool, error) {
 	switch {
 	case tio.dry:
-		return false
+		return false, nil
 	case tio.yes:
-		return true
+		return true, nil
 	case !tio.terminal:
-		fmt.Fprintln(tio.out, "\nNothing was changed. Run again with --yes to make these changes.")
-		return false
+		return false, errors.New("nothing was changed, because there is no terminal to ask in. Run again with --yes to make these changes")
 	}
 	fmt.Fprint(tio.out, "\nMake these changes? [y/N] ")
 	answer := make(chan string, 1)
@@ -343,13 +490,13 @@ func (tio groupIO) agree(ctx context.Context) bool {
 	select {
 	case a := <-answer:
 		if a == "y" || a == "yes" {
-			return true
+			return true, nil
 		}
 	case <-ctx.Done():
 		fmt.Fprintln(tio.out)
 	}
 	fmt.Fprintln(tio.out, "Nothing was changed.")
-	return false
+	return false, nil
 }
 
 // groupSetup is what create and add were asked for.
@@ -369,6 +516,7 @@ type groupStep struct {
 	role *groupRole
 	have *groupAgent // nil: the agent is new
 	key  bool        // a key is issued
+	file *groupKey   // the key file is written again, for the Space's new name
 	line string
 }
 
@@ -395,7 +543,7 @@ func planAgents(g *groupState, s groupSetup, dir func(*api.Space) string) ([]gro
 		if have != nil {
 			step.role = roleNamed(have.role())
 			if w.role != "" && w.role != step.role.name {
-				problems = append(problems, fmt.Errorf("%s is a %s in this group already. To make it a %s, remove it and add it again", w.name, step.role.name, w.role))
+				problems = append(problems, fmt.Errorf("%s is a %s in this group already. To make it a %s, remove it and add it again. It is a new agent then: files it wrote before count as files of others", w.name, step.role.name, w.role))
 				continue
 			}
 		}
@@ -407,6 +555,9 @@ func planAgents(g *groupState, s groupSetup, dir func(*api.Space) string) ([]gro
 			step.key, step.line = true, "new key; the key it has now stops working"
 		case len(have.live) == 0:
 			step.key, step.line = true, "new key; it has none that works"
+		case here && local.space != spaceAddress(g.space):
+			local.space = spaceAddress(g.space)
+			step.file, step.line = local, "already set up; its key file gets the Space's new name"
 		case here:
 			step.line = "already set up, nothing to do"
 		default:
@@ -424,7 +575,7 @@ func setUpGroup(ctx context.Context, c *api.Client, e connect.Env, s groupSetup,
 		return err
 	}
 	dir := func(space *api.Space) string { return filepath.Join(home, space.ID) }
-	g, err := loadGroup(ctx, c, s.ref)
+	g, err := loadGroup(ctx, c, s.ref, home)
 	if err != nil {
 		return err
 	}
@@ -439,6 +590,10 @@ func setUpGroup(ctx context.Context, c *api.Client, e connect.Env, s groupSetup,
 	if err != nil {
 		return err
 	}
+	dead, err := deadSpaces(ctx, c, g, home)
+	if err != nil {
+		return err
+	}
 
 	name := strings.TrimPrefix(s.ref, "ext:")
 	fmt.Fprintf(tio.out, "Group %s on %s\n", name, c.BaseURL)
@@ -448,17 +603,18 @@ func setUpGroup(ctx context.Context, c *api.Client, e connect.Env, s groupSetup,
 		fmt.Fprintf(tio.out, "  Space %s: exists (%s), used as it is\n", s.ref, cell(g.space.Name))
 	}
 	rows := [][]string{}
-	pending := g.space == nil
+	pending := g.space == nil || len(dead) > 0
 	for _, step := range steps {
-		pending = pending || step.key
+		pending = pending || step.key || step.file != nil
 		rows = append(rows, []string{"  " + step.name, step.role.name, step.role.about, step.line})
 	}
 	if err := table(tio.out, rows); err != nil {
 		return err
 	}
-	if len(g.others) > 0 {
-		fmt.Fprintf(tio.out, "  Not of the group, and can use the Space too: %s\n", cell(strings.Join(g.others, ", ")))
+	if len(g.owner)+len(g.guests) > 0 {
+		fmt.Fprintf(tio.out, "  Not of the group, and can use the Space too: %s\n", g.others())
 	}
+	describeDead(tio, dead)
 	if slices.ContainsFunc(steps, func(step groupStep) bool { return step.key }) {
 		place := filepath.Join(home, "<Space id>")
 		if g.space != nil {
@@ -473,8 +629,8 @@ func setUpGroup(ctx context.Context, c *api.Client, e connect.Env, s groupSetup,
 		fmt.Fprintln(tio.out, "Nothing to do.")
 		return connectFailed(connected)
 	}
-	if !tio.agree(ctx) {
-		return nil
+	if ok, err := tio.agree(ctx); !ok {
+		return err
 	}
 
 	fmt.Fprintln(tio.out, "\nDone:")
@@ -484,7 +640,16 @@ func setUpGroup(ctx context.Context, c *api.Client, e connect.Env, s groupSetup,
 		}
 		fmt.Fprintf(tio.out, "  Space %s made\n", s.ref)
 	}
+	if err := clearDead(ctx, c, tio, dead); err != nil {
+		return err
+	}
 	for _, step := range steps {
+		if step.file != nil {
+			if err := writeGroupKey(*step.file); err != nil {
+				return err
+			}
+			fmt.Fprintf(tio.out, "  %s: %s\n", step.name, step.file.file)
+		}
 		if !step.key {
 			continue
 		}
@@ -562,35 +727,41 @@ func connectFailed(steps []connect.Step) error {
 	return nil
 }
 
-// leaveGroup takes agents out of the group: one, or all of them.
+// leaveGroup takes agents out of the group: one, or all of them. It succeeds only when it knows that their access ended.
 func leaveGroup(ctx context.Context, c *api.Client, ref, only string, tio groupIO) error {
 	home, err := teamHome()
 	if err != nil {
 		return err
 	}
-	g, err := loadGroup(ctx, c, ref)
+	g, err := loadGroup(ctx, c, ref, home)
 	if err != nil {
 		return err
 	}
-	if g.space == nil {
+	var dead []deadSpace
+	if only == "" {
+		if dead, err = deadSpaces(ctx, c, g, home); err != nil {
+			return err
+		}
+	}
+	if g.space == nil && len(dead) == 0 {
 		return fmt.Errorf("there is no Space %s that this management key can use", ref)
 	}
 	leaving := g.agents
 	if only != "" {
-		leaving = nil
-		for _, a := range g.agents {
-			if a.principal.DisplayName == only {
-				leaving = append(leaving, a)
+		called := func(name func(*groupAgent) string) (out []*groupAgent) {
+			for _, a := range g.agents {
+				if name(a) == only {
+					out = append(out, a)
+				}
 			}
+			return out
+		}
+		if leaving = called(func(a *groupAgent) string { return a.name }); len(leaving) == 0 {
+			leaving = called(func(a *groupAgent) string { return a.principal.DisplayName })
 		}
 	}
-	if len(leaving) == 0 {
-		if only != "" {
-			fmt.Fprintf(tio.out, "%s is not in the group. Nothing to do.\n", only)
-		} else {
-			fmt.Fprintln(tio.out, "No agent is in the group. Nothing to do.")
-		}
-		return nil
+	if len(leaving)+len(dead) == 0 {
+		return nobodyLeaves(g, only, tio)
 	}
 	fmt.Fprintf(tio.out, "Group %s on %s\n", strings.TrimPrefix(ref, "ext:"), c.BaseURL)
 	for _, a := range leaving {
@@ -598,37 +769,65 @@ func leaveGroup(ctx context.Context, c *api.Client, ref, only string, tio groupI
 		if a.otherKeys > 0 {
 			note += "; it keeps the keys it has for other places"
 		}
-		fmt.Fprintf(tio.out, "  %s: %s\n", a.principal.DisplayName, note)
+		fmt.Fprintf(tio.out, "  %s: %s\n", a.label(), note)
 	}
-	fmt.Fprintf(tio.out, "  Space %s and everything in it stay\n", ref)
-	if only == "" && len(g.others) > 0 {
-		fmt.Fprintf(tio.out, "  Not of the group, and can still use the Space: %s\n", cell(strings.Join(g.others, ", ")))
-		if g.guests > 0 {
+	describeDead(tio, dead)
+	if g.space != nil {
+		fmt.Fprintf(tio.out, "  Space %s and everything in it stay\n", ref)
+	}
+	if only == "" && len(g.owner)+len(g.guests) > 0 {
+		fmt.Fprintf(tio.out, "  Not of the group, and can still use the Space: %s\n", g.others())
+		if len(g.guests) > 0 {
 			fmt.Fprintf(tio.out, "  mirabase space access %s lists them and can end their access\n", ref)
 		}
 	}
-	if !tio.agree(ctx) {
-		return nil
+	if ok, err := tio.agree(ctx); !ok {
+		return err
 	}
 	fmt.Fprintln(tio.out, "\nDone:")
 	var failed []error
 	for _, a := range leaving {
-		name := a.principal.DisplayName
 		if err := removeFromGroup(ctx, c, g.space, a); err != nil {
-			failed = append(failed, fmt.Errorf("%s still has access: %w", name, groupRefused(err)))
+			failed = append(failed, fmt.Errorf("%s still has access: %w", a.label(), groupRefused(err)))
 			continue
 		}
-		fmt.Fprintf(tio.out, "  %s has no access any more\n", name)
-		file := filepath.Join(home, g.space.ID, name+".env")
+		fmt.Fprintf(tio.out, "  %s has no access any more\n", a.label())
+		file := filepath.Join(home, g.space.ID, a.name+".env")
 		local, err := readGroupKey(file)
-		if err == nil && local != nil && a.owns(local.keyID) {
+		if local != nil && a.owns(local.keyID) {
 			err = os.Remove(file)
 		}
 		if err != nil {
 			fmt.Fprintf(tio.out, "    its key file, which no longer opens anything, is still there: %v\n", err)
 		}
 	}
+	if err := clearDead(ctx, c, tio, dead); err != nil {
+		failed = append(failed, err)
+	}
+	if only == "" && len(g.unsure) > 0 {
+		failed = append(failed, fmt.Errorf("still with access: %s. Each has a key for this Space only, as the agents of a group have, and this command cannot tell whether it made it. If they are of the group, end their access: mirabase space access %s lists their ids", cell(strings.Join(g.unsure, ", ")), ref))
+	}
 	return errors.Join(failed...)
+}
+
+// nobodyLeaves is what remove and revoke say when they find nobody to take out. Somebody may be cutting off a leaked key:
+// unless only the owner is left, that is a failure which names who still has access.
+func nobodyLeaves(g *groupState, only string, tio groupIO) error {
+	still := slices.Clone(g.guests)
+	for _, a := range g.agents {
+		if len(a.live)+a.otherKeys > 0 {
+			still = append(still, a.label())
+		}
+	}
+	what := "no agent is in the group"
+	if only != "" {
+		what = only + " is not in the group"
+	}
+	if len(still) == 0 {
+		fmt.Fprintf(tio.out, "Nothing to do: %s, and only the Space's owner can use it.\n", what)
+		return nil
+	}
+	return fmt.Errorf("%s, so no access was ended. These can still use the Space: %s. mirabase space access %s lists their ids and can end their access", what, cell(strings.Join(still, ", ")), g.ref)
 }
 
 func removeFromGroup(ctx context.Context, c *api.Client, space *api.Space, a *groupAgent) error {
@@ -648,7 +847,7 @@ func listGroup(ctx context.Context, c *api.Client, ref string, tio groupIO) erro
 	if err != nil {
 		return err
 	}
-	g, err := loadGroup(ctx, c, ref)
+	g, err := loadGroup(ctx, c, ref, home)
 	if err != nil {
 		return err
 	}
@@ -662,22 +861,26 @@ func listGroup(ctx context.Context, c *api.Client, ref string, tio groupIO) erro
 		for _, k := range a.live {
 			ends, used = day(k.ExpiresAt), max(used, k.LastUsedAt)
 		}
-		if local, err := readGroupKey(filepath.Join(home, g.space.ID, a.principal.DisplayName+".env")); err == nil && local != nil && a.owns(local.keyID) {
+		if local, err := readGroupKey(filepath.Join(home, g.space.ID, a.name+".env")); err == nil && local != nil && a.owns(local.keyID) {
 			here = "yes"
 		}
-		rows = append(rows, []string{a.principal.DisplayName, a.role(), ends, day(used), here})
+		rows = append(rows, []string{a.label(), a.role(), ends, day(used), here})
 	}
 	if err := table(tio.out, rows); err != nil {
 		return err
 	}
-	if len(g.others) > 0 {
-		fmt.Fprintf(tio.out, "\nNot of the group, and can use the Space too: %s\n", cell(strings.Join(g.others, ", ")))
+	if len(g.owner)+len(g.guests) > 0 {
+		fmt.Fprintf(tio.out, "\nNot of the group, and can use the Space too: %s\n", g.others())
 	}
 	return nil
 }
 
-// listGroups finds the groups by the keys that work: each opens one Space and carries the Space's name and its agent's.
+// listGroups finds the groups by the keys that work.
 func listGroups(ctx context.Context, c *api.Client, tio groupIO) error {
+	home, err := teamHome()
+	if err != nil {
+		return err
+	}
 	spaces, err := c.ListSpaces(ctx)
 	if err != nil {
 		return groupRefused(err)
@@ -689,9 +892,9 @@ func listGroups(ctx context.Context, c *api.Client, tio groupIO) error {
 	rows := [][]string{{"GROUP", "AGENTS"}}
 	for i := range spaces {
 		var agents []string
+		local := localKeys(home, spaces[i].ID)
 		for _, k := range keys {
-			agent, ours := strings.CutPrefix(k.Name, groupKeyName(&spaces[i], ""))
-			if ours && keyWorks(k, time.Now()) && slices.Equal(k.AllowedSpaceIds, []string{spaces[i].ID}) && !slices.Contains(agents, agent) {
+			if agent := agentOfKey(k, spaces[i].ID, local); agent != "" && keyWorks(k, time.Now()) && !slices.Contains(agents, agent) {
 				agents = append(agents, agent)
 			}
 		}
@@ -720,11 +923,11 @@ func runAsAgent(ref, agent string, command []string) (int, error) {
 	var found []*groupKey
 	for _, file := range files {
 		k, err := readGroupKey(file)
+		if k == nil && err == nil || k != nil && !k.isOf(ref) {
+			continue
+		}
 		if err != nil {
 			return 1, err
-		}
-		if k == nil || k.keyID == "" || k.space != ref && filepath.Base(filepath.Dir(file)) != ref {
-			continue
 		}
 		found = append(found, k)
 	}
@@ -735,11 +938,21 @@ func runAsAgent(ref, agent string, command []string) (int, error) {
 	switch len(found) {
 	case 1:
 	case 0:
-		return 1, fmt.Errorf("this computer has no key of %s in the group %s: mirabase group list %s shows who is in it", agent, name, name)
+		return 1, fmt.Errorf("this computer has no key of %s in the group %s: mirabase group list %s shows who is in it. If it is one of them, mirabase group add %s %s --new-key makes a key for this computer and ends the one it has", agent, name, name, name, agent)
 	default:
+		if !slices.ContainsFunc(found, func(k *groupKey) bool { return k.url != found[0].url }) {
+			var ids []string
+			for _, k := range found {
+				ids = append(ids, k.spaceID())
+			}
+			return 1, fmt.Errorf("%s was the name of %d Spaces that this computer has keys for: %s. Name the one you mean by its id: mirabase group run <id> %s -- <command>. mirabase group revoke %s clears those that were deleted", name, len(ids), strings.Join(ids, ", "), agent, name)
+		}
 		return 1, fmt.Errorf("the group %s is on more than one server: set MIRABASE_API_URL to the one you mean", name)
 	}
 	k := found[0]
+	if spaceIDPattern.MatchString(ref) {
+		k.space = ref // the id holds when the Space got another name since
+	}
 	if end, err := time.Parse(time.RFC3339, k.expires); err == nil && !end.After(time.Now()) {
 		return 1, fmt.Errorf("the key of %s ended on %s: mirabase group add %s %s makes a new one", agent, day(k.expires), name, agent)
 	}
