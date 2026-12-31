@@ -31,7 +31,7 @@ mb = Mirabase()  # reads MIRABASE_API_KEY, and MIRABASE_API_URL (default https:/
 # wait_seconds holds the call until search finds the new memory (usually a few seconds), so recall can use it.
 mb.remember("Ada prefers short answers and ships on Fridays.", wait_seconds=10)
 found = mb.recall("How should I answer Ada?")
-print(found["text"])  # ready for a system prompt; found["citations"] say where each line came from
+print(found["text"])  # add it to the end of the user message; found["citations"] say where each line came from
 ```
 
 `mb.remember` accepts a string (stored directly as one memory) or a list of chat messages (stored as a

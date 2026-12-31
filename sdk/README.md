@@ -31,7 +31,7 @@ const mb = new Mirabase(); // reads MIRABASE_API_KEY, and MIRABASE_API_URL (defa
 // waitSeconds holds the call until search finds the new memory (usually a few seconds), so recall can use it.
 await mb.remember("Ada prefers short answers and ships on Fridays.", { waitSeconds: 10 });
 const { text, citations } = await mb.recall("How should I answer Ada?");
-console.log(text); // ready for a system prompt; citations say where each line came from
+console.log(text); // add it to the end of the user message; citations say where each line came from
 ```
 
 `mb.remember` accepts a string (stored directly as one memory) or an array of chat messages (stored as a
