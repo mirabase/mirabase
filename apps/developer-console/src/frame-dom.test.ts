@@ -328,6 +328,24 @@ test("the Space switcher: New Space for those who manage the team, Manage Spaces
   assert.ok(broken.calls.filter((call) => call === "listSpaces").length > before, "Retry reads again")
 })
 
+test("a modal dialog over the page does not close the switcher under it: the typed name is still there; a press beside it does", async () => {
+  const host = await mount(1440, { api: api() })
+  await click(host.querySelector(".x-space-button"))
+  await click(host.querySelector('[data-testid="space-new"]'))
+  const name = () => host.querySelector(".x-space-form input") as unknown as HTMLInputElement | null
+  await type(name() as unknown as HTMLInputElement, "Field notes")
+  const dialog = document.createElement("dialog")
+  dialog.setAttribute("open", "")
+  dialog.innerHTML = '<button type="button">Not now</button>'
+  document.body.append(dialog)
+  const inside = dialog.querySelector("button") as HTMLButtonElement
+  await act(async () => { inside.focus(); inside.dispatchEvent(new Event("pointerdown", { bubbles: true })) })
+  dialog.remove()
+  assert.equal(name()?.value, "Field notes")
+  await act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })) })
+  assert.equal(name(), null)
+})
+
 test("the page bar is the frame's: the page's title, count and actions are drawn in it, inside main", async () => {
   const host = await mount(1440)
   const bar = host.querySelector("main#main > header.x-pagebar") as unknown as HTMLElement

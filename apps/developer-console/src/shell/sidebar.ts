@@ -164,7 +164,8 @@ export function expiringKeys<T extends Pick<ApiKey, "expires_at" | "revoked_at">
 /**
  * A popover behind a button (the Space switcher, Help, the account menu): a press outside it closes it, and so does
  * the focus leaving it; Esc closes it and gives the focus back to the button. Returns the ref of the element that
- * holds both the button and the popover.
+ * holds both the button and the popover. A modal dialog that opens over the page is not outside it: what is typed in
+ * the popover is still there when the dialog is gone.
  */
 export function usePopover<T extends HTMLElement>(open: boolean, close: (refocus: boolean) => void): RefObject<T | null> {
   const root = useRef<T>(null)
@@ -173,8 +174,8 @@ export function usePopover<T extends HTMLElement>(open: boolean, close: (refocus
   useEffect(() => {
     if (!open) return
     const inside = (target: EventTarget | null): boolean => root.current !== null && target !== null && root.current.contains(target as Node)
-    const onPress = (event: Event) => { if (!inside(event.target)) latest.current(false) }
-    const onFocus = (event: FocusEvent) => { if (!inside(event.target)) latest.current(false) }
+    const over = (target: EventTarget | null): boolean => target instanceof Element && target.closest("dialog[open]") !== null
+    const leave = (event: Event) => { if (!inside(event.target) && !over(event.target)) latest.current(false) }
     const onKey = (event: KeyboardEvent) => {
       // An Escape that drops the candidates of an input method is not the popover's.
       if (event.key !== "Escape" || event.defaultPrevented || isComposing(event)) return
@@ -182,12 +183,12 @@ export function usePopover<T extends HTMLElement>(open: boolean, close: (refocus
       event.stopPropagation()
       latest.current(true)
     }
-    document.addEventListener("pointerdown", onPress, true)
-    document.addEventListener("focusin", onFocus)
+    document.addEventListener("pointerdown", leave, true)
+    document.addEventListener("focusin", leave)
     document.addEventListener("keydown", onKey, true)
     return () => {
-      document.removeEventListener("pointerdown", onPress, true)
-      document.removeEventListener("focusin", onFocus)
+      document.removeEventListener("pointerdown", leave, true)
+      document.removeEventListener("focusin", leave)
       document.removeEventListener("keydown", onKey, true)
     }
   }, [open])
