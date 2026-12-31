@@ -632,7 +632,7 @@
     "error.management_key_limit_reached": "已有 5 个管理 Key，请先吊销一个再新建。",
     "error.key_not_revealable": "此 Key 不可再次显示。重新签发后可再次显示。",
     "error.key_reveal_unavailable": "此部署不保存可再次显示的 Key。",
-    "error.recent_sign_in_required": "请重新登录后再显示此 Key。",
+    "error.recent_sign_in_required": "请重新登录，并在 15 分钟内重试此操作。",
     "nav.data": "数据",
     "nav.files": "文件",
     "nav.knowledge": "知识",

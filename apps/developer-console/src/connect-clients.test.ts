@@ -83,7 +83,7 @@ test("the Claude Code command adds the server for the user, not for one project"
   assert.ok(!command?.includes("Bearer"), "Cloud signs in; no key in the command")
   const selfHosted = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
   assert.ok(selfHosted?.includes("--scope user"))
-  assert.ok(selfHosted?.includes("'Authorization: Bearer ${MIRABASE_AGENT_KEY}'"))
+  assert.ok(selfHosted?.includes("'Authorization: Bearer ${MIRABASE_AGENT_AUTH}'"))
 })
 
 test("the Cursor and VS Code install links carry exactly the Cloud address and no key", () => {
@@ -169,8 +169,8 @@ test("no self-hosted command or step puts the deployment's root-key variable int
     assert.ok(!text.includes("MIRABASE_API_KEY"), `${client.id} must use the agent key's own variable`)
   }
   const code = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
-  assert.ok(code?.includes("'Authorization: Bearer ${MIRABASE_AGENT_KEY}'"))
-  assert.ok(connectGuide(connectClient("codex"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command?.includes("--bearer-token-env-var MIRABASE_AGENT_KEY"))
+  assert.ok(code?.includes("'Authorization: Bearer ${MIRABASE_AGENT_AUTH}'"))
+  assert.ok(connectGuide(connectClient("codex"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command?.includes("--bearer-token-env-var MIRABASE_AGENT_AUTH"))
 })
 
 test("the chooser in the README and the table in docs/mcp.md carry the keyless links themselves", () => {

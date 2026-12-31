@@ -5,6 +5,8 @@
 //   node scripts/check-installer-pin.mjs              check the pinned version
 //   node scripts/check-installer-pin.mjs 0.11.4       check another version (it fails: 0.11.4 has no --auth)
 //
+// The Mirabase skill the prompts download (`SKILL_URL`) is read too: the address must serve that file.
+//
 // Nothing from the package is run: it is downloaded with `npm pack --ignore-scripts` and its installer's text is read.
 // Also checked without the network: the pin is an exact final version and not newer than integrations/mcp. Needs
 // Node.js 24 (it imports the TypeScript source) and npm.
@@ -16,7 +18,7 @@ import { join } from 'node:path'
 const PACKAGE = '@mirabase/mcp'
 const ATTEMPTS = 3
 
-const { INSTALLER_VERSION } = await import(new URL('../src/agent-prompt.ts', import.meta.url).href)
+const { INSTALLER_VERSION, SKILL_URL } = await import(new URL('../src/agent-prompt.ts', import.meta.url).href)
 const version = process.argv[2] ?? INSTALLER_VERSION
 const spec = `${PACKAGE}@${version}`
 
@@ -70,10 +72,21 @@ async function checkNpm(work) {
   console.log(`${spec}: on npm, and its installer takes --auth`)
 }
 
+async function checkSkill() {
+  for (let attempt = 1; ; attempt += 1) {
+    const text = await fetch(SKILL_URL).then((answer) => (answer.ok ? answer.text() : ''), () => '')
+    if (text.startsWith('---\nname: mirabase\n')) break
+    if (attempt >= ATTEMPTS) fail(`${SKILL_URL} does not serve the Mirabase skill, which the console's prompts download`)
+    await new Promise((resolve) => { setTimeout(resolve, attempt * 5_000) })
+  }
+  console.log(`${SKILL_URL}: serves the skill`)
+}
+
 const work = mkdtempSync(join(tmpdir(), 'installer-pin-'))
 try {
   checkLocally()
   await checkNpm(work)
+  await checkSkill()
 } catch (error) {
   if (!(error instanceof PinError)) throw error
   console.error(`check-installer-pin: ${error.message}`)

@@ -5,8 +5,11 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 
+import { edition } from "#edition"
 import { createAccessApi, type AccessKey } from "../../access-api.ts"
 import { CAPABILITIES, isAwaitingApproval, KEY_REVEAL_FEATURE, managesTeam, type IssuedKey, type Space } from "../../api.ts"
+import { connectModeOf } from "../../connect-clients.ts"
+import { useMcpSignIn } from "../../features.ts"
 import { filterSpaces, MAX_KEY_SPACES, SPACE_SEARCH_FROM } from "../../connect-agent.ts"
 import { htmlLang, lookup, useI18n, useStrings } from "../../i18n.ts"
 import { draftIsValid } from "../../metadata-scope.ts"
@@ -16,10 +19,12 @@ import { Skeleton } from "../../ui.tsx"
 import { isComposing } from "../../x/composing.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { Inspector, useMayLeave } from "../../x/Inspector.tsx"
+import { useAddress } from "../../x/open.ts"
 import { RadioGroup } from "../../x/RadioGroup.tsx"
 import { phoneNow } from "../../x/use-phone.ts"
 import { newKeyInput } from "../KeyPanels.tsx"
 import { emptyScopeRow, scopeDraft, ScopeFields, scopeOfRows, ScopeSummary, type ScopeRow } from "../KeyScope.tsx"
+import { connectPatch } from "./address.ts"
 import { accessText, CopiedContext, CreatedMeta, KeyWarning, OpenDocs, Secret, useKeyShownOnce } from "./connect-parts.tsx"
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { NewKeyProps } from "./contract.ts"
@@ -63,13 +68,13 @@ export function NewKey(props: NewKeyProps) {
     <section className="x-con-panel" aria-label={s("newKey.title")} data-replace={replace} data-from={from}>{children}</section>
   )
 
-  if (!allowed) return <Inspector icon="key" title={s("newKey.title")}>{box(<p className="x-con-text">{s("keysDenied")}</p>)}</Inspector>
-
-  if (issued !== undefined) return (
-    <Created {...props} issued={issued} box={box} />
-  )
+  if (!allowed) return <Inspector icon="key" title={s("newKey.title")}>{box(<><p className="x-con-text">{s("keysDenied")}</p><SignInOffer api={api} /></>)}</Inspector>
 
   const key = base.state === "found" ? base.key : undefined
+  if (issued !== undefined) return (
+    <Created {...props} issued={issued} replacedKeyId={replace === undefined ? undefined : key?.id} box={box} />
+  )
+
   return (
     <Inspector
       icon="key" title={s("newKey.title")}
@@ -84,6 +89,7 @@ export function NewKey(props: NewKeyProps) {
         ? <div aria-busy="true"><Skeleton height={28} /><Skeleton height={120} /></div>
         : (
           <>
+            {baseId === undefined && <SignInOffer api={api} />}
             {key !== undefined && replace !== undefined && <p className="x-con-text">{s("form.replace")}</p>}
             {base.state === "missing" && <p className="x-con-text" role="status">{s(base.cut ? "form.notListed" : "form.notFound")}</p>}
             {base.state === "failed" && (
@@ -104,9 +110,28 @@ export function NewKey(props: NewKeyProps) {
   )
 }
 
+/**
+ * The way past a key, shown exactly where the "Connect agent" panel of this edition offers sign-in: the shared panel
+ * asks the deployment (`Agents.tsx`), a panel of the edition's own (`LocalConnectPanel`) goes by the address.
+ */
+function SignInOffer({ api }: Pick<NewKeyProps, "api">) {
+  if (edition.ConnectPanel === undefined) return <AskedSignInOffer api={api} />
+  return connectModeOf(api.baseUrl) === "cloud" ? <SignInLine /> : null
+}
+
+function AskedSignInOffer({ api }: Pick<NewKeyProps, "api">) {
+  return useMcpSignIn(api) === true ? <SignInLine /> : null
+}
+
+function SignInLine() {
+  const s = useStrings(CONNECT_STRINGS)
+  const { set } = useAddress()
+  return <p className="x-con-text">{s("newKey.signIn")} <button type="button" className="x-link" onClick={() => { set(connectPatch("1")) }}>{s("newKey.signInOpen")}</button></p>
+}
+
 /** The key and setup instructions for a Space within its scope. */
-function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProps & {
-  readonly issued: IssuedKey; readonly box: (children: ReactNode) => ReactNode
+function Created({ api, session, onClose, onOpenAgent, issued, replacedKeyId, box }: NewKeyProps & {
+  readonly issued: IssuedKey; readonly replacedKeyId: string | undefined; readonly box: (children: ReactNode) => ReactNode
 }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
@@ -127,11 +152,11 @@ function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProp
         {box(
           <>
             <KeyWarning />
-            <Secret key={issued.id} token={issued.token} again={issued.revealable === true} />
+            <Secret key={issued.id} keyId={issued.id} token={issued.token} again={issued.revealable === true} />
             {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
             {issued.token !== undefined && (
               <FirstCall
-                api={api} apiUrl={api.baseUrl} spaceId={target} spaces={choices} keyId={issued.id}
+                api={api} apiUrl={api.baseUrl} spaceId={target} spaces={choices} keyId={issued.id} replacedKeyId={replacedKeyId}
                 canWrite={canRemember}
                 onOpenAgent={(what) => { key.release(issued.token); onOpenAgent(what) }}
               />
