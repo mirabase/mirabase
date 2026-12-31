@@ -6,7 +6,7 @@
  * principal. What a person's principal changed may be the person's own work, so it is given to no agent.
  */
 import { agentActionOf, isAgentWrite } from "../../agent-activity.ts"
-import type { SpaceActivity, SpaceChange } from "../../api.ts"
+import type { Space, SpaceActivity, SpaceChange } from "../../api.ts"
 import { isLive } from "../../key-owners.ts"
 import type { RequestLog } from "../../observe/types.ts"
 import type { TreeItem } from "../../space-data.ts"
@@ -55,8 +55,15 @@ export function laneOfPath(folders: Folders, path: string): string {
   return folder !== undefined && folders.shown.includes(folder) ? folder : REST
 }
 
-/** What a row may do in a Space; `undefined` where it does not reach it. */
-export function reachIn(row: AgentSource, read: AgentSourcesRead["read"], spaceId: string): Reach | undefined {
+/**
+ * What a row may do in a Space; `undefined` where it does not reach it. A person's agent reaches no more than the person
+ * does now, whatever was granted when it connected. The members of a Space include its owner, so a person missing from
+ * a list that was read has no access. `viewer`: whoever looks, and the Space as they have it, for a console that may
+ * not read the members.
+ */
+export function reachIn(
+  row: AgentSource, read: AgentSourcesRead["read"], spaceId: string, viewer?: { readonly principalId: string; readonly space?: Space | undefined },
+): Reach | undefined {
   const { access, agent, connection } = row
   if (row.status !== "active" || access.level === "none") return undefined
   const named = access.spaces === "all" ? undefined : access.spaces.find((space) => space.id === spaceId)
@@ -64,15 +71,19 @@ export function reachIn(row: AgentSource, read: AgentSourcesRead["read"], spaceI
   const own = agent === undefined || agent.spaces === "all" ? undefined : agent.spaces.find((space) => space.id === spaceId)
   if (own?.issue !== undefined) return undefined
   const principal = agent?.principal_id ?? connection?.principal_id
-  const member = read?.members.get(spaceId)?.find((item) => item.principal_id === principal)
+  const members = read?.members.get(spaceId)
+  const member = members?.find((item) => item.principal_id === principal)
+  if (members !== undefined && member === undefined) return undefined
+  const mine = members === undefined && principal !== undefined && principal === viewer?.principalId ? viewer.space : undefined
   const keys = agent?.keys.filter((key) => isLive(key) && (key.allowed_space_ids === undefined || key.allowed_space_ids.includes(spaceId)))
-  const reads = access.level === "read" || member?.role === "viewer" || own?.role === "viewer"
+  const reads = access.level === "read" || (member?.role ?? mine?.access_role) === "viewer" || own?.role === "viewer"
     || (keys !== undefined && !keys.some((key) => key.capabilities.includes("knowledge:write")))
-  const readRoot = named?.readRoot ?? member?.read_root
+  const readRoot = named?.readRoot ?? member?.read_root ?? mine?.read_root
+  const writeRoot = member?.write_root ?? mine?.write_root ?? named?.writeRoot
   return {
     level: reads ? "read" : access.level === "review" || own?.write_mode === "proposal" ? "review" : "write",
     ...(readRoot === undefined ? {} : { readRoot }),
-    ...(member?.write_root === undefined && named?.writeRoot === undefined ? {} : { writeRoot: member?.write_root ?? named?.writeRoot }),
+    ...(writeRoot === undefined ? {} : { writeRoot }),
   }
 }
 

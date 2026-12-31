@@ -70,6 +70,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
   key's name beside it.
+- Console: the lanes of the Agents page follow a person's current access. An agent of a person removed from the Space is
+  no longer drawn as reading and writing there, and one of a viewer is drawn as reading only.
 - Console: several connections of one client by the same person are one line on the Agents page. The line opens to each
   connection, with its own access, last use and end, and each can be revoked alone.
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time

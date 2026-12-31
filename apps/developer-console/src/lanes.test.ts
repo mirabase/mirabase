@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { AccessKey, SpaceMember } from "./access-api.ts"
-import type { SpaceActivity, SpaceChange } from "./api.ts"
+import type { Space, SpaceActivity, SpaceChange } from "./api.ts"
 import type { RequestLog } from "./observe/types.ts"
 import type { AgentSource, AgentSourcesRead } from "./pages/agents/contract.ts"
 import { changesOf, follow, foldersOf, laneLevel, laneOfPath, lastOf, meetingOf, reachIn, REST, topFolder, type Change, type Folders } from "./pages/agents/lanes.ts"
@@ -54,6 +54,18 @@ test("who does not reach the Space has no lanes", () => {
     agent("bot", {}, { spaces: [{ id: "s1", issue: "no_role" }] }),
   ]) assert.equal(reachIn(row, undefined, "s1"), undefined)
   assert.equal(laneLevel(undefined, FOLDERS, "eng"), undefined)
+})
+
+test("a person's agent reaches no more than the person does now", () => {
+  const mine = (level: string) => ({ ...agent("mcp", { kind: "signin", id: "con_1", access: { level, spaces: [{ id: "s1", name: "Docs" }] } as unknown as AgentSource["access"] }), agent: undefined, keys: [], connection: { id: "con_1", principal_id: "prn_me" } }) as unknown as AgentSource
+  const other = { principal_id: "prn_owner", role: "owner", write_mode: "direct" } as unknown as SpaceMember
+  assert.equal(reachIn(mine("write"), membersOf([other]), "s1"), undefined, "the person was removed from the Space")
+  assert.equal(reachIn(agent("bot", {}, { spaces: "all" }), membersOf([other]), "s1"), undefined, "an administrator who is not a member reads nothing there")
+  assert.equal(reachIn(mine("write"), undefined, "s1")?.level, "write", "the members were not read and the row is another person's")
+  const as = (space: Record<string, unknown>) => ({ principalId: "prn_me", space: { id: "s1", name: "Docs", ...space } as unknown as Space })
+  assert.deepEqual(reachIn(mine("write"), undefined, "s1", as({ access_role: "viewer", read_root: "/eng" })), { level: "read", readRoot: "/eng" })
+  assert.deepEqual(reachIn(mine("write"), undefined, "s1", as({ access_role: "editor", write_root: "/eng" })), { level: "write", writeRoot: "/eng" })
+  assert.equal(reachIn(mine("write"), undefined, "s1", { ...as({ access_role: "viewer" }), principalId: "prn_dana" })?.level, "write", "it says nothing about another person")
 })
 
 test("a change belongs to an agent by its own principal, its key or its sign-in; a person's change to nobody", () => {

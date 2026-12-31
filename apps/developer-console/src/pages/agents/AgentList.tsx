@@ -145,7 +145,7 @@ export function AgentList(p: AgentListProps) {
     const reach = new Map<string, Reach>()
     const last = new Map<string, Last>()
     for (const { item } of shown) {
-      const may = item === undefined ? undefined : reachIn(item, read?.read, lanes.spaceId)
+      const may = item === undefined ? undefined : reachIn(item, read?.read, lanes.spaceId, { principalId: self, space: read?.spaces.find((one) => one.id === lanes.spaceId) })
       if (item === undefined || may === undefined) continue
       reach.set(item.id, may)
       const did = lastOf(item, lanes.changes.get(item.id), lanes.logs, lanes.spaceId)
@@ -158,7 +158,7 @@ export function AgentList(p: AgentListProps) {
       for (let index = from ?? 0; index <= (to ?? -1); index += 1) joins.set(shown[index]?.id ?? "", index === from ? "start" : index === to ? "end" : "through")
     }
     return { reach, last, meeting, joins }
-  }, [lanes, shown, read])
+  }, [lanes, shown, read, self])
   useLaneMotion(box, lanes)
   const paused = useLivePaused()
   const feed = useLiveState()
