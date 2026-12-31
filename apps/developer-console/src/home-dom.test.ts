@@ -491,11 +491,130 @@ test("a memory row shows the part that changed and the old value struck; one tha
   assert.ok(second?.querySelector(".x-home-square"))
 })
 
+test("a memory timeout leaves files and failed uploads visible, then both parts recover", async () => {
+  const { ApiError } = await server.ssrLoadModule("/src/api.ts") as typeof import("./api.ts")
+  const base = engine()
+  let slow = true
+  const timeout = (): Promise<never> => Promise.reject(new ApiError(504, "deadline_exceeded", "deadline"))
+  const api = new Proxy(base, { get: (target, name: string) => {
+    if (slow && name === "memoriesEverywhere") return timeout
+    if (slow && name === "more") return (kind: string) => kind === "memories" ? timeout() : (target[name] as (what: string) => unknown)(kind)
+    return target[name]
+  } })
+  world.failed = [entry("f1", "/reports/q4.pdf", { knowledge: { state: "failed" } })]
+  world.memories = [memory("m1", "Ship on Friday")]
+  const host = await mount("owner", { api })
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
+  assert.equal(question(host).dataset["question"], "failed:f1")
+  assert.match(host.querySelector(".x-home-partial")?.textContent ?? "", /memor/i)
+  const warning = host.querySelector('[data-block="activity"] [role="alert"]')
+  assert.match(warning?.textContent ?? "", /memor/i)
+  assert.doesNotMatch(warning?.textContent ?? "", /narrow the search/i)
+  slow = false
+  await click(warning?.querySelector("button"))
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="memory"]'))
+  assert.equal(host.querySelector('[data-block="activity"] [role="alert"]'), null)
+  await click(host.querySelector(".x-home-partial button"))
+  assert.equal(host.querySelector(".x-home-partial"), null)
+})
+
+test("a slow memory list does not block files and cannot start a history read after leaving", async () => {
+  let finish: (value: unknown) => void = () => undefined
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "more" ? (kind: string) => (
+    kind === "memories" ? new Promise((resolve) => { finish = resolve }) : (target[name] as (what: string) => unknown)(kind)
+  ) : target[name] })
+  const host = await mount("owner", { api })
+  await settle(180)
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
+  assert.ok(host.querySelector('[data-block="activity"] [role="status"]'))
+  act(() => { root?.unmount() })
+  root = undefined
+  await act(async () => { finish({ items: [memory("m2", "Friday", { supersedes: "m1" })] }) })
+  assert.equal(calls.some((call) => call.startsWith("more:superseded(")), false)
+})
+
+test("optional history cannot hold back current changes", async () => {
+  world.memories = [memory("m2", "Friday", { supersedes: "m1" })]
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "more" ? (kind: string) => (
+    kind === "superseded" ? new Promise(() => {}) : (target[name] as (what: string) => unknown)(kind)
+  ) : target[name] })
+  const host = await mount("owner", { api })
+  await settle(180)
+  assert.deepEqual(keysOf(host), ["memory:m2", "file:e1"])
+  assert.equal(host.querySelector('[data-block="activity"] [role="status"]'), null)
+})
+
+test("a refresh keeps the old text of a memory while the history is read again", async () => {
+  world.memories = [memory("m2", "Returns are accepted within 45 days", { supersedes: "m1", created_at: ago(1) })]
+  world.superseded = [memory("m1", "Returns are accepted within 30 days", { status: "superseded" })]
+  let slow = false
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "more" ? (kind: string) => (
+    slow && kind === "superseded" ? new Promise(() => {}) : (target[name] as (what: string) => unknown)(kind)
+  ) : target[name] })
+  const host = await mount("owner", { api })
+  assert.equal(host.querySelector('[data-type="memory"] s')?.textContent, "30")
+  await quick(async () => {
+    slow = true
+    await reread()
+    await settle(250)
+    assert.equal(host.querySelector('[data-type="memory"] s')?.textContent, "30")
+  })
+})
+
+test("a refresh in which one list fails keeps the rows that list had", async () => {
+  world.memories = [memory("m1", "Ship on Friday")]
+  const host = await mount()
+  const had = keysOf(host)
+  assert.ok(had.includes("memory:m1") && had.includes("file:e1"))
+  await quick(async () => {
+    world.fail.add("more:memories")
+    await reread()
+    await settle(250)
+    assert.deepEqual(keysOf(host), had)
+    assert.match(host.querySelector('[data-block="activity"] [role="alert"]')?.textContent ?? "", /memor/i)
+  })
+})
+
+test("a file that changed does not keep the name of who changed it before", async () => {
+  const { mergeFeed } = await server.ssrLoadModule("/src/pages/home/Feed.tsx") as typeof import("./pages/home/Feed.tsx")
+  const lists = (entries: unknown[], more: object = {}) => ({ entries, memories: [], entriesComplete: true, memoriesComplete: true, superseded: [], actors: undefined, ...more }) as unknown as Parameters<typeof mergeFeed>[1]
+  const shown = lists([{ id: "a", updated_at: "1" }, { id: "b", updated_at: "1" }], { actors: new Map([["a", "Dana"], ["b", "Sam"]]) })
+  const merged = mergeFeed(shown, lists([{ id: "a", updated_at: "1" }, { id: "b", updated_at: "2" }], { enriching: true }))
+  assert.deepEqual([...merged.actors ?? []], [["a", "Dana"]])
+})
+
+test("a slow review check is pending, without a retry or an all-clear", async () => {
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "memoriesEverywhere" ? () => new Promise(() => {}) : target[name] })
+  const host = await mount("owner", { api })
+  await settle(2600)
+  assert.match(question(host).textContent ?? "", /loading/i)
+  assert.equal(button(question(host), "Retry"), undefined)
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
+})
+
+test("a file failure leaves recent memories visible, without a history read for new memories", async () => {
+  world.fail.add("more:entries")
+  world.memories = [memory("m1", "Ship on Friday")]
+  const host = await mount()
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="memory"]'))
+  assert.match(host.querySelector('[data-block="activity"] [role="alert"]')?.textContent ?? "", /file/i)
+  assert.equal(calls.some((call) => call.startsWith("more:superseded(")), false)
+})
+
+test("both feed sources failing cannot be mistaken for an empty Space", async () => {
+  world.fail.add("more:entries")
+  world.fail.add("more:memories")
+  const host = await mount()
+  assert.ok(host.querySelector('[data-block="activity"] [role="alert"] button'))
+  assert.equal(host.querySelector('[data-mode="setup"]'), null)
+})
+
 test("the feed that cannot be read says so with Retry, and reads again", async () => {
   world.fail.add("more:entries")
   const host = await mount()
   const alert = host.querySelector('[data-block="activity"] [role="alert"]')
-  assert.match(alert?.textContent ?? "", /more:entries is down/u)
+  assert.match(alert?.textContent ?? "", /File changes could not be loaded/u)
+  assert.equal(host.querySelector('[data-mode="setup"]'), null)
   world.fail.clear()
   await click(alert?.querySelector("button"))
   assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
@@ -524,6 +643,15 @@ test("needs that could not be read say so at once, and Retry reads them again", 
   await click(button(question(host), "Retry"))
   assert.deepEqual(await typesOf(host), ["memory"])
   assert.equal(host.querySelector(".x-home-partial"), null)
+})
+
+test("Home shares the frame's fresh read even when the review check timed out", async () => {
+  const shared = engine()
+  world.fail.add("memoriesEverywhere")
+  await needsStore.loadNeeds(shared as unknown as import("./shell/needs-store.ts").NeedsApi)
+  const host = await mount("owner", { api: shared })
+  assert.equal(calls.filter((call) => call.startsWith("memoriesEverywhere(")).length, 1)
+  assert.ok(button(question(host), "Retry"))
 })
 
 test("Home reads the needs once when it is first opened, and again when it is opened again", async () => {

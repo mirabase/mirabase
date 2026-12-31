@@ -14,6 +14,7 @@ import { useLeaveQuestion, useUnsavedWork } from "../../unsaved.ts"
 import { copyText } from "../../x/copy.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { useMayLeave } from "../../x/Inspector.tsx"
+import { useMaskedKey } from "../key-visibility.ts"
 import { CONNECT_STRINGS, type ConnectKey } from "./connect.strings.ts"
 import type { ConnectPanelProps } from "./contract.ts"
 import { lookAtKey, lookForSignIn, watchFirstRequest, type Seen, type WaitState } from "./first-request.ts"
@@ -96,7 +97,7 @@ export function NamedCode({ code, label }: { readonly code: string; readonly lab
 export function Secret({ token, again = false }: { readonly token: string | undefined; readonly again?: boolean }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t } = useI18n()
-  const [revealed, setRevealed] = useState(false)
+  const { revealed, display, toggle } = useMaskedKey(token)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { box.current?.focus() }, [])
   const lead = token === undefined ? t("keys.tokenMissing") : s(again ? "secret.again" : "secret.once")
@@ -105,8 +106,8 @@ export function Secret({ token, again = false }: { readonly token: string | unde
       <p className="x-con-text">{lead}</p>
       {token !== undefined && (
         <div className="x-con-secret-box">
-          <code tabIndex={0} role="region" aria-label={s("secret")}>{revealed ? token : "••••••••••••••••"}</code>
-          <button type="button" className="x-con-copy" aria-pressed={revealed} onClick={() => { setRevealed(!revealed) }}>{s(revealed ? "secret.hide" : "secret.show")}</button>
+          <code tabIndex={0} role="region" aria-label={s("secret")}>{display}</code>
+          <button type="button" className="x-con-copy" aria-pressed={revealed} onClick={toggle}>{s(revealed ? "secret.hide" : "secret.show")}</button>
           <CopyCode value={token} what={s("secret")} />
         </div>
       )}

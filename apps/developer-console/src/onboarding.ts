@@ -94,10 +94,8 @@ export function doneCount(progress: Progress): number {
   return STEPS.filter((step) => progress[step]).length
 }
 
-/**
- * The key made for a person's first program (Connect agent, the setup dialog): it can read, search, answer and write (no Space management, no
- * memory confirmation), expires in 90 days, and is named with the minute it was made so several are told apart.
- */
+export const DEFAULT_KEY_CAPABILITIES: readonly Capability[] = ["knowledge:read"]
+/** Connect agent uses this set only after the person chooses write access. */
 export const QUICKSTART_CAPABILITIES: readonly Capability[] = ["knowledge:read", "knowledge:answer", "knowledge:write"]
 export const QUICKSTART_KEY_DAYS = 90
 /** "Quickstart 2026-12-17 13:05" (the prefix `Quickstart ` is what finds an earlier one). */
@@ -109,11 +107,13 @@ export function keyStamp(now: Date): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
 }
 
-export function quickstartKey(actorId: string, now: Date = new Date()): NewKey {
+/** Older callers without a selected Space use the engine's reference for the issuer's default Space. */
+export function quickstartKey(actorId: string, now: Date = new Date(), spaceId = "default"): NewKey {
   return {
     actor_id: actorId,
     name: `${QUICKSTART_KEY_PREFIX}${keyStamp(now)}`,
-    grant_capabilities: QUICKSTART_CAPABILITIES,
+    grant_capabilities: DEFAULT_KEY_CAPABILITIES,
+    allowed_space_ids: [spaceId],
     expires_at: new Date(now.getTime() + QUICKSTART_KEY_DAYS * 86_400_000).toISOString(),
   }
 }

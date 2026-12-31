@@ -1,13 +1,20 @@
 // What needs a person (shell/needs-store.ts): one read for every Space, counts per Space that are true or marked as
-// lower bounds, failed files set aside left out, and nothing drawn from a read that failed. And the modal layer
+// lower bounds, failed files set aside left out, and independent reads for files and memories. And the modal layer
 // count (shell/modal-store.ts), by which the frame learns to make its sidebar and bar inert.
 import assert from "node:assert/strict"
 import { beforeEach, test } from "node:test"
 
 import { modalOpen, openModalLayer } from "./shell/modal-store.ts"
-import { loadNeeds, needCount, NEEDS_FRESH_MS, refreshNeeds, resetNeeds, watchTab, type NeedsApi } from "./shell/needs-store.ts"
+import { loadNeeds, needCount, NEEDS_FRESH_MS, needsNow, refreshNeeds, resetNeeds, watchTab, type NeedsApi } from "./shell/needs-store.ts"
 
 type Page = { data: unknown[]; next_cursor?: string }
+function delayedPage() {
+  let resolve!: (page: Page) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<Page>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+
 function api(failed: Page, review: Page) {
   const asked: unknown[] = []
   const client = {
@@ -47,11 +54,11 @@ test("failed files a person set aside are not counted; memories are", async () =
   assert.deepEqual(needCount(needs, "a", ["e1", "e3", "gone"]), { failed: { n: 1, exact: true }, review: { n: 1, exact: true } })
 })
 
-test("a read that fails draws nothing the first time and keeps the last counts afterwards", async () => {
+test("if both reads fail the first time, nothing is drawn; later the last counts stay, marked incomplete", async () => {
   let fail = true
   const client = {
     entriesEverywhere: async () => { if (fail) throw new Error("unreachable"); return { data: [entry("e1", "a")] } },
-    memoriesEverywhere: async () => ({ data: [] }),
+    memoriesEverywhere: async () => { if (fail) throw new Error("unreachable"); return { data: [] } },
   } as unknown as NeedsApi
   assert.equal(await loadNeeds(client), undefined, "unknown, not zero")
   fail = false
@@ -60,7 +67,156 @@ test("a read that fails draws nothing the first time and keeps the last counts a
   fail = true
   refreshNeeds()
   await tick()
-  assert.equal((await loadNeeds(client))?.failed.length, 1, "the counts stay as they were")
+  const kept = await loadNeeds(client)
+  assert.equal(kept?.failed.length, 1, "the counts stay as they were")
+  assert.equal(kept?.complete, false)
+  assert.equal(kept?.failedUnavailable, true)
+  assert.equal(kept?.reviewUnavailable, true)
+})
+
+test("files arrive while review is pending; a review failure leaves the files visible and Retry clears the error", async () => {
+  const delayed = delayedPage()
+  let retry = false
+  const client = {
+    entriesEverywhere: async () => ({ data: [entry("e1", "a")] }),
+    memoriesEverywhere: () => retry ? Promise.resolve({ data: [memory("m1", "a")] }) : delayed.promise,
+  } as unknown as NeedsApi
+  const loading = loadNeeds(client)
+  await tick()
+  const early = needsNow(client)
+  assert.equal(early?.failed[0]?.id, "e1")
+  assert.equal(early?.reviewPending, true)
+  assert.ok(!early?.reviewUnavailable)
+  assert.equal(early?.complete, false)
+  delayed.reject(new Error("timeout"))
+  const partial = await loading
+  assert.ok(partial)
+  assert.equal(partial.failed[0]?.id, "e1")
+  assert.ok(!partial.reviewPending)
+  assert.equal(partial.reviewUnavailable, true)
+  assert.equal(needCount(partial, "a").review.exact, false)
+  retry = true
+  const recovered = await loadNeeds(client)
+  assert.equal(recovered?.complete, true)
+  assert.ok(!recovered?.reviewUnavailable)
+  assert.equal(recovered?.review[0]?.id, "m1")
+})
+
+test("a refresh over complete lists keeps the exact counts until both lists arrived", async () => {
+  const delayed = delayedPage()
+  let again = false
+  const client = {
+    entriesEverywhere: async () => ({ data: again ? [entry("e1", "a"), entry("e2", "a")] : [entry("e1", "a")] }),
+    memoriesEverywhere: () => again ? delayed.promise : Promise.resolve({ data: [memory("m1", "a")] }),
+  } as unknown as NeedsApi
+  await loadNeeds(client)
+  again = true
+  const loading = loadNeeds(client)
+  await tick()
+  const during = needsNow(client)
+  assert.ok(during)
+  assert.equal(during.complete, true)
+  assert.ok(!during.reviewPending)
+  assert.deepEqual(needCount(during, "a"), { failed: { n: 1, exact: true }, review: { n: 1, exact: true } })
+  delayed.resolve({ data: [] })
+  const after = await loading
+  assert.ok(after)
+  assert.deepEqual(needCount(after, "a"), { failed: { n: 2, exact: true }, review: { n: 0, exact: true } })
+})
+
+test("memories arrive before files and stay current if a later file read fails", async () => {
+  const delayed = delayedPage()
+  let retry = false
+  const client = {
+    entriesEverywhere: () => { if (retry) throw new Error("timeout"); return delayed.promise },
+    memoriesEverywhere: async () => ({ data: [memory(retry ? "m2" : "m1", "a")] }),
+  } as unknown as NeedsApi
+  const loading = loadNeeds(client)
+  await tick()
+  const early = needsNow(client)
+  assert.equal(early?.review[0]?.id, "m1")
+  assert.equal(early?.failedPending, true)
+  assert.equal(early?.complete, false)
+  delayed.resolve({ data: [entry("e1", "a")] })
+  assert.equal((await loading)?.complete, true)
+  retry = true
+  const partial = await loadNeeds(client)
+  assert.equal(partial?.review[0]?.id, "m2")
+  assert.equal(partial?.failed[0]?.id, "e1")
+  assert.equal(partial?.failedUnavailable, true)
+  assert.equal(partial?.complete, false)
+})
+
+test("an empty successful list cannot turn an unavailable list into an exact zero", async () => {
+  const client = {
+    entriesEverywhere: async () => { throw new Error("timeout") },
+    memoriesEverywhere: async () => ({ data: [] }),
+  } as unknown as NeedsApi
+  const partial = await loadNeeds(client)
+  assert.ok(partial)
+  assert.equal(partial.failedUnavailable, true)
+  assert.ok(!partial.reviewUnavailable)
+  assert.equal(needCount(partial, "a").failed.exact, false)
+})
+
+test("Retry can recover while the other check is still pending, ignoring late results", async () => {
+  const held = delayedPage()
+  let attempt = 0
+  const client = {
+    entriesEverywhere: async () => { if (++attempt === 1) throw new Error("timeout"); return { data: [entry("ok", "a")] } },
+    memoriesEverywhere: () => attempt === 1 ? held.promise : Promise.resolve({ data: [memory("new", "a")] }),
+  } as unknown as NeedsApi
+  const earlier = loadNeeds(client)
+  await tick()
+  refreshNeeds()
+  refreshNeeds()
+  await tick()
+  assert.equal(attempt, 2)
+  assert.equal(needsNow(client)?.complete, true)
+  held.resolve({ data: [memory("obsolete", "a")] })
+  await earlier
+  assert.equal(needsNow(client)?.review[0]?.id, "new")
+})
+
+test("a hung source cannot block its replacement or contribute old counts when the new read is partial", async () => {
+  const delayed = delayedPage()
+  const old = {
+    entriesEverywhere: async () => ({ data: [entry("old", "a")] }),
+    memoriesEverywhere: () => delayed.promise,
+  } as unknown as NeedsApi
+  const current = {
+    entriesEverywhere: async () => { throw new Error("timeout") },
+    memoriesEverywhere: async () => ({ data: [memory("new", "a")] }),
+  } as unknown as NeedsApi
+  const loading = loadNeeds(old)
+  await tick()
+  const latest = await loadNeeds(current)
+  assert.equal(latest?.review[0]?.id, "new")
+  assert.deepEqual(latest?.failed, [])
+  assert.equal(latest?.failedUnavailable, true)
+  assert.equal(needsNow(old), undefined)
+  delayed.resolve({ data: [memory("late", "a")] })
+  assert.equal(await loading, undefined)
+  assert.equal(needsNow(current), latest)
+})
+
+test("reset isolates successive accounts even when the same client is reused and the old read finishes last", async () => {
+  const delayed = delayedPage()
+  let first = true
+  const client = {
+    entriesEverywhere: async () => ({ data: [entry(first ? "old" : "new", "a")] }),
+    memoriesEverywhere: () => first ? delayed.promise : Promise.resolve({ data: [] }),
+  } as unknown as NeedsApi
+  const loading = loadNeeds(client)
+  await tick()
+  resetNeeds()
+  first = false
+  const latest = await loadNeeds(client)
+  assert.equal(latest?.failed[0]?.id, "new")
+  delayed.reject(new Error("late failure"))
+  assert.equal(await loading, undefined)
+  assert.equal(needsNow(client), latest)
+  assert.equal(latest?.complete, true)
 })
 
 test("refresh reads again from the same API; reset drops the counts and the API", async () => {

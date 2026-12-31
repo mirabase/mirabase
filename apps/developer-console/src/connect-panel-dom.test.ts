@@ -1,7 +1,7 @@
 // "Connect agent" as a page draws it: the prompt first, a client's steps with the address alone where agents sign in, a
 // key of its own where they do not, and the line that waits for the first request.
 import assert from "node:assert/strict"
-import { act } from "react"
+import { act, createElement, type ComponentType } from "react"
 import { after, before, beforeEach, test } from "node:test"
 
 import type { AgentKeyRequest } from "./connect-agent.ts"
@@ -20,8 +20,8 @@ before(async () => {
 after(async () => { await kit.close() })
 beforeEach(() => { copied = [] })
 
-type Setup = { start?: string; signIn?: boolean; allowKey?: boolean; language?: Language; spaces?: unknown[]; keys?: string[]; issueError?: Error; own?: boolean; spacesFail?: boolean }
-async function open({ start = "1", signIn = false, allowKey = true, language = "en", spaces = [SPACE], keys = [], issueError, own = false, spacesFail = false }: Setup = {}) {
+type Setup = { routed?: boolean; noTarget?: boolean; start?: string; signIn?: boolean; allowKey?: boolean; language?: Language; spaces?: unknown[]; keys?: string[]; issueError?: Error; own?: boolean; spacesFail?: boolean }
+async function open({ routed, noTarget, start = "1", signIn = false, allowKey = true, language = "en", spaces = [SPACE], keys = [], issueError, own = false, spacesFail = false }: Setup = {}) {
   kit.reset(`/agents?connect=${start}`)
   const asked: AgentKeyRequest[] = []
   const calls = { issued: 0, closed: 0, opened: [] as unknown[] }
@@ -34,11 +34,16 @@ async function open({ start = "1", signIn = false, allowKey = true, language = "
     "GET /v2/oauth/connections": () => json({ data: connections.rows }),
   } })
   const props = {
-    ...PAGE_PROPS, api: engine.api, session: SESSION, spaceId: SPACE.id, start, signIn, allowKey,
+    ...PAGE_PROPS, api: engine.api, session: SESSION, spaceId: noTarget ? undefined : SPACE.id, start, signIn, allowKey,
     onClose: () => { calls.closed += 1 }, onIssued: () => { calls.issued += 1 }, onOpenAgent: (what: unknown) => { calls.opened.push(what) },
     ...(own ? {} : { issue: async (request: AgentKeyRequest) => { asked.push(request); if (issueError !== undefined) throw issueError; return { name: request.name, token: TOKEN, keyId: "key_new", personal: false } } }),
   }
-  const host = await kit.mount(language, ConnectPanel, props)
+  const { useAddress } = await kit.load<typeof import("./x/open.ts")>("/src/x/open.ts")
+  function RoutedPanel() {
+    const { params } = useAddress()
+    return createElement(ConnectPanel as ComponentType<typeof props>, { ...props, start: params.get("connect") ?? start })
+  }
+  const host = await kit.mount(language, routed ? RoutedPanel : ConnectPanel, props)
   const tile = (id: string) => host.querySelector(`[data-option="${id}"]`) as HTMLElement
   return { host, engine, asked, calls, log, connections, tile }
 }
@@ -230,6 +235,9 @@ test("Other agents: a key, then the variable, the first call and the wait", asyn
   await until("the Spaces", () => host.querySelector("select") !== null)
   await click(control("Create key", host))
   await until("the key", () => has("Show key", host))
+  const body = engine.bodies.find((item) => item.route === "POST /v2/api-keys")?.body as Record<string, unknown>
+  assert.deepEqual(body["grant_capabilities"], ["knowledge:read"])
+  assert.deepEqual(body["allowed_space_ids"], [SPACE.id])
   assert.equal(copied.length, 0)
   assert.deepEqual([...host.querySelectorAll(".x-con-step h3")].map((item) => item.textContent), ["Set the variable", "See what the key may do"])
   assert.ok(host.querySelector('[data-testid="first-request"]') !== null)
@@ -341,6 +349,31 @@ test("a member can use browser sign-in and the endpoint but cannot issue a new k
   assert.ok(engine.requests.every((request) => request.startsWith("GET ")))
 })
 
+test("a key without an active Space needs an explicit choice, even with a single default", async () => {
+  const { host, asked } = await open({ start: "other", noTarget: true, spaces: [{ ...SPACE, is_default: true }] })
+  await until("the Space selector", () => host.querySelector("select") !== null)
+  assert.equal(host.querySelector("select")?.value, "")
+  await click(control("Create key", host))
+  assert.deepEqual(asked, [])
+  await select(host, "Space", SPACE.id)
+  await click(control("Create key", host))
+  assert.deepEqual(asked.map(({ space_ids, role }) => [space_ids, role]), [[[SPACE.id], "viewer"]])
+})
+
+test("a write choice is specific to its Space and does not carry over when switching", async () => {
+  const { host, asked } = await open({ start: "other", spaces: [SPACE, { ...SPACE, id: "design", name: "Design" }] })
+  await until("the Space selector", () => host.querySelector("select") !== null)
+  await click(host.querySelector('[data-option="write"]')!)
+  await select(host, "Writes", "editor_confirm")
+  await select(host, "Space", "design")
+  assert.equal(host.querySelector('[data-option="read"]')?.getAttribute("aria-checked"), "true")
+  await click(host.querySelector('[data-option="write"]')!)
+  assert.equal(host.querySelectorAll("select")[1]?.value, "editor")
+  await select(host, "Space", SPACE.id)
+  await click(control("Create key", host))
+  assert.deepEqual(asked.map(({ space_ids, role }) => [space_ids, role]), [[[SPACE.id], "viewer"]])
+})
+
 test("a missing target never silently authorizes the default Space", async () => {
   const { host, asked } = await open({ start: "other", spaces: [{ ...SPACE, id: "replacement", is_default: true }] })
   await until("the unavailable Space", () => text(host).includes("The previous one is unavailable."))
@@ -381,14 +414,67 @@ test("both Universal MCP entry points preserve the same optional project setup a
     await click(control("Copy prompt for your agent", host))
     assert.doesNotMatch(copied.at(-1)!, /I opt in/u)
     await click(choice)
+    assert.match(text(host.querySelector(".x-con-prompt [role=status]")!), /only “Docs”.*clear “Limit access to read-only”.*“Write”/u)
     await click(control("Copy prompt for your agent", host))
     const prompt = copied.at(-1)!
     assert.match(prompt, /I opt in/u)
+    assert.match(prompt, /ask me before reauthorizing/u)
     assert.ok(prompt.includes(SPACE.id))
     assert.ok(prompt.includes("~/.agents/skills/mirabase/SKILL.md"))
     assert.doesNotMatch(prompt, /--host HOST|--host other/u)
     await click(control("Use an API key instead", host))
     assert.doesNotMatch(text(host), /only detects new sign-ins/u)
+    assert.doesNotMatch(text(host), /Limit access to read-only|ask me before reauthorizing/u)
     assert.deepEqual(asked, [])
   }
+})
+
+test("project memory explains the browser controls in the selected language", async () => {
+  for (const [language, guidance] of [
+    ["zh", /只选“Docs”.*取消勾选“仅授予只读权限”.*再勾选“写入”.*无需勾选“记忆”/u],
+    ["es", /solo «Docs».*desmarca «Limitar el acceso a solo lectura».*marca «Escritura».*«Memoria» sin marcar/u],
+  ] as const) {
+    const { host } = await open({ signIn: true, start: "codex", language })
+    await until("the Space name", () => text(host).includes(SPACE.name))
+    const checkbox = host.querySelector<HTMLInputElement>(".x-con-prompt input[type=checkbox]")!
+    assert.equal(checkbox.checked, false)
+    await click(checkbox)
+    assert.match(text(host.querySelector(".x-con-prompt [role=status]")!), guidance)
+    await click(checkbox)
+    assert.doesNotMatch(text(host), guidance)
+  }
+})
+
+test("memory consent guidance follows the Space, client and sign-in method", async () => {
+  const { host, tile, asked } = await open({ routed: true, signIn: true, start: "codex" })
+  const choice = () => host.querySelector<HTMLInputElement>(".x-con-prompt input[type=checkbox]")
+  const checkOff = () => {
+    assert.equal(choice()?.checked, false)
+    assert.doesNotMatch(text(host), /Limit access to read-only|I opt in/u)
+  }
+  checkOff()
+  await click(choice()!)
+  assert.match(text(host), /clear “Limit access to read-only”/u)
+  await click(tile("claude-code"))
+  assert.equal(host.querySelector(".x-con-panel")?.getAttribute("data-start"), "claude-code")
+  checkOff()
+  await click(choice()!)
+  await click(control("Use an API key instead", host))
+  assert.equal(choice(), null)
+  assert.equal(host.querySelector('[data-option="read"]')?.getAttribute("aria-checked"), "true")
+  await click(control("Sign in instead", host))
+  checkOff()
+  assert.deepEqual(asked, [])
+
+  const next = await open({ signIn: true, noTarget: true, spaces: [SPACE, { ...SPACE, id: "design", name: "Design" }] })
+  await until("the Space selector", () => next.host.querySelector(".x-con-prompt select") !== null)
+  await select(next.host, "Project memory (optional)", SPACE.id)
+  await click(next.host.querySelector(".x-con-prompt input[type=checkbox]")!)
+  await select(next.host, "Project memory (optional)", "design")
+  assert.equal(next.host.querySelector<HTMLInputElement>(".x-con-prompt input[type=checkbox]")?.checked, false)
+  assert.doesNotMatch(text(next.host), /Limit access to read-only|I opt in/u)
+  await click(next.host.querySelector(".x-con-prompt input[type=checkbox]")!)
+  await click(control("Copy prompt for your agent", next.host))
+  assert.match(copied.at(-1)!, /select only “design”/u)
+  assert.doesNotMatch(copied.at(-1)!, /col_1/u)
 })

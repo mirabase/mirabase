@@ -318,7 +318,7 @@ export function MemoryInspector({ api, session, space, features, id, parent, onS
     body = correcting ? <CorrectForm key={memory.id} api={api} memory={memory} onDone={leaveForm} onFailed={again} /> : (
       <>
         {/* A correction shows its new text, which Undo takes back; a confirmed or rejected memory its own, struck through. */}
-        <p className="x-mem-text" data-mark={settled === undefined || settled.newText !== undefined ? undefined : "settled"}>{settled?.newText ?? memory.text}</p>
+        <p className="x-mem-text" data-mark={settled?.verb === "reject" ? "settled" : undefined}>{settled?.newText ?? memory.text}</p>
         <p className="x-mem-state">
           {settled !== undefined ? (
             <>

@@ -1,7 +1,7 @@
 import { useId, useState } from "react"
 
 import skill from "../../../../../integrations/mcp/skills/mirabase/SKILL.md?raw"
-import { agentPrompt } from "../../agent-prompt.ts"
+import { agentPrompt, projectMemoryConsent } from "../../agent-prompt.ts"
 import type { McpToolChoice } from "../../mcp-toolsets.ts"
 import type { Space } from "../../api.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
@@ -33,7 +33,8 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
   const target = spaceId ?? (canChoose ? spaces?.find((space) => space.id === picked)?.id : undefined)
   const label = spaces?.find((space) => space.id === target)?.name || target
   const mayRemember = supported && canWrite && target !== undefined
-  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, expectedKeyId, client, tools, skill, projectMemory: mayRemember && optIn === target })
+  const projectMemory = mayRemember && optIn === target
+  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, expectedKeyId, client, tools, skill, projectMemory })
   const copied = result?.text === prompt ? result.ok : undefined
   return (
     <section className="x-con-prompt">
@@ -50,9 +51,12 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
       )}
       {mayRemember && (
         <label className="check">
-          <input type="checkbox" checked={optIn === target} onChange={(event) => { setOptIn(event.target.checked ? target : undefined) }} />
+          <input type="checkbox" checked={projectMemory} onChange={(event) => { setOptIn(event.target.checked ? target : undefined) }} />
           <span>{s("prompt.memory")}<span className="x-con-hint">{s("prompt.memoryHint", { space: label ?? target })}</span></span>
         </label>
+      )}
+      {method === "oauth" && projectMemory && (
+        <p className="x-con-text" role="status">{projectMemoryConsent(language, label ?? target)}</p>
       )}
       <button type="button" className="x-button" onClick={() => {
         void copyText(prompt, "text", { notify, language }).then((ok) => { setResult({ text: prompt, ok }) })

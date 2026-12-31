@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
-import type { Api } from "../../api.ts"
+import { ApiError, type Api } from "../../api.ts"
 import { formatNumber, useI18n, useStrings } from "../../i18n.ts"
 import { keptRead, keptWrite } from "../../kept.ts"
 import { useLivePaused } from "../../live.ts"
@@ -40,6 +40,11 @@ export type FeedLists = {
   readonly kept?: boolean
   /** The last read failed: these are the lists of the read before it, and nothing counted from them is a total. */
   readonly stale?: boolean
+  /** A live first page can be drawn before the other list finishes. Never cache this partial view. */
+  readonly pending?: boolean
+  /** The primary lists arrived. Older text and actor names can still fill in. */
+  readonly enriching?: boolean
+  readonly unavailable?: "entries" | "memories"
 }
 
 export type FeedData =
@@ -49,13 +54,34 @@ export type FeedData =
 
 type FeedApi = Pick<Api, "more" | "spaceActivity">
 
-/** Reads the three lists; in the local edition also who changed which file (a deployment that refuses it gives none). */
-export async function readFeed(api: FeedApi, spaceId: string, withActors: boolean): Promise<FeedLists> {
-  const [entries, memories, superseded, activity] = await Promise.all([
-    api.more("entries", spaceId, undefined, 1),
-    api.more("memories", spaceId, undefined, 1),
-    api.more("superseded", spaceId, undefined, 1).catch(() => ({ items: [] as readonly Memory[] })),
-    withActors ? api.spaceActivity(spaceId).catch(() => undefined) : Promise.resolve(undefined),
+/** Read the two independent lists first. Only a replacement needs the text of an older memory. */
+export async function readFeed(api: FeedApi, spaceId: string, withActors: boolean, first?: (lists: FeedLists) => void, signal?: AbortSignal): Promise<FeedLists> {
+  const activityRead = withActors ? api.spaceActivity(spaceId).catch(() => undefined) : undefined
+  const preview = (entries: readonly Entry[], memories: readonly Memory[]): void => {
+    if (entries.length + memories.length > 0) first?.({
+      entries, memories, entriesComplete: false, memoriesComplete: false, superseded: [], actors: undefined, pending: true,
+    })
+  }
+  const [files, facts] = await Promise.allSettled([
+    api.more("entries", spaceId, undefined, 1).then((page) => { preview(page.items, []); return page }),
+    api.more("memories", spaceId, undefined, 1).then((page) => { preview([], page.items); return page }),
+  ])
+  if (files.status === "rejected" && facts.status === "rejected") throw files.reason
+  const entries = files.status === "fulfilled" ? files.value.items : []
+  const memories = facts.status === "fulfilled" ? facts.value.items : []
+  const ids = new Set(memories.map(({ id }) => id))
+  const history = !signal?.aborted && memories.some((item) => item.supersedes !== undefined && !ids.has(item.supersedes))
+  const current: FeedLists = {
+    entries, entriesComplete: files.status === "fulfilled" && files.value.next === undefined,
+    memories, memoriesComplete: facts.status === "fulfilled" && facts.value.next === undefined,
+    superseded: [], actors: undefined,
+    ...(files.status === "rejected" ? { unavailable: "entries" as const }
+      : facts.status === "rejected" ? { unavailable: "memories" as const } : {}),
+  }
+  if (history || withActors) first?.({ ...current, enriching: true })
+  const [superseded, activity] = await Promise.all([
+    history ? api.more("superseded", spaceId, undefined, 1).then((page) => page.items).catch(() => []) : [],
+    activityRead,
   ])
   let actors: Map<string, string> | undefined
   if (activity !== undefined) {
@@ -71,11 +97,29 @@ export async function readFeed(api: FeedApi, spaceId: string, withActors: boolea
       }
     }
   }
-  return {
-    entries: entries.items, entriesComplete: entries.next === undefined,
-    memories: memories.items, memoriesComplete: memories.next === undefined,
-    superseded: superseded.items, actors,
+  return { ...current, superseded, actors }
+}
+
+/**
+ * A newer read over the lists on screen. A list that failed keeps its last rows, and older text and actor names stay
+ * until the read that fills them in: a refresh must not take away what did not change.
+ */
+export function mergeFeed(shown: FeedLists | undefined, read: FeedLists): FeedLists {
+  if (shown === undefined) return read
+  const next: FeedLists = read.unavailable === "entries" ? { ...read, entries: shown.entries, actors: shown.actors }
+    : read.unavailable === "memories" ? { ...read, memories: shown.memories, superseded: shown.superseded } : read
+  if (!read.enriching) return next
+  // The memories on screen are the old text of the ones that replace them now.
+  const superseded = [...shown.superseded, ...shown.memories]
+  if (read.unavailable === "entries" || shown.actors === undefined) return { ...next, superseded }
+  // A name belongs to the version it was read with; a file that changed since waits for the new one.
+  const versions = new Map(shown.entries.map((entry) => [entry.id, entry.updated_at]))
+  const actors = new Map<string, string>()
+  for (const entry of read.entries) {
+    const name = shown.actors.get(entry.id)
+    if (name !== undefined && versions.get(entry.id) === entry.updated_at) actors.set(entry.id, name)
   }
+  return { ...next, superseded, actors }
 }
 
 /** The feed's lists for a Space. What was read before in this tab is drawn at once; `tick` reads again. */
@@ -89,15 +133,40 @@ export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: b
   if (found.for !== spaceId) setFound({ for: spaceId, data: keptOf(spaceId) })
   useEffect(() => {
     if (spaceId === undefined) return undefined
-    let stopped = false
-    readFeed(api, spaceId, withActors).then((lists) => {
-      const data: FeedData = { state: "ready", ...lists }
-      keptWrite(`home-feed:${spaceId}`, lists)
-      if (!stopped) setFound({ for: spaceId, data })
+    const controller = new AbortController()
+    const { signal } = controller
+    let preview: ReturnType<typeof setTimeout> | undefined
+    const show = (lists: FeedLists): void => {
+      setFound((now) => ({
+        for: spaceId, data: { state: "ready", ...mergeFeed(now.for === spaceId && now.data.state === "ready" ? now.data : undefined, lists) },
+      }))
+    }
+    readFeed(api, spaceId, withActors, (lists) => {
+      // Avoid drawing half the list for a single frame when both pages arrive together.
+      if (signal.aborted) return
+      if (!lists.pending) {
+        clearTimeout(preview)
+        show(lists)
+        return
+      }
+      if (preview !== undefined) return
+      preview = setTimeout(() => {
+        setFound((now) => now.for === spaceId && now.data.state === "loading"
+          ? { for: spaceId, data: { state: "ready", ...lists } } : now)
+      }, 120)
+    }, signal).then((lists) => {
+      clearTimeout(preview)
+      if (signal.aborted) return
+      if (!lists.unavailable) keptWrite(`home-feed:${spaceId}`, lists)
+      show(lists)
     }, (caught: unknown) => {
-      if (!stopped) setFound((now) => (now.for === spaceId && now.data.state === "ready" ? { for: spaceId, data: { ...now.data, stale: true } } : { for: spaceId, data: { state: "failed", error: errorText(caught) } }))
+      clearTimeout(preview)
+      if (signal.aborted) return
+      const error = caught instanceof ApiError && caught.code === "deadline_exceeded" ? "" : errorText(caught)
+      setFound((now) => (now.for === spaceId && now.data.state === "ready" && !now.data.pending
+        ? { for: spaceId, data: { ...now.data, stale: true } } : { for: spaceId, data: { state: "failed", error } }))
     })
-    return () => { stopped = true }
+    return () => { controller.abort(); clearTimeout(preview) }
   }, [api, spaceId, withActors, tick, errorText])
   return found.for === spaceId ? found.data : { state: "loading" }
 }
@@ -121,7 +190,7 @@ function usePlaces(data: FeedData, spaceId: string, held: (at: number) => boolea
     if (!settled.current) {
       if (drawn.current !== rows) setPlaces((now) => caughtUp(now, rows, look.current))
       drawn.current = rows
-      settled.current = data.kept !== true
+      settled.current = !data.kept && !data.pending && !data.enriching && !data.unavailable
       return undefined
     }
     if (paused || nextStep(places, rows, () => false) === undefined) return undefined
@@ -296,13 +365,15 @@ export function Feed({ data, spaceId, manager, visit, review, canAdd, onUpload, 
           {Array.from({ length: PLACES }, (_, row) => <div key={row} className="x-home-row" data-skeleton="true"><span className="skeleton" /></div>)}
         </div>
       )}
-      {data.state === "failed" && (
+      {data.state === "ready" && data.pending && <p className="x-home-state" role="status">{t("common.loading")}</p>}
+      {(data.state === "failed" || (data.state === "ready" && (data.stale || data.unavailable))) && (
         <p className="x-home-state" role="alert">
-          <span>{s("home.feed.error")} {data.error}</span>
+          <span>{data.state === "failed" ? `${s("home.feed.error")} ${data.error}`.trim()
+            : data.stale ? s("home.feed.stale") : s(data.unavailable === "entries" ? "home.feed.files" : "home.feed.memories")}</span>
           <button type="button" className="x-button" data-size="small" onClick={onRetry}>{t("common.retry")}</button>
         </p>
       )}
-      {data.state === "ready" && standing.length === 0 && rows.length === 0 && (
+      {data.state === "ready" && !data.pending && !data.stale && !data.unavailable && standing.length === 0 && rows.length === 0 && (
         <p className="x-home-state">
           <span>{canAdd || data.entries.length > 0 ? s("home.feed.empty") : memberNote ?? s("home.empty")}</span>
           {!canAdd && data.entries.length === 0 && memberNote === undefined && <a className="x-link" href={placeHref("agents.connect")} onClick={onLinkClick}>{s("home.setup.connect")}</a>}

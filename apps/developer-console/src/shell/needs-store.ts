@@ -6,7 +6,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react"
 
-import type { Api } from "../api.ts"
+import type { Api, Page } from "../api.ts"
 import type { Entry, Memory } from "../space-data.ts"
 import { tallyOf, type Tally } from "../tally.ts"
 
@@ -17,7 +17,12 @@ export type Needs = {
   readonly failed: readonly Entry[]
   /** Memories to review of every Space. */
   readonly review: readonly Memory[]
-  /** False when either list has more than the page read (100): counts are then lower bounds (`100+`). */
+  /** A pending or unavailable list can contain the last known rows for this account. */
+  readonly failedPending?: boolean
+  readonly reviewPending?: boolean
+  readonly failedUnavailable?: boolean
+  readonly reviewUnavailable?: boolean
+  /** True only when both current lists arrived and neither has another page. */
   readonly complete: boolean
 }
 
@@ -26,11 +31,12 @@ export const NEEDS_FRESH_MS = 60_000
 
 let needs: Needs | undefined
 let source: NeedsApi | undefined
-let reading = false
+let reading: symbol | undefined
 let stale = false
-/** The last read failed: the counts are the ones before it, or none. */
+/** At least one list could not be read. */
 let broken = false
 let readAt = 0
+let visitedHome = false
 let due: ReturnType<typeof setTimeout> | undefined
 let watching = false
 const listeners = new Set<() => void>()
@@ -39,25 +45,62 @@ function tell(): void {
   for (const listener of listeners) listener()
 }
 
-async function read(api: NeedsApi): Promise<void> {
-  if (reading) { stale = true; return }
-  reading = true
-  readAt = Date.now()
-  try {
-    const [failed, review] = await Promise.all([api.entriesEverywhere({ state: "failed" }), api.memoriesEverywhere({ status: "candidate" })])
-    if (source !== api) return
-    needs = { failed: failed.data, review: review.data, complete: failed.next_cursor === undefined && review.next_cursor === undefined }
-    broken = false
-    tell()
-  } catch {
-    // Unreadable: the counts stay as they were (none on the first read) and nothing is drawn for them.
-    if (source !== api) return
-    broken = true
-    tell()
-  } finally {
-    reading = false
-    if (stale && source !== undefined) { stale = false; void read(source) }
+async function readPage<T>(fetch: () => Promise<Page<T>>): Promise<Page<T> | null> {
+  try { return await fetch() } catch { return null }
+}
+
+async function read(api: NeedsApi): Promise<Needs | undefined> {
+  if (source !== api) {
+    if (source !== undefined) resetNeeds()
+    source = api
   }
+  if (reading !== undefined && !broken) { stale = true; return needs }
+  // A retry must not queue behind the other, still-pending half of a failed read.
+  stale = false
+  if (broken) {
+    broken = false
+    if (needs !== undefined) needs = {
+      ...needs, failedPending: true, reviewPending: true, failedUnavailable: false, reviewUnavailable: false, complete: false,
+    }
+    tell()
+  }
+  // A reset may reuse this API for another account before either response arrives.
+  const turn = Symbol()
+  reading = turn
+  readAt = Date.now()
+  const previous = needs
+  const settled = previous !== undefined && !previous.failedPending && !previous.reviewPending
+    && !previous.failedUnavailable && !previous.reviewUnavailable
+  // Undefined while waiting, null on failure. Publish the other list as soon as it arrives.
+  let failed: Page<Entry> | null | undefined
+  let review: Page<Memory> | null | undefined
+  function publish(): void {
+    if (reading !== turn) return
+    // A routine refresh over two settled lists lands as one: exact counts must not turn into "3+" while it runs.
+    const waiting = failed === undefined || review === undefined
+    if (waiting && failed !== null && review !== null && settled) return
+    broken = failed === null || review === null
+    if (failed || review || previous) {
+      needs = {
+        failed: failed?.data ?? previous?.failed ?? [],
+        review: review?.data ?? previous?.review ?? [],
+        failedPending: failed === undefined,
+        reviewPending: review === undefined,
+        failedUnavailable: failed === null,
+        reviewUnavailable: review === null,
+        complete: failed != null && review != null && failed.next_cursor === undefined && review.next_cursor === undefined,
+      }
+    }
+    tell()
+  }
+  await Promise.all([
+    readPage(() => api.entriesEverywhere({ state: "failed" })).then((page) => { failed = page; publish() }),
+    readPage(() => api.memoriesEverywhere({ status: "candidate" })).then((page) => { review = page; publish() }),
+  ])
+  if (reading !== turn) return undefined
+  reading = undefined
+  if (stale) { stale = false; void read(api) }
+  return needs
 }
 
 /**
@@ -70,6 +113,12 @@ export function refreshNeeds(): void {
     due = undefined
     if (source !== undefined) void read(source)
   }, 0)
+}
+
+/** The frame may have just loaded both counts before the lazy Home page mounts. */
+export function visitHomeNeeds(): void {
+  if (reading === undefined && (visitedHome || Date.now() - readAt >= NEEDS_FRESH_MS)) refreshNeeds()
+  visitedHome = true
 }
 
 /** Reads the needs again when the tab comes back after `NEEDS_FRESH_MS`; the first `useNeeds` starts it. */
@@ -85,6 +134,9 @@ export function watchTab(): void {
 export function resetNeeds(): void {
   needs = undefined
   source = undefined
+  reading = undefined
+  readAt = 0
+  visitedHome = false
   stale = false
   broken = false
   if (due !== undefined) clearTimeout(due)
@@ -93,10 +145,13 @@ export function resetNeeds(): void {
 }
 
 /** For a test: the read now, without a component. */
-export async function loadNeeds(api: NeedsApi): Promise<Needs | undefined> {
-  source = api
-  await read(api)
-  return needs
+export function loadNeeds(api: NeedsApi): Promise<Needs | undefined> {
+  return read(api)
+}
+
+/** A new client must not see the old client's snapshot, even before its first effect. */
+export function needsNow(api: NeedsApi): Needs | undefined {
+  return source === api ? needs : undefined
 }
 
 function subscribe(listener: () => void): () => void {
@@ -109,15 +164,12 @@ export function useNeeds(api: NeedsApi): Needs | undefined {
   useEffect(() => {
     watchTab()
     if (source === api) return
-    source = api
-    needs = undefined
-    broken = false
     void read(api)
   }, [api])
-  return useSyncExternalStore(subscribe, () => needs, () => undefined)
+  return useSyncExternalStore(subscribe, () => needsNow(api), () => undefined)
 }
 
-/** Whether the last read of the needs failed: what is shown is older, or nothing. `refreshNeeds` tries again. */
+/** Whether either list failed in the last read. `refreshNeeds` tries again. */
 export function useNeedsFailed(): boolean {
   return useSyncExternalStore(subscribe, () => broken, () => false)
 }

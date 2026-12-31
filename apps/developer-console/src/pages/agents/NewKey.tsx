@@ -127,7 +127,7 @@ function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProp
         {box(
           <>
             <KeyWarning />
-            <Secret token={issued.token} again={issued.revealable === true} />
+            <Secret key={issued.id} token={issued.token} again={issued.revealable === true} />
             {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
             {issued.token !== undefined && (
               <FirstCall

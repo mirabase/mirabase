@@ -98,11 +98,36 @@ test("a shown key hides itself after its time", async () => {
   }
 })
 
-test("the setup dialog's key: the New key form's capabilities, never Manage Spaces, and it expires in 90 days", async () => {
+test("a newly issued key masks after a minute and can be shown again until closed", async (context) => {
+  const panels = await server.ssrLoadModule("/src/pages/KeyPanels.tsx") as { TokenReveal: ComponentType<Props> }
+  const host = await mount(panels.TokenReveal, { issued: SHOWN, awaitingApproval: false })
+  const toggle = host.querySelector<HTMLButtonElement>("button[aria-pressed]")
+  assert.ok(toggle)
+  context.mock.timers.enable({ apis: ["setTimeout"] })
+  try {
+    act(() => { toggle.click() })
+    act(() => { context.mock.timers.tick(59_999) })
+    assert.ok(host.innerHTML.includes(TOKEN))
+    act(() => { context.mock.timers.tick(1) })
+    assert.equal(host.innerHTML.includes(TOKEN), false)
+    act(() => { toggle.click() })
+    assert.ok(host.innerHTML.includes(TOKEN))
+    Object.defineProperty(document, "hidden", { configurable: true, value: true })
+    act(() => { document.dispatchEvent(new Event("visibilitychange")) })
+    assert.equal(host.innerHTML.includes(TOKEN), false)
+  } finally {
+    Reflect.deleteProperty(document, "hidden")
+    context.mock.timers.reset()
+  }
+})
+
+test("the setup dialog issues a read-only key in one Space for 90 days", async () => {
   const panels = await server.ssrLoadModule("/src/pages/KeyPanels.tsx") as typeof import("./pages/KeyPanels.tsx")
   const key = panels.setupKey("prn_1", "First key", new Date("2026-12-19T10:00:00Z"))
   assert.deepEqual(key.grant_capabilities, panels.FORM_CAPABILITIES)
-  assert.ok(!key.grant_capabilities.includes("knowledge:manage"))
+  assert.deepEqual(key.grant_capabilities, ["knowledge:read"])
+  assert.deepEqual(key.allowed_space_ids, ["default"])
+  assert.deepEqual(panels.setupKey("prn_1", "Work", undefined, "spc_2").allowed_space_ids, ["spc_2"])
   assert.equal(key.expires_at, "2027-03-19T10:00:00.000Z")
   assert.equal(key.name, "First key")
 })
