@@ -709,6 +709,41 @@ describe("property: within budget", () => {
 })
 
 describe("metering by the compact text (render: compact)", () => {
+  test.each(["shadow", "off", "on"] as const)("a trimmed chunk cannot supply a memory through a shared opening (%s)", (itemOrigin) => {
+    const approved = "Release notes. ✅ Approved March 3."
+    const archive = "Release notes. Archived March 7."
+    const memory = { id: "distill:ent-release:day", kind: "decision", text: "Ship on March 3." }
+    // Adjacent hits merge. With a smaller budget we can lose either end of the merged passage.
+    for (const archiveFirst of [false, true]) {
+      const first = (archiveFirst ? archive : approved) + "\n" + "会议记录 📝. ".repeat(100)
+      const last = archiveFirst ? approved : archive
+      const content = first + "\n" + last
+      const source = hit("release", content)
+      const part = (text: string, score: number): ChunkHit => {
+        const charStart = Buffer.byteLength(content.slice(0, content.indexOf(text)))
+        return { ...source, chunk_id: text.includes(approved) ? "approved" : "archive", text, score, locator: {
+          modality: null, dom: null, region: null, page: null, startMs: null, endMs: null, charStart, charEnd: charStart + Buffer.byteLength(text),
+        } }
+      }
+      const pack = (budgetTokens: number) => assemble({
+        hits: [part(first, archiveFirst ? 0.95 : 0.6), part(last, archiveFirst ? 0.6 : 0.95)],
+        plan: plan({ budgetTokens, metering: "compact", detail: "full" }),
+        itemOrigin, requireCarriedChunk: true, factMemories: new Map([["approved", memory]]),
+      })
+      const whole = pack(8_000)
+      expect(whole.items[0]?.text).toBe(content)
+      expect(whole.items[0]?.memory).toEqual(memory)
+      const trimmed = pack(700)
+      expect(trimmed.items[0]?.text).toContain(archive)
+      expect(trimmed.items[0]?.text).not.toContain(approved)
+      expect.soft(trimmed.items[0]?.memory).toBeUndefined()
+      const rendered = renderCompactContext(trimmed)
+      expect.soft(rendered).not.toContain(memory.text)
+      expect(trimmed.tokens_used).toBe(countContextTokens(rendered))
+      expect(trimmed.tokens_used).toBeLessThanOrEqual(700)
+    }
+  })
+
   test("dates in the prompt cost tokens before trimming a conversation, while the evidence stays verbatim", () => {
     const text = Array.from({ length: 16 }, (_, i) => `[2026-12-01 (Tue) 09:00] Ada: Report ${String(i)} covered yesterday, today and tomorrow.`).join("\n\n")
     const input = { hits: [hit("dates", text)], namedEntryIds: new Set(["ent-dates"]), pinnedChunkIds: new Set(["chk-dates"]) }

@@ -8,6 +8,7 @@ import type { EntryPath } from "../../paths/resolve.js"
 import { packContext } from "../context-pack.js"
 import type { EntryDuplicates } from "../entry-duplicates.js"
 import { contextPassages, firstSentence } from "../context-passages.js"
+import { contextSourceIndex } from "../context-source-index.js"
 import type { EvidenceLedger } from "../evidence-ledger.js"
 import { freshHitPacked, splitFreshLead, type FreshTextHit } from "../fresh-text.js"
 import type { ChunkHit } from "../chunk-hit.js"
@@ -708,6 +709,7 @@ type FactPassage = {
   readonly versionId: string
   /** The chunks of the passage that carries the memory. */
   readonly chunkIds: readonly string[]
+  readonly textOffset: ItemOrigin["textOffset"]
   readonly sentence: string
   readonly memory: RoutedFactMemory
   /** Present when the hit is a knowledge item: the memory then carries its source counts. */
@@ -720,15 +722,22 @@ type FactPassage = {
  */
 function factPassagesOf(input: AssembleInput, hits: readonly ChunkHit[]): readonly FactPassage[] {
   if (input.factMemories === undefined || input.factMemories.size === 0) return []
-  return contextPassages(hits.filter((hit) => factMemoryOf(input, hit) !== undefined)).flatMap(({ hit, text, chunkIds: merged }) => {
+  return contextPassages(hits.filter((hit) => factMemoryOf(input, hit) !== undefined)).flatMap(({ hit, text, start, end, chunkIds: merged }) => {
     const chunkIds = merged ?? [hit.chunk_id]
     const memory = factMemoryOf(input, hit)
     const sentence = firstSentence(text)
     if (memory === undefined || sentence === "") return []
+    // Passage offsets are in UTF-16 units. The packed item's locator counts code points.
+    let textOffset: ItemOrigin["textOffset"]
+    if (input.requireCarriedChunk && hit.context !== undefined && start !== undefined && end !== undefined) {
+      const index = contextSourceIndex(hit.context)
+      textOffset = { start: index.codePointAt(start), end: index.codePointAt(end) }
+    }
+    const passage = { entryId: hit.entry_id, versionId: hit.version_id, chunkIds, textOffset, sentence }
     const mark = input.knowledgeMarks?.get(hit.chunk_id)
     return [mark === undefined || mark.factId !== memory.id
-      ? { entryId: hit.entry_id, versionId: hit.version_id, chunkIds, sentence, memory }
-      : { entryId: hit.entry_id, versionId: hit.version_id, chunkIds, sentence, memory: { ...memory, sources: { files: mark.files, independent: mark.independent } }, knowledge: true }]
+      ? { ...passage, memory }
+      : { ...passage, memory: { ...memory, sources: { files: mark.files, independent: mark.independent } }, knowledge: true }]
   })
 }
 
@@ -755,7 +764,14 @@ function routedItemOf(
   const change = source === "changes" ? input.changes.get(item.entry_id) : undefined
   const origin = originOf(item)
   const mode = input.itemOrigin ?? "off"
-  const fromItem = (fact: FactPassage): boolean => fact.chunkIds.some((id) => origin?.chunkIds.includes(id))
+  const fromItem = (fact: FactPassage): boolean => {
+    if (!fact.chunkIds.some((id) => origin?.chunkIds.includes(id))) return false
+    // The origin lists all chunks merged before trimming. Either end can fall outside the budget.
+    const shown = origin?.textOffset
+    const source = fact.textOffset
+    return shown === undefined || source === undefined
+      || (shown.start < source.end && source.start < shown.end)
+  }
   const fact = chooseByOrigin(
     mode,
     "fact_memory",
