@@ -9,7 +9,7 @@ import { ingestFacts } from "../memory/facts.js"
 import { entriesReadableBy } from "../memory/directive-reach.js"
 import {
   clearSuspendedStatus, confirmProvenance, recordMemoryRelations, readEntryMemorySupport, reanchorEntryProvenance, retireProvenance, trashEntryProvenance,
-  FORGOTTEN_RELATION, forgottenByOf, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor,
+  FORGOTTEN_RELATION, forgottenByOf, narrowReanchoredWindows, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor,
 } from "../memory/provenance.js"
 import type { SpaceExtractionSettings } from "../memory-model/extraction-settings.js"
 import { CANDIDATE_REVIEW_STATE, distilledFactId, entryIdOfDistilledFact } from "../memory-model/distilled-facts.js"
@@ -1168,11 +1168,16 @@ export async function writeEntryDistillation(
   const superseded = retired.filter((fact) => replacements.has(fact.id))
     .map((fact) => ({ ...fact, reviewState: `${SUPERSEDED_STATE_PREFIX}${EDIT_SUPERSEDE_SUFFIX}${replacements.get(fact.id) ?? ""}` }))
   const plainRetired = retired.filter((fact) => !replacements.has(fact.id))
+  const windows = edited
+    ? await narrowReanchoredWindows(
+      engine.db, engine.tenant, input.entryId, input.versionId, anchors, facts.filter((fact) => previousIds.includes(fact.id)),
+    )
+    : anchors
   // One statement group in one transaction: the facts this run yields are written (their provenance rows `live` at this
   // version) and the ones it no longer yields are retired. Until this commit the previous facts were in effect.
   if (facts.length + plainRetired.length > 0) await ingestFacts(engine, [...facts, ...plainRetired], {
     retireReason: "redistilled",
-    ...(anchors.length === 0 ? {} : { anchors }),
+    ...(windows.length === 0 ? {} : { anchors: windows }),
   })
   if (input.customFields === "replace") await replaceFactCustomFields(engine, facts)
   if (superseded.length > 0) {

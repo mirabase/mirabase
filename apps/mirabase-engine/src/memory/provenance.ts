@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 
 import type { Queryable } from "@mirabase/database"
 
+import type { MemoryFactInput } from "../memory-model/facts.js"
 import { recordForgottenAtUserRequest } from "../change-feed/feed.js"
 
 import { deleteUnreferencedObservations, observationIdSql, PROVENANCE_OBSERVATIONS_MARK } from "./observations.js"
@@ -213,6 +214,58 @@ function documentHashSql(d: string): string {
       WHERE art.source_table = 'documents' AND art.source_id = ${d}.id AND art.kind = 'document'
       ORDER BY art.created_at DESC LIMIT 1),
     encode(sha256(convert_to(${d}.content, 'UTF8')), 'hex'))`
+}
+
+/**
+ * An edit can put two copies in one extraction window. If publish already located this fact's quote in
+ * the new document, keep that occurrence inside the new window. Check the old statement before the
+ * upsert: the model can reuse an id for a different fact. Matching the bytes proves a UTF-8 boundary.
+ */
+export async function narrowReanchoredWindows(
+  db: Queryable,
+  tenant: string,
+  entryId: string,
+  versionId: string,
+  anchors: readonly ProvenanceAnchor[],
+  facts: readonly MemoryFactInput[],
+): Promise<readonly ProvenanceAnchor[]> {
+  const quotes = facts.flatMap(({ id, kind, statement, sources }) => (sources ?? []).flatMap(({ rawEventId, quote }) =>
+    rawEventId === entryId && quote ? [{ id, kind, statement, quote }] : []))
+  if (quotes.length === 0) return anchors
+  const { rows } = await db.query<{ idx: number; start_at: number }>(
+    `WITH doc AS MATERIALIZED (
+       SELECT convert_to(d.content, 'UTF8') AS body, ${documentHashSql("d")} AS document_hash
+         FROM documents d WHERE version_id = $3 ORDER BY created_at DESC LIMIT 1
+     )
+     SELECT (w.n - 1)::int AS idx, char_length(convert_from(substr(doc.body, 1, p.byte_start), 'UTF8')) AS start_at
+       FROM unnest($4::text[], $5::text[], $6::text[], $7::text[]) WITH ORDINALITY w(id, kind, statement, quote, n)
+       JOIN facts f ON f.tenant = $1 AND f.id = w.id AND f.kind = w.kind AND f.statement = w.statement
+       JOIN memory_provenance p ON p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
+         AND p.entry_id = $2 AND p.version_id = $3 AND p.quote_hash = ${QUOTE_HASH("w.quote")}
+       JOIN doc ON doc.document_hash = p.document_hash
+      WHERE p.origin = 'source' AND p.state = 'live' AND p.span_method = 'window' AND w.quote <> ''
+        AND CASE WHEN p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(doc.body)
+                 THEN substr(doc.body, p.byte_start + 1, p.byte_end - p.byte_start) = convert_to(w.quote, 'UTF8')
+                 ELSE FALSE END`,
+    [tenant, entryId, versionId, quotes.map((q) => q.id), quotes.map((q) => q.kind),
+      quotes.map((q) => q.statement), quotes.map((q) => q.quote)],
+  )
+  const narrowed = [...anchors]
+  for (const { idx, start_at: start } of rows) {
+    const source = quotes[idx]
+    if (!source) continue
+    const { id: factId, quote } = source
+    const end = start + [...quote].length
+    const index = narrowed.findIndex((a) => a.factId === factId && a.quote === quote && a.entryId === entryId && a.versionId === versionId)
+    const window = narrowed[index]
+    if (window) {
+      if (start >= window.start && end <= window.end) narrowed[index] = { ...window, start, end }
+    } else if (anchors.length === 0) {
+      // A shorter document can fit in a single prompt. It has no new windows of its own.
+      narrowed.push({ factId, entryId, versionId, quote, start, end })
+    }
+  }
+  return narrowed
 }
 
 /**
@@ -456,8 +509,13 @@ export async function reanchorEntryProvenance(
                     ))) THEN 'displaced'
                    WHEN substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) THEN 'prefix'
                    WHEN substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) THEN 'suffix'
+                   -- A revert can remove a preface and a footer added in separate edits. The entire restored
+                   -- document must occur just once in the previous text and contain the verified citation.
+                   WHEN restored.pad > 0 AND l.byte_start >= restored.pad
+                    AND l.byte_end <= restored.pad + octet_length(doc.body)
+                    AND position(doc.body IN substr(prev.body, restored.pad + 2)) = 0 THEN 'contained'
                    WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
-              l.byte_start, octet_length(doc.body) - prev.tail AS shifted
+              l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped
          FROM located l LEFT JOIN doc ON TRUE
          LEFT JOIN LATERAL (
            SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
@@ -468,9 +526,15 @@ export async function reanchorEntryProvenance(
               AND substr(convert_to(d.content, 'UTF8'), l.byte_start + 1, l.width) = l.quote
             LIMIT 1
          ) prev ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT position(doc.body IN prev.body) - 1 AS pad
+            WHERE $4 AND l.pos IS NOT NULL AND octet_length(prev.body) > octet_length(doc.body)
+            OFFSET 0
+         ) restored ON TRUE
      ), target AS (
        SELECT memory_id, quote_hash, width, anchor,
-              CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted ELSE pos END AS start_at
+              CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted
+                          WHEN 'contained' THEN unwrapped ELSE pos END AS start_at
          FROM checked
      )
      UPDATE memory_provenance p

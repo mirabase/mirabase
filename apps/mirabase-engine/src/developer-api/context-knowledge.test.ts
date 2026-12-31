@@ -104,8 +104,11 @@ describe("knowledge items in the context pack", () => {
     ["Archived plan", "first"], ["Archived plan", "last"],
     ["Approved plan", "first with intervening edit"],
     ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
+    ["Approved plan", "first with preface and footer revert"], ["Archived plan", "first with preface and footer revert"],
     ["Approved plan", "first with archive revert"],
     ["Approved plan", "first after both changed"], ["Archived plan", "first after both changed"],
+    ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
+    ["Approved plan", "first after shortening to one prompt"], ["Archived plan", "first after shortening to one prompt"],
     ["Archived plan", "last with reflow"],
     ["Archived plan", "first with reflow"], ["Approved plan", "last with reflow"],
   ])("an approval follows its source when only the %s date changes (archive %s)", async (changed, order) => {
@@ -131,10 +134,12 @@ describe("knowledge items in the context pack", () => {
       },
     })
     // Separate the two copies into different extraction windows and retrieval passages.
-    const background = Array.from({ length: 118 }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
-    const plan = (archive: string, release: string) => {
+    const shorten = order.includes("after shortening")
+    const shorter = order.endsWith("one prompt") ? 21 : 80
+    const plan = (archive: string, release: string, lines = 118) => {
+      const background = Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
       const a = `# Archived plan 📝\n\n${archive}`
-      const b = `# Approved plan ✅\n\n${release}`
+      const b = `# Approved plan ✅\n\n${release}` + (shorten ? "\n\nRelease owner signs off." : "")
       return (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
     }
     const path = "/decisions/release.md"
@@ -152,9 +157,27 @@ describe("knowledge items in the context pack", () => {
     }
     const note = order === "first with intervening edit" ? "\n\nNotes." : ""
     const gap = order.endsWith("after both changed")
-    if (order.endsWith("revert")) {
-      await client.write(path, order.endsWith("archive revert") ? plan("Ship March 7.", old) : "Preface 🪐.\n\n" + original)
+    if (shorten) {
+      // The approval stays in the unchanged suffix, but the next extraction sees both dates together.
+      const text = plan(old, old, shorter)
+      const shortened = await client.write(path, text)
+      const position = async () => (await at.fixture.admin.query(
+        "SELECT version_id, byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+      )).rows
+      const expected = [{ version_id: shortened.version_id, byte_start: Buffer.byteLength(text.slice(0, text.lastIndexOf(old))), span_method: "window" }]
       await publish()
+      expect(await position()).toEqual(expected)
+      await processUntilIdle(at.fixture.engine)
+      expect.soft(await position()).toEqual(expected)
+    }
+    if (order.endsWith("revert")) {
+      const prefaced = "Preface 🪐.\n\n" + original
+      await client.write(path, order.endsWith("archive revert") ? plan("Ship March 7.", old) : prefaced)
+      await publish()
+      if (order.endsWith("preface and footer revert")) {
+        await client.write(path, prefaced + "\n\nReviewed today.")
+        await publish()
+      }
       const restored = await client.write(path, original)
       await publish()
       const position = await at.fixture.admin.query(
@@ -169,7 +192,7 @@ describe("knowledge items in the context pack", () => {
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data).toEqual([])
     }
-    const edit = await client.write(path, plan(archived, approved) + (reflow ? "\n\nReviewed today." : note))
+    const edit = await client.write(path, plan(archived, approved, shorten ? shorter : 118) + (reflow ? "\n\nReviewed today." : note))
     const check = async (stage: "published" | "distilled") => {
       const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
       expect(ledger.rows).toEqual([{ version_id: stage === "published" ? (interim ?? edit).previous_version_id : edit.version_id }])

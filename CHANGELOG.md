@@ -93,7 +93,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - When an edit replaces a cited decision, another copy of the same sentence can keep the old decision in recall.
   Current recall now omits it while extraction is pending if the original window and unchanged text show that
   the remaining copy came from elsewhere in the file. It keeps track of the citation across quick reverts
-  and edits that temporarily remove both copies (#640).
+  and edits that temporarily remove both copies or bring them into a single extraction window (#640).
 
 ## [0.12.0] - 2026-12-26
 
