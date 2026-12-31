@@ -5,7 +5,7 @@ import { SOURCE_QUOTE_WHITESPACE } from "@mirabase/evidence"
 
 import { CANDIDATE_REVIEW_STATE } from "../consolidation/entry-distillation.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
-import { statementKeySql } from "../memory-model/statement-key.js"
+import { statementKey, statementKeySql } from "../memory-model/statement-key.js"
 import { usableSourceSql } from "../recall/source-quote-support.js"
 import { cellFactsFrom, type D1Scope } from "./d1-quotes.js"
 import { D4_QUOTE_WINDOW_CHARS } from "./d4-prompt.js"
@@ -176,7 +176,7 @@ export type D4NominationFact = {
  */
 export function pairSignals(left: D4NominationFact, right: D4NominationFact): readonly string[] | undefined {
   if (left.layer === "event" || right.layer === "event") return undefined
-  if (normalizedStatement(left.statement) === normalizedStatement(right.statement)) return undefined
+  if (statementKey(left.statement) === statementKey(right.statement)) return undefined
   const entity = left.entityIds.some((id) => right.entityIds.includes(id))
   if (!entity) return undefined
   const predicate = left.predicate !== null && left.predicate === right.predicate
@@ -184,10 +184,6 @@ export function pairSignals(left: D4NominationFact, right: D4NominationFact): re
   if (!predicate && !kind) return undefined
   if (left.confirmed && right.confirmed && !predicate) return undefined
   return ["entity", ...(predicate ? ["predicate"] : []), ...(kind ? ["kind"] : [])]
-}
-
-function normalizedStatement(statement: string): string {
-  return statement.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase()
 }
 
 export type D4LoadedMember = D4Member & { readonly windows: readonly string[] }

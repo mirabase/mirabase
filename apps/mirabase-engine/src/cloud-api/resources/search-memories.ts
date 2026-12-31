@@ -4,6 +4,7 @@ import type { Queryable } from "@mirabase/database"
 import { lexicalQuery } from "@mirabase/lexical"
 
 import type { Engine } from "../../engine.js"
+import { statementKey } from "../../memory-model/statement-key.js"
 import { DIRECTIVE_KIND } from "../../memory/directive-guard.js"
 import { currentValuesFirst, factsCarriedByChunks } from "../../recall/carried-facts.js"
 import type { RoutedMemory } from "../memory-view.js"
@@ -70,11 +71,6 @@ export async function readEntryMemoryKinds(db: Queryable, tenantId: string, entr
   return new Map(rows.rows.map((row) => [row.id, row.memory_kind]))
 }
 
-/** The same sentence whatever its case, spacing or width, so one statement distilled from two Entries is listed once. */
-function statementKey(text: string): string {
-  return text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase()
-}
-
 function sourceFields(hit: MemorySourceHit): Pick<SearchMemory, "entry_id" | "path" | "url" | "occurred_at" | "modified_at" | "author"> {
   return {
     entry_id: hit.entryId,
@@ -114,6 +110,7 @@ export async function searchMemoriesOf(input: {
     // A forget request is listed under `/v2/forget-requests`, not served as a memory: its statement restates what the
     // user asked to forget.
     if (memory.kind === DIRECTIVE_KIND) return
+    // One statement distilled from two Entries is listed once.
     const key = statementKey(memory.text)
     if (seenIds.has(memory.id) || seenStatements.has(key)) return
     seenIds.add(memory.id)
