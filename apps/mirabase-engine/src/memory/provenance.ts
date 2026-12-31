@@ -112,6 +112,10 @@ const CITED_CTE = `
             AND COALESCE(own.item->>'rawEventId', own.item->>'entry_id') = split_part(p.id, ':', 2))
   )`
 
+// Confirmation must preserve both a located quote and a displaced one. Otherwise the upsert can move the
+// citation to another copy, or the anchoring pass can relabel its range as a first match.
+const SOURCE_WINDOW = "p.origin = 'source' AND p.state IN ('live', 'stale') AND p.span_method IS NOT DISTINCT FROM 'window'"
+
 /**
  * Writes the rows of these facts from their `sources`, locating each quote in the text of the source entry's current
  * version, and retires own-source rows the facts no longer cite. Call it after the facts were stored, for facts that
@@ -126,6 +130,7 @@ export async function syncFactProvenance(
   tenant: string,
   factIds: readonly string[],
   anchors: readonly ProvenanceAnchor[] = [],
+  options: { readonly keepWindows?: boolean } = {},
 ): Promise<void> {
   if (factIds.length === 0) return
   // `written_version_id` (migration 0140) is set only when the row is inserted: an existing row keeps the version it
@@ -156,6 +161,7 @@ export async function syncFactProvenance(
        SET version_id = EXCLUDED.version_id,
            byte_start = EXCLUDED.byte_start,
            byte_end = EXCLUDED.byte_end,
+           span_method = NULL,
            origin = 'source',
            via_memory_id = NULL,
            state = CASE WHEN EXCLUDED.state = 'trashed' THEN 'trashed'
@@ -167,7 +173,8 @@ export async function syncFactProvenance(
              WHEN p.state = (CASE WHEN EXCLUDED.state = 'trashed' THEN 'trashed'
                                   WHEN p.state = 'stale' AND EXCLUDED.byte_start IS NULL THEN 'stale'
                                   ELSE 'live' END) THEN p.state_changed_at
-             ELSE now() END`,
+             ELSE now() END${options.keepWindows ? `
+     WHERE EXCLUDED.state = 'trashed' OR NOT (${SOURCE_WINDOW})` : ""}`,
     [tenant, ids],
   )
   // Refined, not overwritten: a source the rewritten fact no longer cites keeps its row as `retired` (`restated`), so
@@ -183,7 +190,7 @@ export async function syncFactProvenance(
            WHERE c.id = p.memory_id AND c.entry_id = p.entry_id AND ${QUOTE_HASH("c.quote")} = p.quote_hash)`,
     [tenant, ids],
   )
-  await anchorFactProvenance(db, tenant, ids, anchors)
+  await anchorFactProvenance(db, tenant, ids, anchors, options)
 }
 
 /**
@@ -286,7 +293,7 @@ export async function anchorFactProvenance(
   tenant: string,
   ids: readonly string[],
   anchors: readonly ProvenanceAnchor[],
-  options: { readonly onlyUnanchored?: boolean } = {},
+  options: { readonly onlyUnanchored?: boolean; readonly keepWindows?: boolean } = {},
 ): Promise<void> {
   const windows = new Map<string, ProvenanceAnchor>()
   for (const anchor of anchors) {
@@ -332,7 +339,7 @@ export async function anchorFactProvenance(
          LEFT JOIN windows w ON w.entry_id = p.entry_id AND w.version_id = p.version_id
                             AND w.fact_id = p.memory_id AND w.quote_hash = p.quote_hash
         WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = ANY($2::text[]) AND p.origin = 'source'
-          AND p.state <> 'retired'${options.onlyUnanchored === true ? `
+          AND p.state <> 'retired'${options.keepWindows ? ` AND NOT (${SOURCE_WINDOW})` : ""}${options.onlyUnanchored === true ? `
           AND (p.observation_id IS NULL OR p.document_hash IS NULL)` : ""}
      )
      UPDATE memory_provenance p

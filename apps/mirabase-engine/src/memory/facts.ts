@@ -24,8 +24,9 @@ export type IngestFactsOptions = {
   /**
    * `manual`: the caller sets the provenance rows itself (a trash keeps the rows of the facts it tombstones). By default
    * facts in effect get their rows from `sources` and tombstoned facts have their rows retired (`memory/provenance.ts`).
+   * `confirm` keeps the candidate's located quotes when a reviewer accepts it.
    */
-  readonly provenance?: "manual"
+  readonly provenance?: "manual" | "confirm"
   /** Recorded on the rows of the facts this call tombstones; `tombstoned` when the caller gives no reason. */
   readonly retireReason?: string
   /**
@@ -218,7 +219,8 @@ export async function ingestFacts(
     if (options.provenance !== "manual") {
       // Decided on what the caller asked for: a held fact gets its rows synced like any restated fact, then retired
       // again at the user's request below, which is what a governance undo did by hand before the gate.
-      await syncFactProvenance(tx, engine.tenant, valid.filter((fact) => !tombstoned(fact)).map((fact) => fact.id), options.anchors)
+      const activeIds = valid.filter((fact) => !tombstoned(fact)).map((fact) => fact.id)
+      await syncFactProvenance(tx, engine.tenant, activeIds, options.anchors, { keepWindows: options.provenance === "confirm" })
       await retireProvenance(tx, engine.tenant, {
         memoryIds: valid.filter(tombstoned).map((fact) => fact.id),
         reason: options.retireReason ?? "tombstoned",

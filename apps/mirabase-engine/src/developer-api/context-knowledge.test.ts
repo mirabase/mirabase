@@ -98,11 +98,8 @@ const pack = (at: Opened, task: string, extra: Readonly<Record<string, unknown>>
 
 const knowledgeItems = (body: Pack): readonly Item[] => body.items.filter((item) => item.selected_by === "knowledge")
 
-// Confirm as the owner, then read as a second principal with access only to this folder in this Space.
-async function confirmedDecisionReader(at: Opened, quote: string) {
-  const { data } = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
-  expect(data).toHaveLength(1)
-  await ok(await send(at, "POST", `/v2/memories/${encodeURIComponent(data[0]!.id)}/review`, { decision: "confirm" }))
+// Read as a second principal with access only to this folder in this Space.
+async function decisionReader(at: Opened) {
   await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: "/decisions" }))
   const reader = await at.fixture.seedKey({ principalId: "principal-carol", allowedSpaceIds: [TREE_SPACE], capabilities: ["knowledge:read"] })
   const list = async (q?: string) => {
@@ -111,9 +108,8 @@ async function confirmedDecisionReader(at: Opened, quote: string) {
       await send(at, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params }, reader.token),
     )
     expect(rpc.result.isError).not.toBe(true)
-    return (JSON.parse(rpc.result.content[0]!.text) as { data: { text: string; status: string; quote: string }[] }).data
+    return (JSON.parse(rpc.result.content[0]!.text) as { data: { memory_id: string; text: string; status: string; quote: string }[] }).data
   }
-  expect(await list(quote)).toMatchObject([{ quote, status: "confirmed" }])
   return list
 }
 
@@ -125,6 +121,8 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
     ["Approved plan", "first with preface and footer revert"], ["Archived plan", "first with preface and footer revert"],
     ["Approved plan", "first with both edges added"], ["Archived plan", "first with both edges added"],
+    ["Approved plan", "first with early review"], ["Archived plan", "first with early review"],
+    ["Approved plan", "first with late review"], ["Archived plan", "first with late review"],
     ["Approved plan", "first with archive revert"],
     ["Approved plan", "first after both changed"], ["Archived plan", "first after both changed"],
     ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
@@ -165,7 +163,9 @@ describe("knowledge items in the context pack", () => {
     const path = "/decisions/release.md"
     const original = plan(old, old)
     const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf(citeArchive ? "# Archived" : "# Approved"))))
-    const entry = await write(at, path, original)
+    const review = order.endsWith(" review")
+    const writer = review ? await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) : at.admin
+    const entry = await write({ ...at, admin: writer }, path, original)
     const source = await at.fixture.admin.query(
       "SELECT byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
     )
@@ -206,7 +206,23 @@ describe("knowledge items in the context pack", () => {
       )
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
-    const readDecision = preface ? await confirmedDecisionReader(at, old) : undefined
+    const readDecision = review || preface ? await decisionReader(at) : undefined
+    // Save the candidate id while the original file is current. The reviewer may respond after the edit.
+    const decision = readDecision ? await readDecision(old) : []
+    if (readDecision) expect(decision).toMatchObject([{ memory_id: expect.any(String), quote: old, status: review ? "candidate" : "confirmed" }])
+    const confirm = async () => {
+      const location = async () => (await at.fixture.admin.query(
+        `SELECT state, version_id, written_version_id, observation_id, span_method, byte_start, byte_end
+           FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'`, [entry],
+      )).rows
+      const before = await location()
+      await ok(await send(at, "POST", `/v2/memories/${encodeURIComponent(decision[0]!.memory_id)}/review`, { decision: "confirm" }))
+      expect.soft(await location()).toEqual(before)
+    }
+    if (readDecision && !order.endsWith("late review")) {
+      await confirm()
+      expect(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
+    }
     const interim = gap ? await client.write(path, plan("Ship March 7.", "Ship March 6."))
       : note ? await client.write(path, preface + original + note) : undefined
     if (interim) await publish()
@@ -258,6 +274,7 @@ describe("knowledge items in the context pack", () => {
     }
 
     await publish()
+    if (order.endsWith("late review")) await confirm()
     await check("published")
     await processUntilIdle(at.fixture.engine)
     await check("distilled")
