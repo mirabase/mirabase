@@ -121,6 +121,10 @@ export type ExtractionState = "extracted" | "pending" | "failed" | "skipped" | "
  * need. At most `KNOWLEDGE_COUNT_CAP + 1` rows, so counts are exact up to the cap.
  */
 async function readDocs(engine: Engine, auth: AuthContext, spaceId: string, entryIds?: readonly string[]): Promise<readonly DocRow[]> {
+  return bounded(engine, auth, (tx) => readDocRows(tx, auth, spaceId, entryIds))
+}
+
+async function readDocRows(tx: Queryable, auth: AuthContext, spaceId: string, entryIds?: readonly string[]): Promise<readonly DocRow[]> {
   const params: unknown[] = []
   const scope = entryVisibility(params, auth)
   const clauses = [
@@ -134,7 +138,7 @@ async function readDocs(engine: Engine, auth: AuthContext, spaceId: string, entr
   // the planner cannot fold those into the join order, so each is one index probe per document whatever it estimates.
   // (As plain joins, the ledger was joined by a sequential scan per document when the row estimate collapsed to 1:
   // 10 s on a 10,000-document Space.)
-  const rows = await boundedQuery<DocRow>(engine, auth,
+  return (await tx.query<DocRow>(
     `/* knowledge-docs */ SELECT e.id, e.source_type, e.superseded_by, e.memory_exclude, e.current_version_id,
             v.status AS latest_status, ${utcTimestampText("v.created_at")} AS latest_at,
             ${captureMediaTypeSql("cap")} AS mime, cur.original_sha256 AS sha, ${utcTimestampText("cur.created_at")} AS written_at,
@@ -169,8 +173,7 @@ async function readDocs(engine: Engine, auth: AuthContext, spaceId: string, entr
       ORDER BY e.id
       LIMIT ${String(KNOWLEDGE_COUNT_CAP + 1)}`,
     params,
-  )
-  return rows
+  )).rows
 }
 
 /** Whether a document of this source type is distilled here, the rule of `reportsMemoryState`. */
@@ -236,7 +239,7 @@ type FactGroupRow = {
  * fact branch of `GET /v2/memories/{id}`), grouped like `GET /v2/memories` with dreaming on: the same statement in the
  * same cell is one group, represented by its smallest visible id, with the visible members' entries.
  */
-async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string, filter: { readonly q?: string }): Promise<readonly FactGroupRow[]> {
+async function readFactGroups(tx: Queryable, auth: AuthContext, spaceId: string, filter: Pick<ItemsQuery, "q" | "excludeEnded">): Promise<readonly FactGroupRow[]> {
   const params: unknown[] = []
   const visible = visibleFactGroupRowsSql(params, auth, spaceId)
   const clauses = [
@@ -244,8 +247,15 @@ async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string
     `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
     ...(filter.q === undefined ? [] : [`strpos(lower(vis.text), lower($${params.push(filter.q)})) > 0`]),
   ]
-  return boundedQuery<FactGroupRow>(engine, auth,
-    `/* knowledge-facts */ WITH vis AS MATERIALIZED (${visible})
+  // Check the latest claim of each visible fact in bulk. An older, closed claim must not hide a newer one.
+  const latest = filter.excludeEnded ? `, latest AS (
+       SELECT DISTINCT ON (vis.id) vis.id, c.valid_to
+         FROM vis JOIN claims c ON c.tenant = $${params.push(auth.tenant_id)} AND c.source_fact_id = vis.id
+        ORDER BY vis.id, c.recorded_from DESC
+     )` : ""
+  if (filter.excludeEnded) clauses.push("NOT EXISTS (SELECT 1 FROM latest WHERE latest.id = vis.id AND latest.valid_to <= statement_timestamp())")
+  return (await tx.query<FactGroupRow>(
+    `/* knowledge-facts */ WITH vis AS MATERIALIZED (${visible})${latest}
      SELECT vis.statement_key, min(vis.id) AS id,
             (array_agg(vis.text ORDER BY vis.id))[1] AS text, (array_agg(vis.kind ORDER BY vis.id))[1] AS kind,
             (array_agg(vis.status ORDER BY vis.id))[1] AS status,
@@ -256,7 +266,7 @@ async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string
       ORDER BY min(vis.id)
       LIMIT ${String(KNOWLEDGE_COUNT_CAP + 1)}`,
     params,
-  )
+  )).rows
 }
 
 /**
@@ -303,6 +313,7 @@ function documentSourceSql(params: unknown[], auth: AuthContext, entryId: string
 }
 
 type FactDetailRow = VisibleFactRow & {
+  readonly supporting_entries?: readonly string[]
   readonly occurred_at: string | null
   readonly written_at: string | null
   readonly fact_sources: readonly { readonly rawEventId?: string; readonly quote?: string }[] | null
@@ -311,15 +322,27 @@ type FactDetailRow = VisibleFactRow & {
 }
 
 /** One statement: the representatives on a page, re-read through `visibleFactRowsSql` with their quote and dates. */
-async function readFactDetails(engine: Engine, auth: AuthContext, spaceId: string, ids: readonly string[]): Promise<ReadonlyMap<string, FactDetailRow>> {
-  if (ids.length === 0) return new Map()
+async function readFactDetails(
+  engine: Engine, auth: AuthContext, spaceId: string, groups: readonly FactGroup[], excludeEnded: boolean,
+): Promise<ReadonlyMap<string, FactDetailRow>> {
+  if (groups.length === 0) return new Map()
   const params: unknown[] = []
-  const visible = visibleFactRowsSql(params, auth, { spaceId, memoryIds: ids })
+  const ids = groups.map((group) => group.id)
+  const recount = excludeEnded && groups.some((group) => group.entry_ids.length > 1)
+  const memoryIds = recount ? groups.flatMap((group) => group.member_ids) : ids
+  const visible = visibleFactRowsSql(params, auth, { spaceId, memoryIds, excludeEnded })
+  // A second source can expire after grouping. Recheck all selected members before fetching only the representatives' quotes.
+  const page = recount ? `WITH matched AS MATERIALIZED (${visible})
+    SELECT * FROM (
+      SELECT m.*, array_agg(m.entry_id) OVER (PARTITION BY m.statement_key) AS supporting_entries
+        FROM matched AS m
+       WHERE m.cell = 'project' AND m.status = ANY($${params.push([...FACT_STATUSES])}::text[])
+         AND ${documentSourceSql(params, auth, "m.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])
+    ) AS members WHERE members.id = ANY($${params.push(ids)}::text[])` : visible
   const tenant = `$${params.push(auth.tenant_id)}`
-  const rows = await scopeEngine(engine, auth).db.query<FactDetailRow>(
-    `/* knowledge-fact-details */ SELECT vis.*, ${utcTimestampText("src.occurred_at")} AS occurred_at,
+  const sql = `/* knowledge-fact-details */ SELECT vis.*, ${utcTimestampText("src.occurred_at")} AS occurred_at,
             ${utcTimestampText("ver.created_at")} AS written_at, f.sources AS fact_sources, ev.entry_id AS ev_entry_id, ev.quote_hash AS ev_quote_hash
-       FROM (${visible}) AS vis
+       FROM (${page}) AS vis
        JOIN entries AS src ON src.tenant = ${tenant} AND src.id = vis.entry_id
        JOIN facts AS f ON f.tenant = src.tenant AND f.id = vis.id
        LEFT JOIN entry_distillations AS ledger ON ledger.tenant = src.tenant AND ledger.entry_id = src.id
@@ -329,10 +352,11 @@ async function readFactDetails(engine: Engine, auth: AuthContext, spaceId: strin
           WHERE p.tenant = src.tenant AND p.memory_kind = 'fact' AND p.memory_id = vis.id AND p.entry_id = src.id
             AND p.state IN ('live', 'stale')
           ORDER BY p.state = 'live' DESC, p.byte_start IS NULL, p.created_at LIMIT 1
-       ) AS ev ON TRUE`,
-    params,
-  )
-  return new Map(rows.rows.map((row) => [row.id, row]))
+       ) AS ev ON TRUE`
+  const rows = excludeEnded
+    ? await boundedQuery<FactDetailRow>(engine, auth, sql, params)
+    : (await scopeEngine(engine, auth).db.query<FactDetailRow>(sql, params)).rows
+  return new Map(rows.map((row) => [row.id, row]))
 }
 
 const QUOTE_CHARS = 120
@@ -567,7 +591,7 @@ export type MapView = "compact" | "full"
 export async function readKnowledgeMap(engine: Engine, auth: AuthContext, spaceId: string, view: MapView): Promise<KnowledgeMap> {
   const availability = distillAvailability(engine)
   const [docRows, facts, sheets, topics] = await Promise.all([
-    readDocs(engine, auth, spaceId), readFactGroups(engine, auth, spaceId, {}), readSheets(engine, auth, spaceId),
+    readDocs(engine, auth, spaceId), bounded(engine, auth, (tx) => readFactGroups(tx, auth, spaceId, {})), readSheets(engine, auth, spaceId),
     readMapTopics(engine, auth, spaceId, view),
   ])
   const docs = docsOf(docRows, availability)
@@ -670,6 +694,8 @@ export type KnowledgeItem = KnowledgeFactItem | KnowledgeTable | KnowledgeAttent
 
 export type ItemsQuery = {
   readonly type: "fact" | "table" | "attention"
+  /** Ordinary and literal lists omit claims that have ended, including confirmed ones. */
+  readonly excludeEnded?: boolean
   readonly attention?: AttentionKind
   readonly q?: string
   readonly figures?: boolean
@@ -686,7 +712,12 @@ export async function listKnowledgeItems(engine: Engine, auth: AuthContext, spac
 }> {
   switch (query.type) {
     case "fact": {
-      const [docRows, groups] = await Promise.all([readDocs(engine, auth, spaceId), readFactGroups(engine, auth, spaceId, { ...(query.q === undefined ? {} : { q: query.q }) })])
+      // Share the transaction settings for these reads so the page can also use the statement timeout
+      // when it rechecks all supporting files, without adding a round trip.
+      const [docRows, groups] = await bounded(engine, auth, async (tx) => {
+        const docs = await readDocRows(tx, auth, spaceId)
+        return [docs, await readFactGroups(tx, auth, spaceId, query)] as const
+      })
       const folded = foldingOf(docsOf(docRows, distillAvailability(engine)))
       const inTopic = query.topic === undefined ? undefined
         : new Set(knowledgeTopicsEnabled(engine.env)
@@ -695,7 +726,7 @@ export async function listKnowledgeItems(engine: Engine, auth: AuthContext, spac
       const facts = groups.slice(0, KNOWLEDGE_COUNT_CAP)
         .filter((group) => inTopic === undefined || group.member_ids.some((id) => inTopic.has(id)))
         .filter((group) => (query.figures !== true || hasFigure(group.text)) && (query.kind === undefined || group.kind === query.kind))
-        .map((group): FactGroup => ({ ...group, files: group.entry_ids.length, independent: independentCount(group.entry_ids, folded) }))
+        .map((group): FactGroup => ({ ...group, files: group.entry_ids.length, independent: independentCount(group.entry_ids, folded), folded }))
       const sorted = query.sort === "recent"
         ? facts.toSorted((a, b) => b.latest.localeCompare(a.latest) || a.id.localeCompare(b.id))
         : facts.toSorted((a, b) => b.independent - a.independent || b.files - a.files || a.statement_key.localeCompare(b.statement_key))
@@ -721,7 +752,12 @@ export async function listKnowledgeItems(engine: Engine, auth: AuthContext, spac
 /** Source files listed per fact item of a topic's fact list. */
 export const TOPIC_FACT_FILES = 5
 
-export type FactGroup = FactGroupRow & { readonly files: number; readonly independent: number }
+export type FactGroup = FactGroupRow & {
+  readonly files: number
+  readonly independent: number
+  /** Shared across the list so a page can recount independent sources if a claim ends during the read. */
+  readonly folded?: ReadonlyMap<string, string>
+}
 
 function links(entryId: string): KnowledgeAttentionItem["links"] {
   const encoded = encodeURIComponent(entryId)
@@ -773,15 +809,24 @@ function withAttentionPaths(item: KnowledgeAttentionItem, paths: ReadonlyMap<str
 
 /** The fact items of a page, re-read through the fact predicate. A representative gone since the grouping is dropped. */
 export async function withFactDetails(
-  engine: Engine, auth: AuthContext, spaceId: string, groups: readonly FactGroup[], options: { readonly files?: boolean } = {},
+  engine: Engine, auth: AuthContext, spaceId: string, groups: readonly FactGroup[], options: { readonly files?: boolean; readonly excludeEnded?: boolean } = {},
 ): Promise<readonly KnowledgeFactItem[]> {
-  const details = await readFactDetails(engine, auth, spaceId, groups.map((group) => group.id))
+  const details = await readFactDetails(engine, auth, spaceId, groups, options.excludeEnded === true)
+  const retained = groups.map((group) => {
+    const supported = details.get(group.id)?.supporting_entries
+    if (supported === undefined || group.folded === undefined) return group
+    const entries = new Set(supported)
+    const ids = group.entry_ids.filter((id) => entries.has(id))
+    return { ...group, entry_ids: ids, files: ids.length, independent: independentCount(ids, group.folded) }
+  })
   // The group's entries are its readable members' sources (`readFactGroups`), so their paths are the caller's to see.
-  const fileIds = options.files === true ? [...new Set(groups.flatMap((group) => group.entry_ids.toSorted().slice(0, TOPIC_FACT_FILES)))] : []
+  const fileIds = options.files === true ? [...new Set(retained.flatMap((group) => group.entry_ids.toSorted().slice(0, TOPIC_FACT_FILES)))] : []
   const paths = fileIds.length === 0 ? new Map<string, { readonly path: string }>() : await readEntryPaths(scopeEngine(engine, auth).db, auth.tenant_id, fileIds)
-  return groups.flatMap((group) => {
+  return retained.flatMap((group) => {
     const detail = details.get(group.id)
-    if (detail === undefined) return []
+    if (detail === undefined || (options.excludeEnded && (
+      detail.statement_key !== group.statement_key || detail.cell !== "project" || (detail.status !== "confirmed" && detail.status !== "candidate")
+    ))) return []
     const quote = quoteOf(detail)
     return [{
       id: knowledgeItemId({ type: "fact", memoryId: group.id }), type: "fact" as const, memory_id: group.id, text: detail.text, kind: detail.kind,
