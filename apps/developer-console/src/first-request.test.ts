@@ -2,8 +2,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { ApiError, type McpConnection } from "./api.ts"
-import { FIRST_WITHIN_MS, lookForSignIn, SLOW_AFTER_MS, SLOW_INTERVAL_MS, STOP_AFTER_MS, watchFirstRequest, type Seen, type WaitState } from "./pages/agents/first-request.ts"
+import { ApiError, type McpConnection, type McpSettings } from "./api.ts"
+import { FIRST_WITHIN_MS, lookAtKey, lookForSignIn, SLOW_AFTER_MS, SLOW_INTERVAL_MS, STOP_AFTER_MS, watchFirstRequest, type Seen, type WaitState } from "./pages/agents/first-request.ts"
 
 /** A clock and a timer that only run when the test says so. */
 function bench(looks: readonly (() => Promise<Seen>)[]) {
@@ -66,7 +66,7 @@ test("a stopped wait says nothing more", async () => {
 })
 
 test("a sign-in counts when this person made it after the wait began", async () => {
-  const connection = (id: string, change: Partial<McpConnection> = {}): McpConnection => ({ id, principal_id: "prn_me", status: "active", created_at: "2026-12-23T10:00:00Z", ...change }) as McpConnection
+  const connection = (id: string, change: Partial<McpConnection> = {}): McpConnection => ({ id, principal_id: "prn_me", status: "active", client: { name: "Codex" }, scopes: ["mcp:read"], read_only: true, spaces: ["col_1"], created_at: "2026-12-23T10:00:00Z", ...change }) as McpConnection
   const lists = [
     [connection("old", { last_used_at: "2026-12-23T09:00:00Z" })],
     [connection("old"), connection("other", { principal_id: "prn_dana" }), connection("gone", { status: "revoked" })],
@@ -74,11 +74,33 @@ test("a sign-in counts when this person made it after the wait began", async () 
     [connection("old"), connection("new", { last_used_at: "2026-12-23T10:44:00Z" })],
   ]
   let at = 0
-  const look = lookForSignIn({ mcpConnections: async () => ({ data: lists[at++] ?? [] }) }, "prn_me")
+  const look = lookForSignIn({ mcpConnections: async () => ({ data: lists[at++] ?? [] }), mcpSettings: async () => assert.fail("a read-only grant needs no settings") }, "prn_me")
+  const who = { client: "Codex", access: { spaces: ["col_1"], capabilities: ["knowledge:read"] } }
   assert.equal(await look(), undefined)
   assert.equal(await look(), undefined)
-  assert.deepEqual(await look(), { what: { connectionId: "new" }, at: undefined })
-  assert.deepEqual(await look(), { what: { connectionId: "new" }, at: "2026-12-23T10:44:00Z" })
+  assert.deepEqual(await look(), { what: { connectionId: "new" }, at: undefined, who })
+  assert.deepEqual(await look(), { what: { connectionId: "new" }, at: "2026-12-23T10:44:00Z", who })
+})
+
+test("what a new sign-in may do follows the account's switch, and is left out when that cannot be read", async () => {
+  const fresh = { id: "new", principal_id: "prn_me", status: "active", client: { name: "Cursor" }, scopes: ["mcp:read", "mcp:write"], read_only: false, spaces: "all", created_at: "" } as unknown as McpConnection
+  const seen = async (mcpSettings: () => Promise<McpSettings>) => {
+    let looks = 0
+    const look = lookForSignIn({ mcpConnections: async () => ({ data: looks++ === 0 ? [] : [fresh] }), mcpSettings }, "prn_me")
+    await look()
+    return (await look())?.who
+  }
+  const settings = (writes: boolean) => async () => ({ mcp_writes_enabled: writes }) as McpSettings
+  assert.deepEqual((await seen(settings(true)))?.access, { spaces: "all", capabilities: ["knowledge:read", "knowledge:write"] })
+  assert.deepEqual((await seen(settings(false)))?.access, { spaces: "all", capabilities: ["knowledge:read"] })
+  assert.deepEqual(await seen(async () => { throw new ApiError(403, "forbidden", "x") }), { client: "Cursor", access: undefined })
+})
+
+test("a key names the client only from a request over MCP that carries a name", async () => {
+  const seen = async (row: Record<string, unknown>) => lookAtKey({ lastRequest: async () => ({ created_at: "2026-12-23T10:44:00Z", ...row }) } as unknown as Parameters<typeof lookAtKey>[0], "key_1")()
+  assert.deepEqual((await seen({ client: "mcp", client_name: "claude-code" }))?.who, { client: "claude-code" })
+  assert.equal((await seen({ client: "mcp" }))?.who, undefined)
+  assert.equal((await seen({ client: "sdk", client_name: "curl" }))?.who, undefined)
 })
 
 test("the wait asks less after two minutes and stops after ten; hidden time does not count", async () => {

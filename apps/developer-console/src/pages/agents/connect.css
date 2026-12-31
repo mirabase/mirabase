@@ -96,6 +96,7 @@
 .x-con-panel details > summary { cursor: pointer; padding: 6px 0; color: var(--muted); font-size: 12px; }
 .x-con-panel details > summary:hover { color: var(--ink); }
 .x-con-manual { border-top: 1px dashed var(--x-hair); padding-top: 6px; }
+.x-con-universal + .x-con-manual { border-top: 0; }
 .x-con-manual > .x-con-step { margin: 10px 0 16px; }
 @media (pointer: coarse) {
   .x-con-prompt .x-button, .x-con-panel details > summary { min-height: 44px; }

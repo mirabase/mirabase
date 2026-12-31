@@ -5,9 +5,11 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 
+import { edition } from "#edition"
 import { createAccessApi, type AccessKey } from "../../access-api.ts"
 import { CAPABILITIES, isAwaitingApproval, KEY_REVEAL_FEATURE, managesTeam, type IssuedKey, type Space } from "../../api.ts"
 import { connectModeOf } from "../../connect-clients.ts"
+import { useMcpSignIn } from "../../features.ts"
 import { filterSpaces, MAX_KEY_SPACES, SPACE_SEARCH_FROM } from "../../connect-agent.ts"
 import { htmlLang, lookup, useI18n, useStrings } from "../../i18n.ts"
 import { draftIsValid } from "../../metadata-scope.ts"
@@ -42,7 +44,6 @@ export function NewKey(props: NewKeyProps) {
   const { api, session, features, spaceId, replace, from, onClose, onIssued } = props
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
-  const { set } = useAddress()
   const allowed = managesTeam(session)
   const baseId = replace ?? from
   const [base, setBase] = useState<Base>({ state: baseId === undefined || !allowed ? "none" : "reading" })
@@ -88,9 +89,7 @@ export function NewKey(props: NewKeyProps) {
         ? <div aria-busy="true"><Skeleton height={28} /><Skeleton height={120} /></div>
         : (
           <>
-            {baseId === undefined && connectModeOf(api.baseUrl) === "cloud" && (
-              <p className="x-con-text">{s("newKey.signIn")} <button type="button" className="x-link" onClick={() => { set(connectPatch("1")) }}>{s("newKey.signInOpen")}</button></p>
-            )}
+            {baseId === undefined && <SignInOffer api={api} />}
             {key !== undefined && replace !== undefined && <p className="x-con-text">{s("form.replace")}</p>}
             {base.state === "missing" && <p className="x-con-text" role="status">{s(base.cut ? "form.notListed" : "form.notFound")}</p>}
             {base.state === "failed" && (
@@ -109,6 +108,25 @@ export function NewKey(props: NewKeyProps) {
         ))}
     </Inspector>
   )
+}
+
+/**
+ * The way past a key, shown exactly where the "Connect agent" panel of this edition offers sign-in: the shared panel
+ * asks the deployment (`Agents.tsx`), a panel of the edition's own (`LocalConnectPanel`) goes by the address.
+ */
+function SignInOffer({ api }: Pick<NewKeyProps, "api">) {
+  if (edition.ConnectPanel === undefined) return <AskedSignInOffer api={api} />
+  return connectModeOf(api.baseUrl) === "cloud" ? <SignInLine /> : null
+}
+
+function AskedSignInOffer({ api }: Pick<NewKeyProps, "api">) {
+  return useMcpSignIn(api) === true ? <SignInLine /> : null
+}
+
+function SignInLine() {
+  const s = useStrings(CONNECT_STRINGS)
+  const { set } = useAddress()
+  return <p className="x-con-text">{s("newKey.signIn")} <button type="button" className="x-link" onClick={() => { set(connectPatch("1")) }}>{s("newKey.signInOpen")}</button></p>
 }
 
 /** The key and setup instructions for a Space within its scope. */

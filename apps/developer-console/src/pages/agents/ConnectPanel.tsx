@@ -1,9 +1,9 @@
 /**
- * "Connect agent": Copy for the prompt an agent takes, the clients, the access, and the steps of the chosen one, ending in
- * the line that waits for the first request. Shared by both editions; each says what it offers (`ConnectPanelOptions`).
+ * "Connect agent": the client, its Space and access, then one prompt to copy and the line that waits for the agent.
+ * Shared by both editions; each says what it offers (`ConnectPanelOptions`).
  *
- * With sign-in nothing is created here: the prompt and the steps carry the address alone, and the person chooses the
- * Spaces and the access on the sign-in page. With a key the panel makes one for this agent, with the Space and the
+ * With sign-in nothing is created here: the prompt carries the address alone and repeats what to choose on the sign-in
+ * page, where the person grants it. A key is the second way, behind one link. With a key the panel makes one for this agent, with the Space and the
  * access chosen here, shows it once with the client's setup, and starts over for the next agent.
  */
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react"
@@ -212,55 +212,52 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   }
 
   const failure = failed?.start === start && <p className="x-con-error" role="alert">{failed.text}</p>
-  const accessStep = (
-    <Step n={1} title={s("step.access")}>
-      {spaces === undefined
-        ? spacesError === undefined
-          ? <div aria-busy="true"><Skeleton height={34} /></div>
-          : (
-            <p className="x-con-error" role="alert">
-              {s("spaces.failed", { why: reasonOfError(spacesError, t, language) })}{" "}
-              <button type="button" className="x-link" onClick={() => { loadSpaces(api, { force: true }).catch(() => undefined) }}>{t("common.retry")}</button>
-            </p>
-          )
-        : spaces.length === 0
-          ? <p className="x-con-text">{t("connectAgent.noSpace")}</p>
-          : (
-            <>
-              <div className="x-con-row">
-                <label htmlFor={`${id}-space`}>{s("space")}</label>
-                <SpaceSelect id={`${id}-space`} spaces={spaces} value={space?.id ?? ""} missing={target !== undefined} disabled={busy} onChange={(next) => { setPickedSpace(next); setWriteGrant(undefined) }} />
-              </div>
-              <div className="x-con-row">
-                <span id={`${id}-may`}>{s("may")}</span>
-                <RadioGroup<"read" | "write"> labelledBy={`${id}-may`} value={access} disabled={busy || !space} onChange={(next) => { chooseWrite(next === "write" ? "editor" : undefined) }} options={[{ id: "read", label: s("read") }, { id: "write", label: s("write") }]} />
-              </div>
-              {access === "write" && start !== "code" && (
-                <div className="x-con-row">
-                  <label htmlFor={`${id}-writes`}>{s("writes")}</label>
-                  <select id={`${id}-writes`} className="x-con-select" value={role} disabled={busy} onChange={(event) => { chooseWrite(event.target.value as WritingRole) }}>
-                    {WRITING_ROLES.filter((item) => item !== "editor_review" || reviews).map((item) => <option key={item} value={item}>{s(`writes.${item}`)}</option>)}
-                  </select>
-                </div>
-              )}
-              {more === true && <p className="x-con-hint">{s("spaces.more", { n: spaces.length })}</p>}
-            </>
+  const chooser = spaces === undefined
+    ? spacesError === undefined
+      ? <div aria-busy="true"><Skeleton height={34} /></div>
+      : (
+        <p className="x-con-error" role="alert">
+          {s("spaces.failed", { why: reasonOfError(spacesError, t, language) })}{" "}
+          <button type="button" className="x-link" onClick={() => { loadSpaces(api, { force: true }).catch(() => undefined) }}>{t("common.retry")}</button>
+        </p>
+      )
+    : spaces.length === 0
+      ? <p className="x-con-text">{t("connectAgent.noSpace")}</p>
+      : (
+        <>
+          <div className="x-con-row">
+            <label htmlFor={`${id}-space`}>{s("space")}</label>
+            <SpaceSelect id={`${id}-space`} spaces={spaces} value={space?.id ?? ""} missing={target !== undefined} disabled={busy} onChange={(next) => { setPickedSpace(next); setWriteGrant(undefined) }} />
+          </div>
+          <div className="x-con-row">
+            <span id={`${id}-may`}>{s("may")}</span>
+            <RadioGroup<"read" | "write"> labelledBy={`${id}-may`} value={access} disabled={busy || !space} onChange={(next) => { chooseWrite(next === "write" ? "editor" : undefined) }} options={[{ id: "read", label: s("read") }, { id: "write", label: s("write") }]} />
+          </div>
+          {access === "write" && withKey && start !== "code" && (
+            <div className="x-con-row">
+              <label htmlFor={`${id}-writes`}>{s("writes")}</label>
+              <select id={`${id}-writes`} className="x-con-select" value={role} disabled={busy} onChange={(event) => { chooseWrite(event.target.value as WritingRole) }}>
+                {WRITING_ROLES.filter((item) => item !== "editor_review" || reviews).map((item) => <option key={item} value={item}>{s(`writes.${item}`)}</option>)}
+              </select>
+            </div>
           )}
-    </Step>
-  )
+          {more === true && <p className="x-con-hint">{s("spaces.more", { n: spaces.length })}</p>}
+        </>
+      )
+  const accessStep = <Step n={1} title={s("step.access")}>{chooser}</Step>
   const createButton = (
     <button type="button" className="x-button" aria-disabled={busy || space === undefined ? true : undefined} onClick={() => { void create() }}>{busy ? s("creating") : s("form.create")}</button>
   )
   const promptForSignIn = signIn && !withKey && start !== "code" && (client === undefined || PROMPT_CLIENTS.has(client.id))
   const setMethodTo = (next: ConnectMethod) => { setWriteGrant(undefined); setMethod({ start, method: next }); setFailed(undefined) }
 
-  // Sign-in leads where there is one: a key is offered after its steps. The key keeps the buttons' focus as they move.
+  // Sign-in leads where there is one: a key is one link after it. The key keeps the buttons' focus as they move.
   const otherMethods = allowKey && methods?.key !== false && (
     <div className="x-con-methods" key="methods">
       {methods?.oauth && methods.key && (
-        <button type="button" className="x-button" disabled={busy} onClick={() => { setMethodTo(withKey ? "oauth" : "key") }}>{s(withKey ? "useSignIn" : "useKey")}</button>
+        <button type="button" className={withKey ? "x-button" : "x-link"} disabled={busy} onClick={() => { setMethodTo(withKey ? "oauth" : "key") }}>{s(withKey ? "useSignIn" : "useKey")}</button>
       )}
-      <button type="button" className="x-link" disabled={busy} onClick={() => { set(newKeyPatch()) }}>{s("manual.key")}</button>
+      {chosen !== "oauth" && <button type="button" className="x-link" disabled={busy} onClick={() => { set(newKeyPatch()) }}>{s("manual.key")}</button>}
     </div>
   )
 
@@ -268,7 +265,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
     <Inspector icon="agent" title={s("title")} foot={<div className="x-con-foot"><OpenDocs path={start === "code" ? "/quickstart" : "/agents"} /></div>}>
       {panel(
         <>
-          {!allowKey && (!signIn || start === "code" || start === "other") && <p className="x-con-note">{s("keysDenied")}</p>}
+          {!allowKey && (!signIn || start === "code") && <p className="x-con-note">{s("keysDenied")}</p>}
           {chosen !== "oauth" && otherMethods}
           {withKey && (start === "other" || start === "1") && (
             <details className="x-con-existing">
@@ -277,10 +274,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             </details>
           )}
           {start === "code" && <p className="x-con-text">{s("client.apiHint")} <button type="button" className="x-link" disabled={busy} onClick={() => { set(connectPatch("other"), { replace: true }) }}>{localText(connectClient("other").name, language)}</button></p>}
-          {promptForSignIn && (
-            <CopyAgentSetup key={`setup-${props.start}-${props.spaceId ?? ""}`} apiUrl={apiUrl} spaceId={props.spaceId} spaces={spaces} method="oauth" client={start === "other" ? undefined : client?.id} canWrite={!awaiting} />
-          )}
-          {(start === "other" || start === "1") && <UniversalMcp url={mcpAddress(apiUrl)} oauth={signIn && !withKey} />}
+          {!promptForSignIn && (start === "other" || start === "1") && <UniversalMcp url={mcpAddress(apiUrl)} oauth={false} />}
           {start === "1" && failure}
 
           <h3 className="x-lab x-con-lab" id={`${id}-clients`}>{s("clients")}</h3>
@@ -289,6 +283,16 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             onChange={(next) => { setWriteGrant(undefined); set(connectPatch(next), { replace: true }) }}
             options={TILES.map((item) => ({ id: item, label: item === "code" ? <>{s("client.code")} <span className="x-con-hint">API / SDK</span></> : localText(connectClient(item).name, language) }))}
           />
+
+          {promptForSignIn && (
+            <>
+              <section aria-label={s("step.access")}>{chooser}</section>
+              <CopyAgentSetup
+                key={`setup-${start}-${access}`} method="oauth" apiUrl={apiUrl} client={start === "other" ? undefined : client?.id} spaceId={space?.id} spaces={spaces}
+                access={access} reading={spaces === undefined && spacesError === undefined} canWrite={!awaiting}
+              />
+            </>
+          )}
 
           {start === "1" && !signIn && allowKey && <>{accessStep}{createButton}</>}
 
@@ -307,9 +311,10 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             <p className="x-con-note">{t("connectAgent.unsupported", { name: localText(client.name, language) })}</p>
           )}
 
-          {client !== undefined && methods !== undefined && chosen === "oauth" && (
-            <SignInStep client={client} apiUrl={apiUrl} />
-          )}
+          {!promptForSignIn && chosen === "oauth" && client !== undefined && <SignInStep client={client} apiUrl={apiUrl} />}
+          {signIn && !withKey && start !== "code" && <WaitForSignIn key={start} api={api} principalId={session.principal_id} spaces={spaces} onConnected={onIssued} onOpenAgent={onOpenAgent} />}
+          {promptForSignIn && start === "other" && <UniversalMcp url={mcpAddress(apiUrl)} oauth />}
+          {promptForSignIn && client !== undefined && <SignInStep client={client} apiUrl={apiUrl} />}
           {chosen === "oauth" && otherMethods}
 
           {client !== undefined && methods !== undefined && withKey && (
@@ -322,8 +327,6 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
               </Step>
             </>
           )}
-
-          {signIn && !withKey && start !== "code" && <WaitForSignIn key={start} api={api} principalId={session.principal_id} onConnected={onIssued} onOpenAgent={onOpenAgent} />}
         </>,
       )}
     </Inspector>

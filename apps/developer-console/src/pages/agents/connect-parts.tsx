@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 
 import { createAccessApi } from "../../access-api.ts"
 import type { Api, Capability, Space } from "../../api.ts"
+import { clientOfName, connectClient, localText } from "../../connect-clients.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { notify } from "../../shell/notices.tsx"
 import { formatDateTime, formatTimestamp } from "../../time.ts"
@@ -156,14 +157,14 @@ export function WaitForKey({ api, keyId, onOpenAgent }: { readonly api: Api; rea
 }
 
 /** Waits for a sign-in that was not there when the line was drawn, then for its first request. */
-export function WaitForSignIn({ api, principalId, onConnected, onOpenAgent }: {
-  readonly api: Api; readonly principalId: string; readonly onConnected: () => void; readonly onOpenAgent: OnOpen
+export function WaitForSignIn({ api, principalId, spaces, onConnected, onOpenAgent }: {
+  readonly api: Api; readonly principalId: string; readonly spaces: readonly Space[] | undefined; readonly onConnected: () => void; readonly onOpenAgent: OnOpen
 }) {
   const look = useMemo(() => lookForSignIn(api, principalId), [api, principalId])
-  return <Waiting look={look} onConnected={onConnected} onOpenAgent={onOpenAgent} />
+  return <Waiting look={look} signIn spaces={spaces} onConnected={onConnected} onOpenAgent={onOpenAgent} />
 }
 
-function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Promise<Seen>; readonly onConnected?: () => void; readonly onOpenAgent: OnOpen }) {
+function Waiting({ look, signIn = false, spaces, onConnected, onOpenAgent }: { readonly look: () => Promise<Seen>; readonly signIn?: boolean; readonly spaces?: readonly Space[] | undefined; readonly onConnected?: () => void; readonly onOpenAgent: OnOpen }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
   const [now, setNow] = useState<WaitState>({ state: "waiting" })
@@ -184,19 +185,27 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
     })
   }, [look, turn])
   const why = now.state === "retrying" || now.state === "never" ? reasonOfError(now.error, t, language) : ""
-  const line = now.state === "seen" ? s(
-    "keyId" in now.what ? (now.first ? "key.used" : "key.used.last") : (now.first ? "connected" : "connected.last"),
-    { time: formatDateTime(now.at, language) },
-  )
-    : now.state === "idle" ? s("connected.idle")
+  const who = now.state === "seen" || now.state === "idle" ? now.who : undefined
+  const known = who?.client === undefined ? undefined : clientOfName(who.client)
+  const client = known === undefined ? who?.client : localText(connectClient(known).name, language)
+  const connectedAs = client ?? s("yourAgent")
+  const line = now.state === "seen"
+    ? "keyId" in now.what
+      ? s(client === undefined ? (now.first ? "key.used" : "key.used.last") : (now.first ? "key.usedBy" : "key.usedBy.last"), { client: client ?? "", time: formatDateTime(now.at, language) })
+      : s(now.first ? "connected" : "connected.last", { client: connectedAs, time: formatDateTime(now.at, language) })
+    : now.state === "idle" ? s("connected.idle", { client: connectedAs })
       : now.state === "retrying" ? s("check.retry", { why })
-        : now.state === "paused" ? s("check.paused") : now.state === "never" ? s("check.never", { why }) : s("waiting")
+        : now.state === "paused" ? s(signIn ? "check.paused.signIn" : "check.paused")
+          : now.state === "never" ? s(signIn ? "check.never.signIn" : "check.never", { why }) : s(signIn ? "waiting.signIn" : "waiting.key")
   return (
     <div className="x-con-wait" data-state={now.state} data-testid="first-request">
       <i className="x-dot" data-tone={now.state === "seen" || now.state === "idle" ? "ok" : now.state === "never" || now.state === "paused" ? undefined : now.state === "retrying" ? "bad" : "info"} aria-hidden="true" />
       <span role="status" title={now.state === "seen" ? formatTimestamp(now.at, language) : undefined}>
         {line}
-        {onConnected !== undefined && (now.state === "waiting" || now.state === "paused") && (
+        {who?.access !== undefined && (
+          <span className="x-con-hint">{accessText(s, who.access.capabilities, who.access.spaces === "all" ? undefined : who.access.spaces, spaces)}</span>
+        )}
+        {signIn && (now.state === "waiting" || now.state === "paused") && (
           <span className="x-con-hint">{s("check.reuse")}</span>
         )}
       </span>

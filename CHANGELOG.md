@@ -60,6 +60,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Console: new API keys are read-only and limited to the current Space unless you choose otherwise. This applies to **New API key**, **Connect agent** (including keys for your own code) and a member's first key. Before, New API key started with read and write access, and a member's key reached every Space the member could see. The **Read** choice now grants `knowledge:read` only; cited answers (`knowledge:answer`) come with **Read and write** or a custom choice. Existing keys are unchanged.
 - Console: a new or rotated key starts hidden, and you can copy it while it is hidden. A shown key hides again after 60 seconds, or when you switch tabs or apps.
+- Console: where agents can sign in, **Connect agent** now leads with it. You choose the client, the Space and read-only
+  (the default) or read and write, and copy one prompt that says what to choose on the sign-in page. An API key is one
+  link below. **New API key** points agents to the sign-in. On a deployment without sign-in the key stays the way.
+- Console: the setup prompts are shorter and hold only the steps of the chosen client. They download the Mirabase skill
+  for Codex and Claude Code from a fixed commit instead of carrying its text, and keep a skill that is already there.
+- Console: while it waits, the panel says whether it waits for a sign-in or for the first request with a key. Then it
+  names the client that connected and, for a sign-in, what it may do, when the API reports them.
 - Console: the Memory page reads replaced, rejected and other past memories only when a view needs them.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
