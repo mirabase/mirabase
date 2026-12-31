@@ -25,7 +25,7 @@ import * as heldStore from "../shell/held.ts"
 import { useKeys } from "../shell/keys.ts"
 import { needCount, useNeeds } from "../shell/needs-store.ts"
 import { notify } from "../shell/notices.tsx"
-import { buildMemoryGraph, EMPTY_SNAPSHOT, linkReplacements, MEMORY_KINDS, MEMORY_LISTS, type GraphNode, type Memory as MemoryRecord, type MemoryList as MemoryListName } from "../space-data.ts"
+import { buildMemoryGraph, EMPTY_SNAPSHOT, linkReplacements, MEMORY_KINDS, MEMORY_LISTS, type GraphNode, type Memory as MemoryRecord } from "../space-data.ts"
 import { tallyText, type Tally } from "../tally.ts"
 import { placeHref } from "../routes.ts"
 import { Skeleton, useErrorText } from "../ui.tsx"
@@ -117,7 +117,11 @@ export function Memory(props: MemoryProps) {
   const { params, set } = useAddress()
   const { ref, open, step, close } = useOpen()
   const phone = usePhone()
-  const board = useBoard(api, { history: true })
+  const status = statusOf(params)
+  const view = viewOf(params)
+  const everyState = view === "timeline" && status === undefined
+  const needed = useMemo(() => everyState ? MEMORY_LISTS : listsOf(status), [everyState, status])
+  const board = useBoard(api, { history: true, historyLists: needed, keys: false })
   // The board follows the Space of the address a moment later: until then its rows are another Space's.
   const mine = space !== undefined && board.space?.id === space.id
   const snapshot = mine ? board.snapshot : EMPTY_SNAPSHOT
@@ -126,16 +130,12 @@ export function Memory(props: MemoryProps) {
   const needs = useNeeds(api)
   const settled = heldStore.useSettled()
 
-  const status = statusOf(params)
-  const view = viewOf(params)
   const source = hasOrigin(snapshot.memories) ? sourceOf(params) : undefined
   const q = (params.get("q") ?? "").slice(0, 200)
   const needle = q.trim()
   // The engine writes kinds beyond the ones listed here (a task, an outcome): the address may name any of them.
   const kind = params.get("kind") || undefined
   const mayRestore = mayRestoreWith(caps)
-  // The timeline without a status is every state side by side.
-  const everyState = view === "timeline" && status === undefined
 
   // ---- the rows ----
   const asksServer = status === undefined && view !== "timeline" && snapshot.more.memories !== undefined && (needle !== "" || kind !== undefined)
@@ -149,7 +149,6 @@ export function Memory(props: MemoryProps) {
   const paths = useMemo(() => new Map(snapshot.entries.map((entry) => [entry.id, entry.file?.path ?? entry.title])), [snapshot.entries])
 
   // The lists the view is read from. `Load more` reads on the first of them that has more, else the server's answer.
-  const needed: readonly MemoryListName[] = everyState ? MEMORY_LISTS : listsOf(status)
   const unread = (snapshot.unread ?? []).filter((list) => needed.includes(list))
   const nextList = needed.find((list) => snapshot.more[list] !== undefined)
   // A history list is on its way only while it is neither held nor known to have failed.
@@ -343,7 +342,9 @@ export function Memory(props: MemoryProps) {
     // Unknown is not none: this session may not read what was forgotten.
     : forgotten && caps.known && !mayRestore ? { kind: "denied", title: s("fg.denied"), body: s("denied.body") }
     : reading || historyWaits || (found !== undefined && found.busy && found.items.length === 0) ? { kind: "loading" }
-    : mine && board.error !== "" && snapshot.memories.length === 0 ? { kind: "error", title: s("failed"), message: board.error, retry: board.reload }
+    : mine && board.error !== "" && snapshot.memories.length === 0 ? {
+      kind: "error", title: s("failed"), message: board.errorCode === "deadline_exceeded" ? s("listTimeout") : board.error, retry: board.reload,
+    }
     : found !== undefined && found.error !== "" && found.items.length === 0 ? { kind: "error", title: s("failed"), message: found.error, retry: retryFound }
     // A list of this view could not be read and nothing of it is held: an error, not an empty status.
     : unread.length > 0 && rows.length === 0 ? { kind: "error", title: s("failed"), retry: readAgain }

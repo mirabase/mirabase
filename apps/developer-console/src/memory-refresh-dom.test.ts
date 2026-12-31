@@ -85,7 +85,10 @@ test("after a decision, a list that cannot be read again is said under its statu
     row("distill:ent_a:keep", "confirmed", "The team has six people", 10),
     row("distill:ent_a:no", "rejected", "The venue is a boat", 20),
     row("distill:ent_a:new", "candidate", "The venue may move", 30),
-  ], "/memory?status=candidate")
+  ], "/memory?view=list&status=rejected")
+  // Visit the list before the failing refresh so there is an earlier copy to show.
+  await kit.go("/memory?status=candidate")
+  await kit.until("the candidate", () => kit.texts(host).join() === "The venue may move")
   failing.add("rejected")
   await decide(host, "n")
   // The default list was read: the candidate has left it, although the list it moved to could not be read.

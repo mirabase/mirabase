@@ -40,7 +40,7 @@ export type Board = {
   readonly extrasUnread: boolean
   readonly loading: boolean
   readonly error: string
-  /** The API's error code when `error` is the generic sentence for a code the console has no text for (`errorCodeOf`). */
+  /** The unrecognised API error code, or a timeout for the Memory page's list-specific retry. */
   readonly errorCode: string | undefined
   /** 服务端还不让登录会话读数据面：三种视图都是空的，要说清楚原因，而不是显示“没有文件”。 */
   readonly denied: boolean
@@ -110,8 +110,16 @@ const extrasOf = () => (keptExtras?.owner === spaceStoreOwner() ? keptExtras : u
 /** Every list a board can hold. */
 const LISTS: readonly ListKind[] = ["tree", "entries", ...MEMORY_LISTS]
 
-export function useBoard(api: Api, options: { /** Read the memories no longer in effect too (`HISTORY_LISTS`). */ readonly history?: boolean } = {}): Board {
+export function useBoard(api: Api, options: {
+  readonly history?: boolean
+  /** When supplied, fetch missing history for these views separately from the first page. */
+  readonly historyLists?: readonly MemoryList[]
+  readonly keys?: boolean
+} = {}): Board {
   const history = options.history === true
+  const wantsKeys = options.keys !== false
+  const requested = options.historyLists
+  const eager = history && requested === undefined
   const errorText = useErrorText()
   const shared = useSpaces(api)
   const spaces = shared.spaces ?? []
@@ -128,6 +136,7 @@ export function useBoard(api: Api, options: { /** Read the memories no longer in
   const [denied, setDenied] = useState(false)
   const [loadingMore, setLoadingMore] = useState<ListKind | undefined>(undefined)
   const generation = useRef(0)
+  const [loadedGeneration, setLoadedGeneration] = useState(0)
   // The Space the board shows now: an action's answer, or an Undo, that belongs to another Space refreshes nothing here.
   const shownSpace = useRef(spaceId)
   shownSpace.current = spaceId
@@ -160,12 +169,12 @@ export function useBoard(api: Api, options: { /** Read the memories no longer in
     setErrorCode(undefined)
     // The Space's own lists are read beside the list of Spaces and keys, not after them: one round trip less on
     // every open and every switch. Used only when the list confirms that Space; otherwise it is read again below.
-    const early = target === undefined ? undefined : { id: target, read: api.snapshot(target, { history }) }
+    const early = target === undefined ? undefined : { id: target, read: api.snapshot(target, { history: eager }) }
     early?.read.catch(() => undefined)
     try {
-      const [spaceList, keyPage] = await Promise.all([loadSpaces(api, { force: options.force === true }), adminOnly(api.listKeys())])
+      const [spaceList, keyPage] = await Promise.all([loadSpaces(api, { force: options.force === true }), wantsKeys ? adminOnly(api.listKeys()) : undefined])
       if (mine !== generation.current) return
-      setExtrasUnread(keyPage === undefined)
+      setExtrasUnread(wantsKeys && keyPage === undefined)
       if (keyPage !== undefined) {
         const liveKeys = keyPage.data.filter((key) => key.revoked_at === undefined)
         const allKeys = keyPage.next_cursor === undefined
@@ -180,7 +189,7 @@ export function useBoard(api: Api, options: { /** Read the memories no longer in
         return
       }
       try {
-        const next = await (early !== undefined && early.id === space.id ? early.read : api.snapshot(space.id, { history }))
+        const next = await (early !== undefined && early.id === space.id ? early.read : api.snapshot(space.id, { history: eager }))
         if (mine !== generation.current) return
         // A memory list that a refresh has read since this read began stays as the refresh left it: that read is the
         // later one. Every other list is this read's, and a "load more" asked for on the kept copy of one is dropped.
@@ -203,14 +212,36 @@ export function useBoard(api: Api, options: { /** Read the memories no longer in
         const stale = (history ? MEMORY_LISTS : ["memories" as const]).filter((list) => listTurn.current[list] === turnsBefore[list])
         setSnapshot((current) => stale.reduce((next, list) => withList(next, list, { ...listOf(next, list), failed: true }), current))
         setError(errorText(caught))
-        setErrorCode(errorCodeOf(caught))
+        setErrorCode(history && !eager && caught instanceof ApiError && caught.code === "deadline_exceeded" ? caught.code : errorCodeOf(caught))
       }
     } finally {
-      if (mine === generation.current) setLoading(false)
+      if (mine === generation.current) {
+        setLoadedGeneration(mine)
+        setLoading(false)
+      }
     }
-  }, [api, errorText, history, replaced])
+  }, [api, errorText, history, eager, wantsKeys, replaced])
 
   useEffect(() => { void load(spaceId) }, [load])
+  // Changing the filter must not restart the current list or discard its cursor.
+  // A failure remains unread until an explicit retry, including across view switches.
+  const fetching = useRef<Partial<Record<MemoryList, number>>>({})
+  useEffect(() => {
+    if (!history || !requested || loadedGeneration !== generation.current || loading || denied || error || spaceId === undefined) return
+    const mine = generation.current
+    for (const list of requested) {
+      if (list === "memories" || snapshot[list] !== undefined || snapshot.unread?.includes(list) || fetching.current[list] === mine) continue
+      fetching.current[list] = mine
+      const turn = listTurn.current[list]
+      void api.more(list, spaceId, undefined, 1).catch(() => undefined).then((batch) => {
+        if (mine !== generation.current) return
+        delete fetching.current[list]
+        if (listTurn.current[list] !== turn) return
+        replaced([list])
+        setSnapshot((current) => withList(current, list, batch === undefined ? { failed: true } : { ...batch, failed: false }))
+      })
+    }
+  }, [api, spaceId, history, requested, snapshot, loadedGeneration, loading, denied, error, replaced])
   // Keep what the page has now (polls, "load more") for the next page that opens this Space.
   useEffect(() => {
     if (spaceId !== undefined && !loading && !denied) keptBoards.set(keptKey(spaceId), { snapshot })
@@ -267,7 +298,9 @@ export function useBoard(api: Api, options: { /** Read the memories no longer in
     const run = refreshRun.current
     setRefreshes(run)
     // A review, a correction or an edit moves a memory from the default list to a history list: they are read together.
-    const lists: readonly MemoryList[] = history ? MEMORY_LISTS : ["memories"]
+    const lists: readonly MemoryList[] = history ? MEMORY_LISTS.filter((list) =>
+      eager || list === "memories" || latest.current[list] !== undefined || latest.current.unread?.includes(list) || fetching.current[list] === mine,
+    ) : ["memories"]
     // From the start, as far as the list was held: a memory closed just now is as old as it was written, so it can be
     // anywhere in its new list, and one page merged into the rest would leave it out and the count one short.
     const pagesOf = (list: MemoryList) => Math.min(REFRESH_PAGES, Math.max(1, Math.ceil((latest.current[list]?.length ?? 0) / 100)))
@@ -287,7 +320,7 @@ export function useBoard(api: Api, options: { /** Read the memories no longer in
     })
     lastRefresh.current = done
     return done
-  }, [api, spaceId, history, replaced])
+  }, [api, spaceId, history, eager, replaced])
 
   // A copy kept from the Memory page holds history lists; a board that does not ask for them leaves them out. The joined
   // memories change only when a memory list does, not on every poll of the files: what reads from them is not asked again.

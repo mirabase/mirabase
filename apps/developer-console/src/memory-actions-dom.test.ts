@@ -136,8 +136,8 @@ test("a run of decisions is one reading again, when the last of them is sent", a
   assert.equal(kit.texts(host).length, 3)
   await kit.held.flushHeld()
   await kit.until("the one row left", () => kit.texts(host).join() === "Six people are on the team")
-  // The default list and the two history lists, each once.
-  assert.equal(listReads(calls) - before, 3)
+  // Refresh only the default list. Neither history list has been opened.
+  assert.equal(listReads(calls) - before, 1)
 })
 
 test("Undo in the row takes the decision back before it is sent", async () => {
