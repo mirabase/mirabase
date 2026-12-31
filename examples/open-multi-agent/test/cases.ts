@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
 import type { Mirabase } from "@mirabase/sdk/developer";
-import type { MemoryStore } from "@open-multi-agent/core";
+import { type MemoryStore, MemoryStoreRunStore } from "@open-multi-agent/core";
 import { describe, expect, test } from "vitest";
 
 import { MirabaseStore } from "../mirabase-store.ts";
 import { runMemoryStoreContractSuite } from "./memory-store-contract.ts";
+import { runRunStoreContractSuite } from "./run-store-contract.ts";
 
 /** A client for the test Space. `wrap` sees every request of that client before it is sent. */
 export type Connect = (wrap?: (send: typeof fetch) => typeof fetch) => Mirabase;
@@ -22,6 +23,8 @@ export function storeCases(name: string, connect: Connect): void {
     return reopen();
   };
   runMemoryStoreContractSuite(name, create, { reopen });
+  const runs = async (store: Promise<MemoryStore>) => new MemoryStoreRunStore(await store, { atomicity: "cross-process" });
+  runRunStoreContractSuite(name, () => runs(create()), { reopen: () => runs(reopen()) });
 
   describe(`${name} keys and values`, () => {
     test("every string is a key of its own, and list() returns it exactly", async () => {

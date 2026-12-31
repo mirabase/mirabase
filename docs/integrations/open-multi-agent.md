@@ -17,7 +17,7 @@ curl -fsSLO https://raw.githubusercontent.com/mirabase/mirabase/main/examples/op
 
 The code on this page runs on Node.js 24 as it is, in a project with `"type": "module"` in its `package.json`. If you compile with `tsc`, import `./mirabase-store.js` instead of `./mirabase-store.ts`.
 
-Tested with `@open-multi-agent/core` 1.28.1, `@mirabase/sdk` 0.11.8 and engine 0.11.8 on Node.js 24. CI runs Open Multi-Agent's own [contract tests](../../examples/open-multi-agent/test/memory-store-contract.ts) for a `MemoryStore`, and a [race between two processes](../../examples/open-multi-agent/test/engine.test.ts), on an engine.
+Tested with `@open-multi-agent/core` 1.28.1, `@mirabase/sdk` 0.11.8 and engine 0.11.8 on Node.js 24. CI runs Open Multi-Agent's own contract tests for a [`MemoryStore`](../../examples/open-multi-agent/test/memory-store-contract.ts) and a [`RunStore`](../../examples/open-multi-agent/test/run-store-contract.ts), and [races between two processes](../../examples/open-multi-agent/test/engine.test.ts) for entries, decisions and run leases, on an engine.
 
 ## Create a Space and its keys
 

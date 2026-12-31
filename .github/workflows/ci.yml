@@ -844,8 +844,8 @@ jobs:
           grep -q 'Approved. /guide/battery-in-winter.md' review.txt
           "$team" play | tee played.txt
           grep -q 'already has the new text' played.txt
-      # Only an engine can show that one of two processes wins: Open Multi-Agent's own contract tests for a store, a race
-      # for 200 keys, two reviewers, lost answers, and the example. One key sends more requests in a minute than the
+      # Only an engine can show that one of two processes wins: Open Multi-Agent's own contract tests for a memory
+      # store and a run store, races for 200 keys and 100 run leases, two reviewers, lost answers, and the example. One key sends more requests in a minute than the
       # starter allows, hence the limits.
       - name: The Open Multi-Agent store in examples/ (contract tests, two processes racing, the example)
         env:

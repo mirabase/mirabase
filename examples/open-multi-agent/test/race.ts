@@ -3,12 +3,15 @@
  * once, and answers which ones it won.
  */
 import { Mirabase } from "@mirabase/sdk/developer";
-import { decideApproval, DurableApprovalError } from "@open-multi-agent/core";
+import { decideApproval, DurableApprovalError, MemoryStoreRunStore, RunLedger, RunStoreError } from "@open-multi-agent/core";
 
 import { MirabaseStore } from "../mirabase-store.ts";
 
-/** A key to change from `expected`, or an approval request to decide. */
-export type Item = { readonly key: string; readonly expected: string | null } | { readonly requestId: string; readonly requestHash: string };
+/** A key to change from `expected`, an approval request to decide, or a run to take the lease of. */
+export type Item =
+  | { readonly key: string; readonly expected: string | null }
+  | { readonly requestId: string; readonly requestHash: string }
+  | { readonly runId: string };
 
 export interface Outcome {
   readonly won: boolean[];
@@ -20,9 +23,19 @@ const [spaceId, root, name] = process.argv.slice(2) as [string, string, string];
 let refused = 0;
 const client = new Mirabase({ spaceId, onResponse: ({ status }) => (refused += status === 412 ? 1 : 0) });
 const store = new MirabaseStore({ client, root });
+const ledger = new RunLedger(new MemoryStoreRunStore(store, { atomicity: "cross-process" }), { owner: name });
 
 async function win(item: Item): Promise<boolean> {
   if ("key" in item) return store.compareAndSet(item.key, item.expected, name);
+  if ("runId" in item) {
+    try {
+      await ledger.acquire(item.runId, { heartbeat: false });
+      return true;
+    } catch (error) {
+      if (error instanceof RunStoreError && error.code === "RUN_LEASE_HELD") return false;
+      throw error;
+    }
+  }
   try {
     await decideApproval(store, { ...item, decision: name === "a" ? "approve" : "reject", reviewer: { id: name } });
     return true;

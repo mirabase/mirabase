@@ -43,6 +43,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   (list, create, find by external ID) resources, and a Space picker that loads the key's Spaces from `/v2/spaces` and,
   with a filter, reads on to later pages (#226).
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
+- Examples: the `examples/open-multi-agent` store is also tested as an Open Multi-Agent `RunStore` in CI, with the
+  framework's own contract tests and two processes that race for the leases of 100 runs.
 - Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
   `If-Match`, and checks whether a task was lost. It uses no model.
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.

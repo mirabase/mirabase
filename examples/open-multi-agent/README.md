@@ -75,10 +75,12 @@ pnpm -C examples/open-multi-agent typecheck
 pnpm -C examples/open-multi-agent test
 ```
 
-`test:engine` runs the same cases on an engine: Open Multi-Agent's own
-[contract tests](test/memory-store-contract.ts) for a `MemoryStore`, and unusual keys and values. It adds a race between
-two processes for 200 keys, two reviewers who decide at the same moment, answers that are lost on the way, and this
-example. The tests work in a Space that they delete at the end; the run of the example stays in
+Both run Open Multi-Agent's own contract tests, for a [`MemoryStore`](test/memory-store-contract.ts) and, through its
+`MemoryStoreRunStore`, for a [`RunStore`](test/run-store-contract.ts), and try unusual keys and values. The two contract
+files are copies under the MIT License, with its notice at the top.
+
+`test:engine` does so on an engine. It adds races between two processes for 200 keys and for the leases of 100 runs, two
+reviewers who decide at the same moment, answers that are lost on the way, and this example. The tests work in a Space that they delete at the end; the run of the example stays in
 `example-open-multi-agent`. They send more requests in a minute than the starter allows, so raise its
 [limits](../../docs/configuration.md#limits) first:
 

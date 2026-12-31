@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { Mirabase } from "@mirabase/sdk/developer";
-import { createApprovalRequest, DurableApprovalLedger } from "@open-multi-agent/core";
+import { createApprovalRequest, DurableApprovalLedger, MemoryStoreRunStore, RunLedger } from "@open-multi-agent/core";
 import { afterAll, describe, expect, test, vi } from "vitest";
 
 import { MirabaseStore } from "../mirabase-store.ts";
@@ -88,6 +88,22 @@ describe("two processes", () => {
     expect(decisions.map((decision) => decision?.decision)).toEqual(
       winners.map((winner) => (winner === "a" ? "approved" : "rejected")),
     );
+  });
+
+  test("the leases of 100 runs, half of them left by a worker that is gone: one process holds each, and the old one is shut out", async () => {
+    const store = new MirabaseStore({ client, root: "/race/leases" });
+    const runs = new MemoryStoreRunStore(store, { atomicity: "cross-process" });
+    // Its clock is a day behind, so its leases ended long ago.
+    const gone = new RunLedger(runs, { owner: "gone", now: () => new Date(Date.now() - 86_400_000) });
+    const items = Array.from({ length: 100 }, (_, i) => ({ runId: `run-${i}` }));
+    const old = [];
+    for (const { runId } of items.slice(0, 50)) old.push(await gone.acquire(runId, { heartbeat: false }));
+    const winners = await race(store.root, items);
+    expect(winners.filter((winner) => winner === "a" || winner === "b")).toHaveLength(100);
+    for (const handle of old) await expect(handle.complete({ code: "ok" })).rejects.toMatchObject({ code: "RUN_LEASE_LOST" });
+    const records = await Promise.all(items.map(({ runId }) => runs.get(runId)));
+    expect(records.map((record) => record?.lease?.owner)).toEqual(winners);
+    expect(records.map((record) => [record?.status, record?.fencingToken])).toEqual(items.map((_, i) => ["running", i < 50 ? 2 : 1]));
   });
 });
 
