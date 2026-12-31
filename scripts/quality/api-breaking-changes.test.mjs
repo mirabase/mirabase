@@ -148,6 +148,10 @@ test('the changelog lists breaking changes only with text under Unreleased', () 
     assert.equal(listsBreakingChanges(unreleased(body)), false, body)
   }
   assert.equal(listsBreakingChanges('# Changelog\n'), false)
+  // Comments do not count, closed or not.
+  assert.equal(listsBreakingChanges(unreleased('### Breaking changes\n\n<!-- `size` is gone. -->\n\n### Added')), false)
+  assert.equal(listsBreakingChanges(unreleased('### Breaking changes\n\n<!-- for example: -->\n- `size` is gone.')), true)
+  assert.equal(listsBreakingChanges(unreleased('### Breaking changes\n\n<!-- `size` is gone.')), false)
 })
 
 /** Runs the command on files with these contents; `args` maps file names to paths. */

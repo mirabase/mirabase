@@ -368,7 +368,9 @@ export function listsBreakingChanges(changelog) {
     const stop = rest.findIndex((line) => end.test(line))
     return rest.slice(0, stop < 0 ? rest.length : stop).join('\n')
   }
-  const unreleased = section(changelog.replace(/<!--[\s\S]*?-->/gu, ''), /^## \[Unreleased\]/iu, /^## /u)
+  // Without HTML comments. One that is never closed hides the rest of the file, as it does when rendered.
+  const visible = changelog.split('<!--').map((part, index) => index === 0 ? part : part.split('-->').slice(1).join('-->')).join('')
+  const unreleased = section(visible, /^## \[Unreleased\]/iu, /^## /u)
   const text = section(unreleased, /^### Breaking changes\s*$/iu, /^#{1,3} /u).trim()
   return text !== '' && !/^(?:[-*]\s*)?none\.?$/iu.test(text)
 }
