@@ -55,10 +55,12 @@ const NOT_EDITABLE: Readonly<Record<NotEditable, MessageKey>> = {
  * Close. Saving an opened file sends `If-Match`; when the file changed in between the save is refused and the text
  * stays in the box until "Reload file" replaces it with the latest version. A new file is created only where no file is.
  */
-export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
+export function TextEditor({ transport, spaceId, target, onBase, onSaved, onClose }: {
   readonly transport: Transport
   readonly spaceId: string
   readonly target: EditTarget
+  /** Told the `ETag` of the version the text in the box was read or saved at. Keep it stable. */
+  readonly onBase?: (etag: string) => void
   readonly onSaved: (receipt: WriteReceipt, path: string) => void
   readonly onClose: () => void
 }) {
@@ -74,6 +76,8 @@ export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
   const [busy, setBusy] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
   const nameField = useRef<HTMLInputElement>(null)
+  const base = opened?.etag
+  useEffect(() => { if (base !== undefined) onBase?.(base) }, [base, onBase])
   const path = target.kind === "edit" ? target.path : opened?.path ?? joinPath(target.folder, name.trim())
 
   const load = useCallback(async (editPath: string) => {

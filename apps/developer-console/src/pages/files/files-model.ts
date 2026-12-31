@@ -144,10 +144,11 @@ export function folderEntry(path: string, spaceId: string, at = ""): Entry {
 }
 
 /** A file of the tree whose Entry is not loaded: what the tree says of it. Its state is not known (`known` false). */
-export function entryOfItem(item: Pick<TreeItem, "path" | "name" | "entry_id" | "size_bytes" | "media_type" | "modified_at" | "updated_at">, spaceId: string): Entry {
+export function entryOfItem(item: Pick<TreeItem, "path" | "name" | "entry_id" | "version_id" | "size_bytes" | "media_type" | "modified_at" | "updated_at">, spaceId: string): Entry {
   const modified = item.modified_at ?? item.updated_at
   return {
     id: item.entry_id ?? `path:${item.path}`, space_id: spaceId, title: item.name, created_at: modified, updated_at: modified,
+    ...(item.version_id === undefined ? {} : { latest_version_id: item.version_id }),
     file: { path: item.path, size: item.size_bytes ?? 0, media_type: item.media_type ?? "application/octet-stream", modified_at: modified },
     knowledge: { state: "indexed" },
   }

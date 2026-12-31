@@ -184,7 +184,7 @@ export function FileChainView({ label, data, onOpen }: { readonly label: string;
         }}
       />
       <Section layer="files">
-        {dossier === undefined ? <Unavailable /> : <Versions storedBy={dossier.stored_by} />}
+        {dossier === undefined ? <Unavailable /> : <Versions storedBy={dossier.stored_by} current={dossier.version_id} />}
       </Section>
       <Section layer="knowledge">
         {dossier === undefined ? <Unavailable /> : <Processing processing={dossier.processing} steps={false} />}

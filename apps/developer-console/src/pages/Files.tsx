@@ -156,6 +156,7 @@ export function Files(props: FilesProps) {
     if (reset) files.reload()
     else files.follow(changes.map((change) => (change.op === "move" ? undefined : change.path)))
     if (reset || changes.some((change) => change.op === "delete" || change.op === "restore")) trash.reload()
+    if (ref?.kind === "file" && !files.byId.has(ref.id) && (reset || changes.some((change) => change.entry_id === ref.id))) setOpenChanges((now) => now + 1)
   }, { wants: isFileChange, hold: () => files.busy || ticked.size > 0 || form !== undefined || ask !== undefined || inList() })
   const scope = useMemo<VerbScope>(() => ({ api, spaceId: space?.id, caps, done }), [api, space?.id, caps, done])
   const trashRows = trash.items
@@ -473,7 +474,7 @@ export function Files(props: FilesProps) {
             ? (
               <FileInspector
                 {...props} id={ref.id} openRef={ref} entry={openEntry} changes={openChanges} onEntry={setReadEntry} caps={caps} verbs={openVerbs} mapped={mapped}
-                onStep={stepFile} onLearned={setLearned} onChanged={() => { files.reload() }} keep={keep}
+                onStep={stepFile} onLearned={setLearned} onChanged={(path) => { if (path === undefined) files.reload(); else files.follow([path]) }} keep={keep}
               />
             )
             : record !== undefined && (
