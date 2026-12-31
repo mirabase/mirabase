@@ -12,6 +12,7 @@ import type { Engine } from "../engine.js"
 import { AGENT_CONVERSATION_SOURCE_TYPE } from "../entries/source-types.js"
 import { DIRECTIVE_KIND } from "../memory/directive-guard.js"
 import { EngineError } from "../engine-error.js"
+import { log } from "../observability/logger.js"
 import { decodeUsageCursor, encodeUsageCursor, utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { storedCustomFields, type CustomAttributes } from "../memory-model/extraction-settings.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
@@ -299,6 +300,8 @@ type FactBranchInput = {
    * rows it returns. `valid_from` is then the fact's own. Not for a read by `memoryId` or `memoryIds`.
    */
   readonly withoutLookups?: boolean
+  /** Only facts with the same statement key as this fact. With `withoutLookups` only. */
+  readonly sameStatementAs?: string
   /** Excludes facts under an effective dormant mark (`RECENT.md`). */
   readonly excludeDormant?: boolean
   /**
@@ -401,6 +404,10 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`]),
   ]
   const factClauses = [
+    ...(input.sameStatementAs === undefined ? [] : [
+      `${statementKeySql("f.statement")} = (SELECT ${statementKeySql("same.statement")} FROM facts same
+                    WHERE same.tenant = $${params.push(auth.tenant_id)} AND same.id = $${params.push(input.sameStatementAs)})`,
+    ]),
     ...(input.createdWithin === undefined ? [] : [`f.created_at > now() - ${input.createdWithin}`]),
     ...(at === undefined ? [] : [`f.created_at <= ${at.moment}::timestamptz`]),
   ]
@@ -874,19 +881,19 @@ function listBranches(params: unknown[], auth: AuthContext, query: MemoryListQue
  */
 function forgottenFactBranch(params: unknown[], auth: AuthContext, spaceId: string | undefined): string {
   const scope = entryVisibility(params, auth)
-  const clauses = [...scope.where, ...entryScopeClauses(params, spaceId), "f.status = 'deleted'", withdrawnAtUserRequestSql("f")]
+  const visible = `${scope.from} WHERE ${[...scope.where, ...entryScopeClauses(params, spaceId)].join(" AND ")}`
+  const facts = ["f.status = 'deleted'", withdrawnAtUserRequestSql("f")]
   return `SELECT f.id, e.id AS entry_id, e.collection_id AS space_id, ${SCOPE_SQL} AS scope, f.kind, 'forgotten' AS status,
       f.statement AS text, FALSE AS pinned, NULL::text AS supersedes,
       COALESCE(claim.valid_from, f.valid_from) AS valid_from, NULL::timestamptz AS valid_to, f.created_at, f.created_at AS updated_at,
       own.created_at AS forgotten_at, own.reason AS forgotten_reason
-    ${scope.from}
-    JOIN facts f ON f.tenant = e.tenant AND f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%' AND split_part(f.id, ':', 2) = e.id
+    ${pairedFactsSql(`$${params.push(auth.tenant_id)}`, visible, facts)}
     JOIN memory_relations own ON ${forgottenOwnSql("own", "f")}
     LEFT JOIN LATERAL (
       SELECT c.valid_from FROM claims c
        WHERE c.tenant = f.tenant AND c.source_fact_id = f.id ORDER BY c.recorded_from DESC LIMIT 1
     ) AS claim ON TRUE
-    WHERE ${clauses.join(" AND ")}`
+    WHERE e.id IS NOT NULL AND f.id IS NOT NULL`
 }
 
 /**
@@ -1022,19 +1029,27 @@ export async function listDeveloperMemories(engine: Engine, auth: AuthContext, q
  * With dreaming enabled, adds its group to a distilled fact read by `GET /v2/memories/{id}`: `group_id` is the smallest
  * id among the visible members and `sources` lists them, including this one. The memory passed in has already been
  * checked for visibility.
+ *
+ * Finding the members reads across the Space, so it has the list's bulk pairing and timeout. Past the timeout the memory
+ * is returned without its group: the memory itself is what was asked for, and it has already been read.
  */
-export async function withGroup(engine: Engine, auth: AuthContext, memory: DeveloperMemory): Promise<DeveloperMemory> {
+export async function withGroup(engine: Engine, auth: AuthContext, memory: DeveloperMemory, timeoutMs = MEMORY_LIST_STATEMENT_TIMEOUT_MS): Promise<DeveloperMemory> {
   if (!memory.id.startsWith(DISTILLED_FACT_ID_PREFIX) || memory.space_id === undefined) return memory
   const params: unknown[] = []
-  const rows = (await scopeEngine(engine, auth).db.query<MemorySource>(
-    `WITH fact_rows AS (${factBranch(params, auth, { spaceId: memory.space_id, grouping: true })}),
+  const branch = factBranch(params, auth, { spaceId: memory.space_id, grouping: true, withoutLookups: true, sameStatementAs: memory.id })
+  const rows = await boundedListRead(scopeEngine(engine, auth).db, async (db) => (await db.query<MemorySource>(
+    `/* memory-group */ WITH fact_rows AS (${branch}),
           target AS (SELECT space_id, cell, statement_key, status FROM fact_rows WHERE id = $${params.push(memory.id)})
      SELECT r.id AS memory_id, r.entry_id
        FROM fact_rows r
        JOIN target t ON t.space_id = r.space_id AND t.cell = r.cell AND t.statement_key = r.statement_key AND t.status = r.status
       ORDER BY r.id`,
     params,
-  )).rows
+  )).rows, timeoutMs).catch((error: unknown) => {
+    if (!(error instanceof EngineError) || error.code !== "deadline_exceeded") throw error
+    log.warn("memory.group_timed_out")
+    return []
+  })
   const first = rows[0]
   return first === undefined ? memory : { ...memory, group_id: first.memory_id, sources: [...rows] }
 }
@@ -1322,6 +1337,16 @@ export function visibleFactRowsSql(params: unknown[], auth: AuthContext, input: 
 }): string {
   const branch = factBranch(params, auth, { ...input, grouping: true })
   return `SELECT ${OUTPUT_COLUMNS}, cell, statement_key FROM (${branch}) AS memory WHERE text IS NOT NULL`
+}
+
+/**
+ * Only the columns needed to group visible document facts across a Space. Use the memory list's bulk pairing
+ * and visibility predicate. Only the representatives on the returned page need their claim dates and quotes.
+ */
+export function visibleFactGroupRowsSql(params: unknown[], auth: AuthContext, spaceId: string): string {
+  const branch = factBranch(params, auth, { spaceId, grouping: true, withoutLookups: true })
+  return `SELECT id, entry_id, kind, status, text, cell, statement_key, ${utcTimestampText("created_at")} AS created_text
+            FROM (${branch}) AS memory WHERE text IS NOT NULL`
 }
 
 /** The memory-entry branch (memories written directly) of one Space, in the same output shape. */

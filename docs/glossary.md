@@ -36,7 +36,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Job | Background work on an entry, such as parsing, indexing or distillation. `GET /v2/jobs/{job_id}` reports its state. |
 | Knowledge base | What Mirabase builds from your files for retrieval: chunks with their offsets, embeddings (vectors), the full-text index and summaries. It is derived from the versions and rebuilt as they change. |
 | Knowledge item | A fact extracted from a document, kept with the sentence that supports it. Part of the optional knowledge layer (`MIRABASE_KNOWLEDGE_MAP`, on in a self-hosted install and on Mirabase Cloud). |
-| Lean MCP endpoint (`/mcp/lean`) | The fixed six-tool MCP endpoint for agents with little context to spare, with short `mira_search`-style names. A Cloud sign-in at plain `/mcp` also gets the lean set; `/mcp` with a key lists every toolset, so `/mcp/full` is not the only way to reach `mira.*`. See [MCP](mcp.md#toolsets). |
+| Lean MCP endpoint (`/mcp/lean`) | The fixed six-tool MCP endpoint for agents with little context to spare, with short `mira_search`-style names. `/mcp` lists every toolset (`mira.*`), with a key or a new Cloud sign-in; an older sign-in there may keep the lean set until it is approved again. See [MCP](mcp.md#toolsets). |
 | Lexical search | Search that matches the words of the query in the text. Also called full-text search. |
 | LLM | Large language model. Mirabase uses one for answers, memory distillation and summaries. |
 | Main | The current file tree of a Space, outside any branch. |

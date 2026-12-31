@@ -191,7 +191,16 @@ test("a new key: 90 days, not for an agent; the token is shown once and leaves w
   await submit(form)
   const body = writes()[0]?.body as { name: string; agent_use: boolean; expires_at: string }
   assert.deepEqual({ name: body.name, agent_use: body.agent_use, days: daysTo(body.expires_at) }, { name: "setup", agent_use: false, days: 90 })
+  assert.equal(host.innerHTML.includes(TOKEN), false)
+  const copied: string[] = []
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied.push(value) } } })
+  await click(buttonIn(section(host), "Copy"))
+  assert.deepEqual(copied, [TOKEN])
+  assert.equal(host.innerHTML.includes(TOKEN), false)
+  await click(buttonIn(section(host), "Show key"))
   assert.ok(textOf(section(host)).includes(TOKEN))
+  await click(buttonIn(section(host), "Hide key"))
+  assert.equal(host.innerHTML.includes(TOKEN), false)
   // Leaving the page would lose it: asked, and "no" keeps the person here.
   const asked: string[] = []
   Object.assign(globalThis.window, { confirm: (message: string) => { asked.push(message); return false } })

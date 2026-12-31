@@ -27,10 +27,12 @@ Each row is a principal: its ID, whether it is a person or an agent, its capabil
 
 | Action | What the console sends |
 |---|---|
-| Add person | `POST /v2/principals` with `{"kind": "human", "grant_capabilities": [...]}`, then `POST /v2/api-keys` with `actor_id` set to the new principal |
-| Issue key | `POST /v2/api-keys` with `actor_id` |
+| Add person | `POST /v2/principals` with `{"kind": "human", "grant_capabilities": [...]}`, then `POST /v2/api-keys` with `actor_id` set to the new principal and `allowed_space_ids` to the Spaces ticked in the form (the current Space by default) |
+| Issue key | `POST /v2/api-keys` with `actor_id` and `allowed_space_ids`, as above |
 | Change capabilities | `PATCH /v2/principals/{id}` with `grant_capabilities` |
 | Remove access | `DELETE /v2/api-keys/{id}` for each live key, `DELETE /v2/spaces/{space_id}/members/{principal_id}` for each membership in a Space the console's key owns |
+
+A key limited to Spaces does not reach a Space you add the member to later: issue a new key, or clear the limit when you create the key. The limit does not make the person a member of a Space; do that in Spaces, **Manage access**.
 
 The console offers only the capabilities its own key holds: you cannot grant what you do not have. A key for a member is offered only the capabilities both the member and the console's key hold. If a member holds a capability the console's key lacks, the engine refuses any change to that member's capabilities, and the form says so instead of saving. A new key is shown once; copy it and send it to the person. A change of capabilities applies to the member's existing keys from their next request.
 

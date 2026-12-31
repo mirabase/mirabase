@@ -16,12 +16,14 @@
  *   kept with `existing: "keep"`; `existing` on a step says there was one. For VS Code the entry has moved to another
  *   file, so the one an earlier version wrote is taken out of the old file. In Cursor's, only the variable's name changes,
  *   and an entry there that does not look like one written here is left alone.
+ * - Claude Code and Codex get the bundled Markdown skill unless disabled. An existing skill is always kept.
  * - Running it again changes nothing.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
+  antigravityServer,
   claudeCodeArgs,
   claudeCodeCommand,
   claudeCodeProjectConfig,
@@ -36,14 +38,24 @@ import {
   deepseekHarnessInsert,
   deepseekHarnessName,
   devinServer,
-  HOSTS,
-  type Host,
+  HOSTS as FILE_HOSTS,
   type McpLinkOptions,
   mcpUrl,
   VSCODE_KEY_INPUT,
   vscodeConfig,
   windsurfServer,
 } from "./index.js";
+
+// Static API-key examples remain a separate set. Antigravity is an explicit OAuth-only selection.
+export const INSTALL_HOSTS = [...FILE_HOSTS, "antigravity"] as const;
+export type InstallHost = (typeof INSTALL_HOSTS)[number];
+type Host = InstallHost;
+/** Use the exact MCP resource for discovery as well as the subsequent browser flow. */
+export function signInTarget(options: McpLinkOptions, hosts: readonly Host[]): McpLinkOptions {
+  return hosts.length === 1 && hosts[0] === "antigravity" ? { ...options, url: antigravityServer(options).serverUrl } : options;
+}
+export const ANTIGRAVITY_SIGN_IN =
+  "Use --host antigravity --auth oauth for browser sign-in. For API keys, run node /absolute/path/mirabase-stdio.mjs as a stdio server with MIRABASE_AGENT_AUTH and MIRABASE_MCP_URL in its environment. Keep secrets out of the JSON file.";
 
 export interface InstallEnvironment {
   readonly home: string;
@@ -57,8 +69,10 @@ export interface InstallEnvironment {
 export interface InstallOptions extends McpLinkOptions {
   /** Limit to these hosts. Default: every host found. */
   readonly hosts?: readonly Host[] | undefined;
-  /** Write project files in `cwd`: `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml` and `.devin/mcp_config.json`. */
+  /** Write project files under `cwd`, including `.agents/mcp_config.json` when Antigravity is selected. */
   readonly project?: boolean | undefined;
+  /** Install the bundled skill alongside the server for Codex and Claude Code. Default: true. */
+  readonly skills?: boolean | undefined;
   /** Report what would change and write nothing. */
   readonly dryRun?: boolean | undefined;
   /**
@@ -68,12 +82,16 @@ export interface InstallOptions extends McpLinkOptions {
   readonly key?: string | undefined;
   /** An entry of the same name that is already there and differs: `"replace"` it (the default) or `"keep"` it. */
   readonly existing?: "replace" | "keep" | undefined;
+  /** Hosts whose server changes the person declined. Their skills can still be installed independently. */
+  readonly keepServers?: ReadonlySet<Host>;
 }
 
 export type StepStatus = "written" | "unchanged" | "would-write" | "manual" | "skipped";
 
 export interface InstallStep {
   readonly host: Host;
+  /** The Markdown skill has its own plan and result, independent of the server's sign-in steps. */
+  readonly skill?: true;
   readonly status: StepStatus;
   /** The file concerned, when there is one. */
   readonly file?: string;
@@ -90,8 +108,7 @@ export interface InstallStep {
   /** With sign-in: where the person signs in once the entry is there. */
   readonly next?: string;
   /**
-   * For a host whose own CLI keeps its config: the commands that complete this step, as argument lists. With a key,
-   * an argument may contain `$VAR` (the variable that holds the key), for the caller to fill in.
+   * For a host whose own CLI keeps its config, run these argument lists verbatim. The host resolves key references.
    */
   readonly commands?: readonly (readonly string[])[];
   /** With sign-in: a command that signs in, as an argument list. */
@@ -99,7 +116,7 @@ export interface InstallStep {
 }
 
 /** Hosts that can sign in with OAuth from the entry this installer writes (Claude Desktop uses a connector). */
-export const OAUTH_HOSTS: readonly Host[] = ["claude-code", "codex", "cursor", "windsurf", "vscode", "claude-desktop"];
+export const OAUTH_HOSTS: readonly Host[] = ["claude-code", "codex", "cursor", "windsurf", "vscode", "claude-desktop", "antigravity"];
 
 const NAMES: Record<Host, string> = {
   "claude-code": "Claude Code",
@@ -109,6 +126,7 @@ const NAMES: Record<Host, string> = {
   vscode: "VS Code",
   "claude-desktop": "Claude Desktop",
   "deepseek-harness": "DeepSeek Harness",
+  antigravity: "Google Antigravity",
 };
 
 export function hostName(host: Host): string {
@@ -117,7 +135,7 @@ export function hostName(host: Host): string {
 
 /** A host by the name a person types: its id, or `devin-desktop`, Windsurf's name since June 2026. */
 export function findHost(name: string): Host | undefined {
-  return name === "devin-desktop" ? "windsurf" : HOSTS.find((host) => host === name);
+  return name === "devin-desktop" ? "windsurf" : INSTALL_HOSTS.find((host) => host === name);
 }
 
 /** What to say when sign-in was chosen, or would be offered, for hosts outside `OAUTH_HOSTS`. */
@@ -145,6 +163,7 @@ export function userFiles(environment: InstallEnvironment): Record<Host, readonl
     "claude-code": [join(home, ".claude.json")],
     codex: [join(env.CODEX_HOME ?? join(home, ".codex"), "config.toml")],
     cursor: [join(home, ".cursor", "mcp.json")],
+    antigravity: [join(home, ".gemini", "config", "mcp_config.json")],
     windsurf: [join(devin, "mcp_config.json"), join(home, ".codeium", "windsurf", "mcp_config.json")],
     // The editor's own file, which says that VS Code is here. The entry goes into another one, see `copilotFile`.
     vscode: [join(config, "Code", "User", "mcp.json")],
@@ -178,7 +197,7 @@ function claudeDataMoved({ home, platform, env }: InstallEnvironment): boolean {
 /** A host is taken as installed when its config file or its own config folder exists. */
 export function detectHosts(environment: InstallEnvironment): Host[] {
   const files = userFiles(environment);
-  return HOSTS.filter((host) => {
+  return FILE_HOSTS.filter((host) => {
     // Claude Code's file sits directly in the home directory, so its folder says nothing; ~/.claude is its own.
     if (host === "claude-code") return existsSync(files[host][0] as string) || existsSync(join(environment.home, ".claude"));
     if (host === "claude-desktop" && claudeDataMoved(environment)) return true;
@@ -588,10 +607,11 @@ function claudeCodeUserStep(file: string, options: InstallOptions): InstallStep 
   const oauth = options.auth === "oauth";
   const current = currentEntry(read(file), "mcpServers", name);
   const headers = isObject(current) && isObject(current.headers) ? current.headers : {};
-  const keyed = Object.keys(headers).some((header) => header.toLowerCase() === "authorization");
-  // With a key the file holds the key itself, which cannot be compared: an entry that is there is offered for
-  // replacement, so a new key can take the place of the old one.
-  const same = oauth && isObject(current) && current.url === mcpUrl(options) && !keyed;
+  const authorization = Object.keys(headers).find((header) => header.toLowerCase() === "authorization");
+  // A rotated key needs no config change when the name of its variable is the same.
+  const reference = `Bearer \${${options.keyEnv ?? DEFAULT_KEY_ENV}}`;
+  const same = isObject(current) && current.url === mcpUrl(options) &&
+    (oauth ? authorization === undefined : authorization !== undefined && headers[authorization] === reference);
   const more: Extra = oauth ? { next: SIGN_IN["claude-code"](name) } : {};
   if (same) return { host: "claude-code", status: "unchanged", file, ...extra(more) };
   if (current !== undefined && options.existing === "keep") return { host: "claude-code", status: "skipped", file, note: KEPT, existing: true };
@@ -601,7 +621,7 @@ function claudeCodeUserStep(file: string, options: InstallOptions): InstallStep 
   const snippet = [...(current === undefined ? [] : [remove.join(" ")]), claudeCodeCommand({ ...options, scope: "user" })].join("\n");
   const note = oauth
     ? "Run this once, or use --project to write .mcp.json here."
-    : "Run this once (your shell fills in the key, which Claude Code keeps in ~/.claude.json), or use --project to write .mcp.json here.";
+    : `Run this once with the single quotes shown. Claude Code reads ${options.keyEnv ?? DEFAULT_KEY_ENV} from its environment when connecting.`;
   return { host: "claude-code", status: "manual", snippet, commands, ...extra({ ...more, note, existing: current !== undefined }) };
 }
 
@@ -719,11 +739,78 @@ function devinStep(file: string, entry: Keyed, options: InstallOptions): Install
   });
 }
 
+/** Only edit plain files and ordinary directories. Stage both files privately beside their destination. */
+function writeAntigravity(file: string, before: string | undefined, text: string): void {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const stage = mkdtempSync(join(dirname(file), ".mirabase-"));
+  try {
+    writeFileSync(join(stage, "config"), text, { mode: 0o600 });
+    if (before !== undefined) writeFileSync(join(stage, "backup"), before, { mode: 0o600 });
+    if (read(file) !== before) throw new Error("The Antigravity configuration changed. Run the installer again.");
+    if (before !== undefined) renameSync(join(stage, "backup"), file + ".mirabase-backup");
+    renameSync(join(stage, "config"), file);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+function antigravityStep(file: string, options: InstallOptions): InstallStep {
+  const host = "antigravity" as const;
+  if (options.auth !== "oauth") return { host, status: "skipped", note: ANTIGRAVITY_SIGN_IN };
+  const name = options.name ?? "mirabase";
+  const { serverUrl } = antigravityServer(options);
+  const next = `In Antigravity, open MCP Servers and choose Authenticate next to ${name}. Approve the connection in your browser.`;
+  const snippet = JSON.stringify({ mcpServers: { [name]: { serverUrl } } }, null, 2);
+  const manual = (note: string): InstallStep => ({ host, file, status: "manual", note, snippet, next });
+  const directories = options.project === true ? [dirname(file)] : [dirname(dirname(file)), dirname(file)];
+  const linked = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  if ([...directories, file, file + ".mirabase-backup"].some(linked)) return manual("This path contains a symbolic link. Review it and add the entry manually.");
+  const before = read(file);
+  let root: unknown;
+  try {
+    // An empty file is an empty configuration, as in `editJson`.
+    root = before === undefined || before.trim() === "" ? {} : JSON.parse(before);
+  } catch {
+    return manual("The configuration is not plain JSON. It was left unchanged.");
+  }
+  if (!isObject(root) || (root.mcpServers !== undefined && !isObject(root.mcpServers))) {
+    return manual("The configuration and mcpServers must be JSON objects. Nothing was changed.");
+  }
+  const servers = isObject(root.mcpServers) ? root.mcpServers : {};
+  const current = Object.hasOwn(servers, name) ? servers[name] : undefined;
+  const entry = isObject(current) ? current : {};
+  const endpoint = entry.serverUrl ?? entry.url;
+  const full = new URL(serverUrl);
+  const equivalent = full.pathname === "/mcp" || full.pathname === "/mcp/full";
+  full.pathname = full.pathname === "/mcp" ? "/mcp/full" : "/mcp";
+  const same = endpoint === serverUrl || (equivalent && endpoint === full.href);
+  const conflict = current !== undefined && (!isObject(current) || entry.command !== undefined || entry.oauth !== undefined ||
+    entry.authProviderType !== undefined || (entry.headers !== undefined && (!isObject(entry.headers) ||
+      Object.keys(entry.headers).some((key) => key.toLowerCase() === "authorization"))));
+  if (same && !conflict && entry.httpUrl === undefined && entry.sseUrl === undefined &&
+      (entry.serverUrl === undefined || entry.url === undefined || entry.serverUrl === entry.url)) {
+    const note = endpoint === serverUrl ? {} : { note: `Keeping the existing OAuth address ${String(endpoint)}. No URL change is needed.` };
+    return { host, file, status: "unchanged", ...note, next: entry.disabled === true ? `Enable ${name} in Antigravity first. ${next}` : next };
+  }
+  if (current !== undefined && options.existing === "keep") return { host, file, status: "skipped", existing: true, note: KEPT };
+  if (conflict || (current !== undefined && !same && entry.headers !== undefined)) {
+    return manual("Review the existing server and its authentication settings before switching to browser sign-in. Nothing was changed.");
+  }
+  const updated: Json = { ...entry, serverUrl };
+  for (const key of ["url", "httpUrl", "sseUrl"]) delete updated[key];
+  root.mcpServers = { ...servers, [name]: updated };
+  const text = JSON.stringify(root, null, before === undefined ? 2 : indentOf(before)) + "\n";
+  if (!options.dryRun) writeAntigravity(file, before, text);
+  return { host, file, status: options.dryRun ? "would-write" : "written", next, ...(current === undefined ? {} : { existing: true }) };
+}
+
 function userSteps(host: Host, environment: InstallEnvironment, options: InstallOptions): InstallStep[] {
   const files = userFiles(environment)[host];
   const first = files[0] as string;
   const name = options.name ?? "mirabase";
   switch (host) {
+    case "antigravity":
+      return [antigravityStep(first, options)];
     case "claude-code":
       return [claudeCodeUserStep(first, options)];
     case "codex":
@@ -754,6 +841,8 @@ function projectSteps(host: Host, environment: InstallEnvironment, options: Inst
   const name = options.name ?? "mirabase";
   const next = (sign: string) => (options.auth === "oauth" ? { next: sign } : {});
   switch (host) {
+    case "antigravity":
+      return [antigravityStep(join(cwd, ".agents", "mcp_config.json"), options)];
     case "claude-code":
       return [
         jsonStep(host, join(cwd, ".mcp.json"), "mcpServers", claudeCodeProjectConfig(options).mcpServers[name], options, {
@@ -774,7 +863,39 @@ function projectSteps(host: Host, environment: InstallEnvironment, options: Inst
   }
 }
 
-/** Plans (and, unless `dryRun`, makes) the changes. Throws only for options that make no sense, never half-way. */
+/** A skill directory can belong to a different distribution or contain local edits. Never merge into one. */
+function skillStep(host: "codex" | "claude-code", root: string, source: Buffer, dryRun: boolean): InstallStep {
+  const config = join(root, host === "codex" ? ".agents" : ".claude");
+  const skills = join(config, "skills");
+  const folder = join(skills, "mirabase");
+  const file = join(folder, "SKILL.md");
+  const step = { host, skill: true, file } as const;
+  try {
+    // In particular, a repository may link .agents or .claude outside the project.
+    for (const directory of [config, skills, folder]) {
+      const info = lstatSync(directory, { throwIfNoEntry: false });
+      if (info === undefined) break;
+      if (!info.isDirectory()) return { ...step, status: "skipped", note: `Kept the existing file or link at ${directory}.` };
+      if (directory === folder) {
+        const current = lstatSync(file, { throwIfNoEntry: false });
+        if (current?.isFile() && current.size === source.length && readFileSync(file).equals(source)) {
+          return { ...step, status: "unchanged" };
+        }
+        return { ...step, status: "skipped", note: "Kept your existing Mirabase skill directory and all its files." };
+      }
+    }
+    if (dryRun) return { ...step, status: "would-write", note: "Adds the bundled SKILL.md only. No plugin or hooks." };
+    mkdirSync(skills, { recursive: true });
+    mkdirSync(folder);
+    writeFileSync(file, source, { flag: "wx" });
+    return { ...step, status: "written", note: "Start a new session to load the skill." };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "file error";
+    return { ...step, status: "skipped", note: `Could not install the skill (${code}). Check the path and its permissions.` };
+  }
+}
+
+/** Plans (and, unless `dryRun`, makes) the changes. Validate the options and the bundled asset before writing. */
 export function install(environment: InstallEnvironment, options: InstallOptions = {}): InstallStep[] {
   // Checked before anything is written.
   codexConfigToml(options);
@@ -785,9 +906,18 @@ export function install(environment: InstallEnvironment, options: InstallOptions
     if (!/^[\x21-\x7e]{8,512}$/u.test(options.key)) throw new Error("This does not look like an API key.");
   }
   for (const host of options.hosts ?? []) {
-    if (!HOSTS.includes(host)) throw new Error(`Unknown host: ${String(host)}. Known: ${HOSTS.join(", ")}.`);
+    if (!INSTALL_HOSTS.includes(host)) throw new Error(`Unknown host: ${String(host)}. Known: ${INSTALL_HOSTS.join(", ")}.`);
   }
   const hosts = options.hosts ?? detectHosts(environment);
+  const skillHosts = options.skills === false ? [] : hosts.filter((host) => host === "codex" || host === "claude-code");
+  const source = skillHosts.length === 0 ? undefined : readFileSync(new URL("../skills/mirabase/SKILL.md", import.meta.url));
   const steps = options.project === true ? projectSteps : userSteps;
-  return hosts.flatMap((host) => steps(host, environment, options));
+  const result = hosts.flatMap((host) => options.keepServers?.has(host) === true ? [] : steps(host, environment, options));
+  if (source !== undefined) {
+    const root = options.project === true ? environment.cwd : environment.home;
+    for (const host of skillHosts) {
+      result.push(skillStep(host, root, source, options.dryRun === true));
+    }
+  }
+  return result;
 }

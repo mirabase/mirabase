@@ -73,9 +73,10 @@ export function MemoryList(p: MemoryListProps) {
   const shared = {
     rows: p.rows, idOf: (memory: Memory) => memory.id, nameOf: (memory: Memory) => decided(memory)?.newText ?? memory.text, hrefOf: p.hrefOf, openId: p.openId,
     state: p.state, label: s("list"), nameHead: s("col.memory"), focusId: p.focusId, onFocusRow: p.onFocusRow,
+    // Struck through only when rejected: a confirmed memory is in effect, and its text must stay readable.
     markOf: (memory: Memory) => {
       const found = decided(memory)
-      return found === undefined || found.newText !== undefined ? undefined : "settled"
+      return found === undefined || found.newText !== undefined ? undefined : found.verb === "confirm" ? "confirmed" : "settled"
     },
   }
   if (p.variant === "rail") {

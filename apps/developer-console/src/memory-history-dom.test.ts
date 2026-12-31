@@ -31,6 +31,62 @@ async function page(rows: readonly Row[], address: string, more?: Parameters<Kit
   return { host, ...backend }
 }
 
+test("the first list and review share one Space read, with history loaded only on demand and no keys", async () => {
+  const { host, calls } = await page(HISTORY, "/memory?view=list")
+  const reads = () => calls.filter((call) => call.path === "/v2/memories" && call.search.includes("space_id"))
+    .map((call) => new URLSearchParams(call.search).get("status") ?? "default")
+  await kit.until("the first list", () => kit.count(host) === "2 in effect")
+  assert.deepEqual(reads(), ["default"])
+  assert.ok(!calls.some(call => call.path === "/v2/api-keys"))
+  await kit.go("/memory?status=candidate")
+  await kit.until("the candidate", () => kit.count(host) === "1 to review")
+  assert.deepEqual(reads(), ["default"])
+  await kit.go("/memory?view=list&status=rejected")
+  await kit.until("the rejected memory", () => kit.count(host) === "1 rejected")
+  assert.deepEqual(reads(), ["default", "rejected"])
+  await kit.go("/memory?view=timeline")
+  await kit.until("the whole timeline", () => kit.count(host) === "6 memories")
+  assert.deepEqual(reads(), ["default", "rejected", "superseded"])
+})
+
+test("an unavailable first page waits for manual Retry and does not read history", async () => {
+  const { host, calls, failing } = await page(HISTORY, "/memory?view=list", undefined, (backend) => { backend.failing.add("timeout") })
+  await kit.until("the error", () => /Memories could not be loaded/u.test(host.textContent ?? ""))
+  assert.match(host.textContent ?? "", /timed out/i)
+  assert.doesNotMatch(host.textContent ?? "", /narrow the search/i)
+  const reads = () => calls.filter((call) => call.path === "/v2/memories" && call.search.includes("space_id"))
+  assert.equal(reads().length, 1)
+  assert.equal(kit.count(host), "–")
+  await kit.go("/memory?view=list&status=rejected")
+  await kit.go("/memory?view=timeline")
+  assert.equal(reads().length, 1, "a failed first page does not trigger history requests on a view change")
+  await kit.go("/memory?view=list")
+  failing.clear()
+  await kit.click(kit.button(host, "Retry"))
+  await kit.until("the first page", () => kit.count(host) === "2 in effect")
+  assert.equal(reads().length, 2)
+})
+
+test("a failed next page does not block the first read of a different status", async () => {
+  const { host, calls, failing } = await page([...many(110, "ok", "confirmed"), ...HISTORY], "/memory?view=list")
+  await kit.until("the first page", () => host.querySelector(".x-mem-foot button") !== null)
+  failing.add("timeout")
+  await kit.click(kit.button(host, "Load more"))
+  const reads = () => calls.filter((call) => call.path === "/v2/memories" && call.search.includes("space_id"))
+    .map((call) => new URLSearchParams(call.search))
+  await kit.until("the failed page", () => reads().length === 2 && kit.button(host, "Load more").getAttribute("aria-disabled") !== "true")
+  assert.equal(reads()[1]?.get("cursor"), "100")
+  await kit.go("/memory?view=list&status=rejected")
+  assert.deepEqual(reads().map((query) => query.get("status")), [null, null, "rejected"])
+  await kit.until("the rejected memory", () => kit.texts(host).join() === "The venue is a boat")
+  assert.equal(kit.count(host), "1 rejected")
+  failing.clear()
+  await kit.go("/memory?view=list")
+  await kit.click(kit.button(host, "Load more"))
+  await kit.until("the remaining rows", () => kit.count(host) === "112 in effect")
+  assert.equal(reads()[3]?.get("cursor"), "100")
+})
+
 test("each status shows its own rows: in effect by default, then To review, Confirmed, Replaced and Rejected", async () => {
   const expected: readonly (readonly [string, readonly string[]])[] = [
     // In effect is what holds now: the memory to review is under To review alone.

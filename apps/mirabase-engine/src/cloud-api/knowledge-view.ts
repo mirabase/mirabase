@@ -22,7 +22,7 @@ import { SYSTEM_ROOT_KEY } from "../paths/normalize.js"
 import { distillAvailability, seesDeploymentState, type DistillAvailability } from "./memory-processing.js"
 import { directiveMode } from "../memory/capability-switches.js"
 import { maskAroundQuote, readDirectivesInSpaces, wholeSentences, type Directive } from "../recall/directive-masking.js"
-import { visibleFactRowsSql, type VisibleFactRow } from "./memory-view.js"
+import { visibleFactGroupRowsSql, visibleFactRowsSql, type VisibleFactRow } from "./memory-view.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
 import { captureMediaTypeSql } from "../entries/original-size.js"
 
@@ -232,13 +232,13 @@ type FactGroupRow = {
 }
 
 /**
- * One statement: the statement groups of document facts the caller can read in the Space (`visibleFactRowsSql`, the
+ * One statement: the statement groups of document facts the caller can read in the Space (`visibleFactGroupRowsSql`, the
  * fact branch of `GET /v2/memories/{id}`), grouped like `GET /v2/memories` with dreaming on: the same statement in the
  * same cell is one group, represented by its smallest visible id, with the visible members' entries.
  */
 async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string, filter: { readonly q?: string }): Promise<readonly FactGroupRow[]> {
   const params: unknown[] = []
-  const visible = visibleFactRowsSql(params, auth, { spaceId })
+  const visible = visibleFactGroupRowsSql(params, auth, spaceId)
   const clauses = [
     "vis.cell = 'project'", `vis.status = ANY($${params.push([...FACT_STATUSES])}::text[])`,
     `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
@@ -266,7 +266,7 @@ async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string
  */
 export function knowledgeFactsCte(auth: AuthContext, spaceId: string): (params: unknown[]) => string {
   return (params) => {
-    const visible = visibleFactRowsSql(params, auth, { spaceId })
+    const visible = visibleFactGroupRowsSql(params, auth, spaceId)
     const clauses = [
       "vis.cell = 'project'", `vis.status = ANY($${params.push([...FACT_STATUSES])}::text[])`,
       `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
@@ -292,8 +292,8 @@ export async function topicsForCaller(
  * The source type of the entry a visible fact was distilled from, or NULL when that entry is itself a memory. A scalar
  * subquery on the primary key, and the fact predicate fenced off as a MATERIALIZED CTE where this is used: joined and
  * filtered in one query level, the extra conditions drove the planner's row estimate of the predicate to 1 and it
- * joined three tables by sequential scans per fact (33 s for 10,000 facts; 0.2 s like this). The predicate itself is
- * `visibleFactRowsSql`, unchanged. A task record (`paths/task-records-sql.ts`) has no source type here, so a fact
+ * joined three tables by sequential scans per fact (33 s for 10,000 facts; 0.2 s like this). Both modes use
+ * the same fact visibility predicate. A task record (`paths/task-records-sql.ts`) has no source type here, so a fact
  * distilled from one is not a document fact: records are written excluded from memory, and this holds if one is not.
  */
 function documentSourceSql(params: unknown[], auth: AuthContext, entryId: string): string {

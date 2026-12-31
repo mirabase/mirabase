@@ -33,7 +33,7 @@ bearer_token_env_var = "AGENT_KEY"
 
 ## Tell Codex when to read and save
 
-Mirabase's MCP server already tells Codex when to search and when to save; the skills add what to call for each task, in which order, and what to ask you first. Codex reads Agent Skills from `~/.agents/skills/` (every project) and `.agents/skills/` (one repository): copy the skill folders of [mirabase/skills](https://github.com/mirabase/skills) there, or paste its [Codex section](https://github.com/mirabase/skills/blob/main/codex/AGENTS.md) into your project's `AGENTS.md`. Both name the full tool list, `mira.*`: with a key that is `/mcp`, after a sign-in it is `/mcp/full` (use `https://api.mirabase.io/mcp/full` in the command at the top; it needs Codex 0.136 or newer).
+Mirabase's MCP server already tells Codex when to search and when to save; the skills add what to call for each task, in which order, and what to ask you first. Codex reads Agent Skills from `~/.agents/skills/` (every project) and `.agents/skills/` (one repository): copy the skill folders of [mirabase/skills](https://github.com/mirabase/skills) there, or paste its [Codex section](https://github.com/mirabase/skills/blob/main/codex/AGENTS.md) into your project's `AGENTS.md`. Both name the full tool list, `mira.*`: that is `/mcp`, with a key or after a new sign-in. An older sign-in at `/mcp` can still list the six short tools until you sign in again.
 
 The hooks of the Claude Code plugin do not run in Codex on their own, so the skill tells Codex to save the conversation itself. In a checkout set up with `mirabase-team` from the same repository, `assign --codex` adds the hooks: conversations are saved and one session hands over to the next.
 

@@ -83,7 +83,8 @@ saved. Text that another Hermes plugin adds to a conversation as a message can r
 ## Test
 
 ```sh
-cd integrations/python/hermes && uv run --python 3.13 pytest
+node integrations/scripts/python.mjs test hermes
 ```
 
-The tests run Hermes's own memory manager against the SDK's stand-in API server: no network, no model calls.
+The test script adds `hermes-agent` 0.19.0 with `uv` for this run only. The package is in neither `pyproject.toml` nor
+`uv.lock`. The tests run Hermes's own memory manager against the SDK's stand-in API server: no network, no model calls.

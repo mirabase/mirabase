@@ -9,8 +9,13 @@ export type KeyAccess = "read" | "write" | "custom"
 
 /** One click each; `custom` shows every capability. Managing Spaces is in neither: someone has to tick it. */
 export const ACCESS_CAPABILITIES: Readonly<Record<Exclude<KeyAccess, "custom">, readonly Capability[]>> = {
-  read: QUICKSTART_CAPABILITIES.filter((capability) => capability !== "knowledge:write"),
+  read: ["knowledge:read"],
   write: [...QUICKSTART_CAPABILITIES, "memory:candidate"],
+}
+
+/** Match the MCP handshake. A key that can only write files is not a memory grant. */
+export function offersProjectMemory(capabilities: readonly Capability[]): boolean {
+  return capabilities.includes("knowledge:write") && (capabilities.includes("memory:candidate") || capabilities.includes("memory:confirm"))
 }
 
 const sameSet = (a: readonly Capability[], b: readonly Capability[]): boolean => a.length === b.length && a.every((item) => b.includes(item))
@@ -47,7 +52,7 @@ export const capabilitiesOf = (draft: Pick<KeyDraft, "access" | "capabilities">)
   draft.access === "custom" ? draft.capabilities : ACCESS_CAPABILITIES[draft.access]
 
 /**
- * What the form begins with. Alone: the Space in view, reading and writing, 90 days. From another key: its name,
+ * What the form begins with. Alone: the Space in view, read-only, 90 days. From another key: its name,
  * capabilities and Spaces, without the Spaces that are gone (`dropped`), which the engine would refuse. A key that
  * expires is followed by one with 90 days of its own: the old date is often the reason it is replaced.
  */
@@ -62,10 +67,11 @@ export function draftOf({ base, spaces, spaceId, now = new Date() }: {
       expiry: base.expires_at === undefined ? "" : defaultExpiry(now), onceOnly: base.reveal_unavailable === "opted_out",
     }
   }
-  const first = spaces.find((space) => space.id === spaceId) ?? spaces.find((space) => space.is_default) ?? spaces[0]
+  // No active Space, or one outside the loaded page: leave the choice to the person.
+  const current = spaces.find((space) => space.id === spaceId)
   return {
-    name: "", access: "write", capabilities: ACCESS_CAPABILITIES.write, everySpace: first === undefined,
-    spaceIds: first === undefined ? [] : [first.id], dropped: 0, expiry: defaultExpiry(now), onceOnly: false,
+    name: "", access: "read", capabilities: ACCESS_CAPABILITIES.read, everySpace: false,
+    spaceIds: current === undefined ? [] : [current.id], dropped: 0, expiry: defaultExpiry(now), onceOnly: false,
   }
 }
 

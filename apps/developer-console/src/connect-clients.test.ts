@@ -57,7 +57,7 @@ test("the Spanish steps keep the address, paths and code of the English ones", (
     }
   }
   assert.equal(localText(connectClient("cursor").name, "es"), "Cursor")
-  assert.equal(localText(connectClient("other").name, "es"), "Otros clientes MCP")
+  assert.equal(localText(connectClient("other").name, "es"), "MCP universal")
 })
 
 test("the Cloud steps say where to approve without pointing at this page: a local console pointed at Cloud is not where approval happens", () => {
@@ -83,7 +83,7 @@ test("the Claude Code command adds the server for the user, not for one project"
   assert.ok(!command?.includes("Bearer"), "Cloud signs in; no key in the command")
   const selfHosted = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
   assert.ok(selfHosted?.includes("--scope user"))
-  assert.ok(selfHosted?.includes("$AGENT_KEY"))
+  assert.ok(selfHosted?.includes("'Authorization: Bearer ${MIRABASE_AGENT_KEY}'"))
 })
 
 test("the Cursor and VS Code install links carry exactly the Cloud address and no key", () => {
@@ -165,11 +165,12 @@ test("no self-hosted command or step puts the deployment's root-key variable int
   for (const client of CONNECT_CLIENTS) {
     const guide = connectGuide(client, { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" })
     const text = [guide.command ?? "", ...guide.steps.flatMap((step) => [step.en, step.zh])].join("\n")
+    assert.doesNotMatch(text, /\.zshrc|\.bashrc/u, client.id)
     assert.ok(!text.includes("MIRABASE_API_KEY"), `${client.id} must use the agent key's own variable`)
   }
   const code = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
-  assert.ok(code?.includes("$AGENT_KEY"))
-  assert.ok(connectGuide(connectClient("codex"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command?.includes("--bearer-token-env-var AGENT_KEY"))
+  assert.ok(code?.includes("'Authorization: Bearer ${MIRABASE_AGENT_KEY}'"))
+  assert.ok(connectGuide(connectClient("codex"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command?.includes("--bearer-token-env-var MIRABASE_AGENT_KEY"))
 })
 
 test("the chooser in the README and the table in docs/mcp.md carry the keyless links themselves", () => {

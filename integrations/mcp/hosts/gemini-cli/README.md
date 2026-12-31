@@ -28,8 +28,8 @@ address alone is enough, with no header and no key:
 
 With `"oauth": { "enabled": true }` Gemini CLI starts the sign-in by itself; without it, run `/mcp auth mirabase`
 inside Gemini CLI. Either way you approve the connection in the Mirabase console, choosing the Spaces and
-permissions for it. A client that signs in at `/mcp` gets the lean tool set; for every tool (`mira.*`) sign in at
-`https://api.mirabase.io/mcp/full` instead. See
+permissions for it. A client that signs in at `/mcp` gets every tool (`mira.*`); for the six lean tools sign in
+at `https://api.mirabase.io/mcp/lean` instead. See
 [Sign in on Mirabase Cloud](../../../../docs/mcp.md#sign-in-on-mirabase-cloud).
 
 **Self-hosted server.** The files here point at Mirabase Cloud. For your own server, replace

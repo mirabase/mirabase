@@ -25,6 +25,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Connect agent now offers Streamable HTTP setup for unlisted clients, local stdio options and a separate
+  API key form. The installer supports Antigravity browser sign-in and can print manual setup without editing files.
+  A missing target Space requires a new selection before the console issues a key.
+
+- The console can copy setup instructions for one agent without copying an API key. Connection checks use the
+  read-only identity endpoint. Members can opt in to saving decisions for a specific project and Space.
+- The MCP installer adds a Mirabase skill for Codex and Claude Code. It preserves existing skills and supports
+  `--no-skills`, project scope and dry runs.
+
 - `@mirabase/opencode` (`integrations/js/opencode/`, in development, #423): an OpenCode plugin that gives every
   session a short, cited context pack from the repository's Space when its first prompt arrives. It waits for the pack
   at most 3 seconds and goes on without it when Mirabase is slow or refuses the key. Saving sessions comes next.
@@ -49,6 +58,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- Console: new API keys are read-only and limited to the current Space unless you choose otherwise. This applies to **New API key**, **Connect agent** (including keys for your own code) and a member's first key. Before, New API key started with read and write access, and a member's key reached every Space the member could see. The **Read** choice now grants `knowledge:read` only; cited answers (`knowledge:answer`) come with **Read and write** or a custom choice. Existing keys are unchanged.
+- Console: a new or rotated key starts hidden, and you can copy it while it is hidden. A shown key hides again after 60 seconds, or when you switch tabs or apps.
+- Console: the Memory page reads replaced, rejected and other past memories only when a view needs them.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
@@ -56,6 +68,18 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
+  key's name beside it.
+- Console: several connections of one client by the same person are one line on the Agents page. The line opens to each
+  connection, with its own access, last use and end, and each can be revoked alone.
+- Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
+  out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
+  memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.
+- Console: a memory you just confirmed stays readable. Only rejected memories are struck through.
+- Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
+  longer looks up claim dates and superseded memories for every fact in the Space.
+- Console: Home loads files and memories independently. When one list times out, the other stays visible, the message names what could not be read, and Retry reads it again. A failed check no longer looks like an empty Space or like nothing to review.
+- Console: when the memory list times out, the Memory page says so and offers Retry. A page that failed to load no longer stops another status from loading.
 - `GET /v2/memories` no longer runs into its 5-second limit (`504 deadline_exceeded`) in accounts with tens of thousands
   of distilled memories. The query could compare every memory with every entry; its time now grows with the number of
   memories. The results are the same. The list of forgotten memories (`status=forgotten`) is read as before.

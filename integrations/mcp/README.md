@@ -24,6 +24,46 @@ Status: `0.12.0`, released with the SDKs under the same version. Apache-2.0.
 npx @mirabase/mcp install          # Node.js 22 or newer
 ```
 
+**Codex and Claude Code** also get a [Mirabase skill](skills/mirabase/SKILL.md) for checking the connection and using
+the tools in either mode. It is a Markdown file bundled with the installer. It adds no hooks or plugins. The plan
+shows its location before you approve. Codex reads `~/.agents/skills/mirabase/SKILL.md` and Claude Code reads
+`~/.claude/skills/mirabase/SKILL.md`. With `--project`, those paths start in the current project instead of your home
+directory. The installer keeps any existing `mirabase` skill directory, including local edits.
+
+Start a fresh session after signing in and ask “Which Mirabase Spaces can you access?” The agent can check access
+without writing anything. To remove a skill this installer added, delete just the listed `SKILL.md` and its directory
+if empty. The MCP connection stays in place.
+
+### Other MCP clients
+
+For Streamable HTTP, add `https://api.mirabase.io/mcp` with browser sign-in or an agent key in the client's secure bearer header. For a stdio-only client, see the [manual setup guide](../../docs/mcp.md#other-mcp-clients).
+
+After building this checkout, run `node integrations/mcp/dist/cli.js install --host generic` from the repository root. This prints instructions without looking for clients, reading keys, sending requests or changing files. Add `--auth oauth` or `--auth key` to see just that method. For self-hosting use `--auth key --api-url http://127.0.0.1:4379` or supply a complete endpoint with `--url`. An unrecognized host prints the manual steps and returns a nonzero exit code.
+
+### Google Antigravity
+
+To sign in with Mirabase Cloud today, add `https://api.mirabase.io/mcp` as a custom MCP server. Choose **Automatic** and then **Authenticate**. When editing JSON directly, use [Google's `serverUrl` field](https://antigravity.google/docs/mcp/).
+
+After building this checkout, run this command from the repository root.
+
+```sh
+node integrations/mcp/dist/cli.js install --host antigravity --auth oauth --yes --keep-existing
+```
+
+Select Antigravity explicitly. The installer leaves it out of automatic detection because Gemini uses the same home directory. It writes a browser sign-in entry to `~/.gemini/config/mcp_config.json`, or to `.agents/mcp_config.json` with `--project`. No key is written. The default address is `/mcp`. Existing browser sign-ins on `/mcp` and `/mcp/full` keep their original address. Use `--tools lean` for the smaller tool set. For conflicting sign-in settings follow the manual steps in the [connection guide](../../docs/mcp.md#google-antigravity).
+
+### Project memory for a team
+
+Each member connects with their own account and chooses one Space. Ask the agent to enable project memory
+for the current project, or select the option in the console before copying the prompt. The skill tells the agent
+to match the project directory, API server, member and Space in a private local setting
+(`~/.config/mirabase/project-memory.json`) before saving. Ask it to turn project memory off to remove that binding.
+
+When the client loads the skill, the agent can save agreed decisions, owners and next steps after real tasks.
+The connection’s write permissions and review policy still apply. A read-only connection cannot save them.
+A shared key cannot identify separate team members. There is no background recording of conversations.
+Clients that cannot install skills still receive usage instructions from the MCP server.
+
 In a terminal the installer asks, in this order:
 
 1. **Which applications to connect.** The ones found on this computer are selected; enter numbers (`1,3`), names or
@@ -46,7 +86,7 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 
 | Application | Sign in with OAuth | API key |
 | --- | --- | --- |
-| Claude Code | `claude mcp add --transport http --scope user mirabase <url>`; then `/mcp`, select `mirabase`, Authenticate | the same command with `--header "Authorization: Bearer $MIRABASE_API_KEY"` (Claude Code keeps the key in `~/.claude.json`; while the command runs, other users of the computer can see the key in the process list) |
+| Claude Code | `claude mcp add --transport http --scope user mirabase <url>`; then `/mcp`, select `mirabase`, Authenticate | Add `--header 'Authorization: Bearer ${MIRABASE_API_KEY}'`. Keep the single quotes so Claude Code reads the key from its environment when connecting. |
 | Codex | `url` in `~/.codex/config.toml`; then `codex mcp login mirabase` (Codex 0.136 or newer) | `url` and `bearer_token_env_var` |
 | Cursor | `url` in `~/.cursor/mcp.json`; then Customize, MCPs, Sign In | `url` and an `Authorization` header with `${env:MIRABASE_AUTH}`, a copy of the variable (see below) |
 | Devin Desktop (formerly Windsurf) | `url` in `~/.config/devin/mcp_config.json`; then Customize, MCPs, This computer, Authenticate | `url` and an `Authorization` header with `${env:MIRABASE_API_KEY}` |
@@ -73,9 +113,11 @@ For Codex sessions in separate Git worktrees, see [Share a Space across Paradev 
 | --- | --- |
 | `--auth oauth` | Sign in through the browser; no key is written. Refused for a server that does not offer sign-in, and when the installer can set up the chosen applications with a key only (DeepSeek Harness). |
 | `--auth key` | Entries name the key's variable; the key in it is checked first. A refused key, or an empty variable, stops the installer with nothing written and exit status 1; `--no-verify` skips the check and writes the entries for a key set later. |
-| `--write-key` | With `--auth key`: write the key itself into the configuration files (plain text). Never into project files. |
+| `--write-key` | With `--auth key`, write the key in plain text to supported user configuration files. Claude Code and project files always use a variable. |
 | `--hosts a,b` | The applications to connect (`--host <name>` repeats). Default: the ones found. `devin-desktop` is another name for `windsurf`. |
-| `--keep-existing` | Keep an entry of the same name that is already there instead of replacing it. |
+| `--keep-existing` | Keep an existing server entry. You can still install a missing skill. |
+| `--no-skills` | Skip the bundled skill for Codex and Claude Code. Leaves existing skills in place. |
+| `--project` | Write project files and supported skills in the current directory only. |
 | `--yes` | Write without asking. Without a terminal, nothing is written unless it is given. |
 | `--dry-run` | Show the plan and write nothing. |
 
@@ -86,7 +128,9 @@ npx @mirabase/mcp install --auth oauth --hosts claude-code,cursor --yes
 MIRABASE_API_KEY=... npx @mirabase/mcp install --auth key --hosts codex --yes
 ```
 
-For Claude Code this prints the `claude mcp add` command and does not run it: run it yourself.
+For Claude Code run the printed `claude mcp add` command in a POSIX shell or PowerShell. With an API key, the user
+entry stores a variable reference. Set the variable in the environment that starts Claude Code. When you rotate the
+key, update that variable and restart Claude Code. You can keep the existing server and skill.
 
 From this checkout (Node.js 24 and pnpm; `integrations/` is a pnpm workspace of its own, and this installs only what
 this package needs):
@@ -103,7 +147,7 @@ node integrations/mcp/dist/cli.js install
   choose. `--project` writes the repository files (`.mcp.json` for Claude Code and VS Code, `.cursor/mcp.json`,
   `.codex/config.toml`, `.devin/mcp_config.json`) in the current directory instead; they never hold a key.
 - The only network requests are the key check (`/v2/whoami`) and, for a server other than Mirabase Cloud, the
-  question whether it offers sign-in (its protected resource metadata). Only the `mirabase` entry is touched; when it is
+  question whether it offers sign-in (its protected resource metadata). Within each configuration file, only the `mirabase` entry is touched. When it is
   replaced, settings you added to it are only in the backup. A file it changes is first copied to
   `<file>.mirabase-backup`, readable by its owner only; a file it cannot read as plain JSON is left alone and the
   snippet to add by hand is printed (with the variable, never the key). Running it again changes nothing.

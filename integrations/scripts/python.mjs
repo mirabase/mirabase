@@ -8,6 +8,12 @@ import { readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The Hermes tests run against this release of Hermes Agent, which uv adds for the test run only. mirabase-hermes does
+// not depend on it: in a pyproject.toml, uv.lock or requirements file, GitHub would count it and the versions it pins
+// as dependencies of this repository, with their security alerts. Dependabot does not see it here: raise it by hand.
+const HERMES_AGENT = "hermes-agent==0.19.0";
+const testExtras = { hermes: ["--with", HERMES_AGENT] };
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../python");
 const [command = "test", ...only] = process.argv.slice(2);
 const packages = readdirSync(root, { withFileTypes: true })
@@ -16,8 +22,8 @@ const packages = readdirSync(root, { withFileTypes: true })
   .filter((name) => only.length === 0 || only.includes(name));
 
 const steps = {
-  test: [["run", "--python", "3.13", "pytest", "-q"]],
-  lint: [
+  test: (name) => [["run", "--python", "3.13", ...(testExtras[name] ?? []), "pytest", "-q"]],
+  lint: () => [
     ["run", "--python", "3.13", "ruff", "check", "."],
     ["run", "--python", "3.13", "ruff", "format", "--check", "."],
   ],
@@ -26,7 +32,7 @@ if (steps === undefined) throw new Error(`unknown command ${command}: use test o
 
 let failed = 0;
 for (const name of packages) {
-  for (const args of steps) {
+  for (const args of steps(name)) {
     console.log(`\n== ${name}: uv ${args.join(" ")}`);
     try {
       execFileSync("uv", args, { cwd: join(root, name), stdio: "inherit" });

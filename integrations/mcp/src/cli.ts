@@ -4,7 +4,7 @@
  *
  *   mirabase-mcp install [--auth oauth|key] [--hosts a,b] [--yes] [--dry-run] [--project] [--tools lean|full]
  *                        [--api-url https://api.mirabase.io] [--name mirabase] [--key-env MIRABASE_API_KEY]
- *                        [--write-key] [--keep-existing] [--no-verify]
+ *                        [--write-key] [--keep-existing] [--no-verify] [--no-skills]
  *   mirabase-mcp links   [--auth oauth|key] [--tools …] [--api-url …] [--url …] [--name …] [--key-env …]
  *   mirabase-mcp write-configs <dir> [same options] [--hosts a,b]
  *
@@ -19,14 +19,15 @@ import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { checkKey, describeKey, offersSignIn } from "./auth.js";
-import { apiBase, type Auth, AUTHS, HOSTS, type Host, installAssets, type McpLinkOptions, mcpUrl, oauthInstallAssets, writeConfigs } from "./index.js";
-import { cursorKeyNote, detectHosts, findHost, hostName, type InstallEnvironment, type InstallOptions, install, keyOnlyNote, namedVariable, OAUTH_HOSTS, OTHER_HOSTS_NOTE } from "./install.js";
+import { apiBase, type Auth, AUTHS, HOSTS as FILE_HOSTS, installAssets, type McpLinkOptions, mcpUrl, oauthInstallAssets, writeConfigs } from "./index.js";
+import { ANTIGRAVITY_SIGN_IN, signInTarget, INSTALL_HOSTS as HOSTS, type InstallHost as Host, cursorKeyNote, detectHosts, findHost, hostName, type InstallEnvironment, type InstallOptions, install, keyOnlyNote, namedVariable, OAUTH_HOSTS, OTHER_HOSTS_NOTE } from "./install.js";
+import { manualSetup } from "./manual.js";
 import { addressLine, closingLines, describeStep, interactiveInstall, type Prompter, type Runner, type SecretInput, secretKeys } from "./interactive.js";
 
 const USAGE = `Usage:
   mirabase-mcp install [--auth oauth|key] [--hosts <a,b>] [--yes] [--dry-run] [--project] [--tools lean|full]
                        [--api-url <url>] [--name <name>] [--key-env <VAR>] [--write-key] [--keep-existing]
-                       [--no-verify]
+                       [--no-verify] [--no-skills]
   mirabase-mcp links [--auth oauth|key] [--tools lean|full] [--api-url <url>] [--url <mcp url>] [--name <name>]
                      [--key-env <VAR>]
   mirabase-mcp write-configs <dir> [--hosts <a,b>] [same options as links, key only]
@@ -37,12 +38,15 @@ it uses the flags:
   --auth key        Each entry names the key's variable (--key-env, default MIRABASE_API_KEY). The key in that
                     variable is checked with the server first; with the variable empty, nothing is written.
                     --no-verify skips the check and writes the entries for a key set later.
-  --write-key       With --auth key: write the key itself into the configuration files (plain text).
+  --write-key       With --auth key: write the key in plain text to supported user configs. Claude Code uses a variable.
   --hosts a,b       Applications to connect (--host <name> repeats). Default: the ones found on this computer.
+  --host generic    Print manual Streamable HTTP or stdio instructions only. No files, requests or key checks.
+  --host antigravity  Explicit browser sign-in only. Use --auth oauth. Defaults to /mcp.
   --keep-existing   Keep an entry of the same name that is already there instead of replacing it.
   --yes, -y         With install: write without asking. Without a terminal, nothing is written unless it is given.
   --dry-run         With install: show the plan and write nothing.
   --project         With install: write the repository files in the current directory instead of user configs.
+  --no-skills       Skip the bundled Mirabase skill for Claude Code and Codex. It installs no hooks.
   --tools lean|full Which tools to offer: lean (default, /mcp/lean) or full (/mcp with a key, /mcp/full with sign-in).
   --api-url <url>   The server's API base URL (default: MIRABASE_API_URL, else https://api.mirabase.io).
   --url <url>       The MCP URL to use instead of the one built from --api-url and --tools; MIRABASE_API_URL is not
@@ -68,7 +72,7 @@ function version(): string {
 }
 
 const VALUE_FLAGS = new Set(["--url", "--api-url", "--name", "--key-env", "--tools", "--host", "--hosts", "--auth", "--write-configs"]);
-const SWITCHES = new Set(["--yes", "-y", "--dry-run", "--project", "--write-key", "--keep-existing", "--no-verify", "--version", "--help", "-h"]);
+const SWITCHES = new Set(["--yes", "-y", "--dry-run", "--project", "--write-key", "--keep-existing", "--no-verify", "--no-skills", "--version", "--help", "-h"]);
 
 interface Parsed {
   readonly positional: string[];
@@ -109,7 +113,9 @@ function addressFromEnvironment(): string | undefined {
   try {
     mcpUrl({ apiUrl });
   } catch (error) {
-    throw new Error(`MIRABASE_API_URL cannot be used. ${error instanceof Error ? error.message : String(error)}\nCorrect the variable, or name the server with --api-url.`);
+    const detail = error instanceof Error && error.message.startsWith("Put no user name or password")
+      ? error.message : "Use HTTPS or a loopback HTTP address.";
+    throw new Error(`MIRABASE_API_URL cannot be used. ${detail}\nCorrect the variable, or name the server with --api-url.`);
   }
   return apiUrl;
 }
@@ -126,10 +132,14 @@ function linkOptions(parsed: Parsed): McpLinkOptions {
 }
 
 /** `--host a --host b` and `--hosts a,b`, together; undefined when neither is given. */
-function parseHosts(parsed: Parsed): Host[] | undefined {
-  const named = [...(parsed.values.get("--host") ?? []), ...(parsed.values.get("--hosts") ?? []).flatMap((list) => list.split(","))]
+function requestedHosts(parsed: Parsed): string[] {
+  return [...(parsed.values.get("--host") ?? []), ...(parsed.values.get("--hosts") ?? []).flatMap((list) => list.split(","))]
     .map((host) => host.trim())
     .filter((host) => host !== "");
+}
+
+function parseHosts(parsed: Parsed): Host[] | undefined {
+  const named = requestedHosts(parsed);
   if (named.length === 0) return undefined;
   const chosen = named.map((name) => {
     const host = findHost(name);
@@ -219,10 +229,22 @@ const system: Runner = {
 async function runInstall(parsed: Parsed): Promise<number> {
   const environment: InstallEnvironment = { home: homedir(), platform: process.platform, env: process.env, cwd: process.cwd() };
   const link = linkOptions(parsed);
+  const names = requestedHosts(parsed);
+  const unknown = names.find((name) => name !== "generic" && findHost(name) === undefined);
+  if (unknown !== undefined || names.includes("generic")) {
+    const genericOnly = names.every((name) => name === "generic");
+    if (unknown !== undefined) {
+      const label = /^[a-z][a-z0-9-]{0,48}$/iu.test(unknown) ? ` ${unknown}` : "";
+      console.error(`Unknown host:${label}. Use --host generic for manual setup.`);
+    } else if (!genericOnly) console.error("Use --host generic on its own. No other hosts were changed.");
+    console.log(manualSetup(link));
+    return genericOnly ? 0 : 2;
+  }
   const options: InstallOptions = {
     ...link,
     hosts: parseHosts(parsed),
     project: parsed.switches.has("--project"),
+    skills: !parsed.switches.has("--no-skills"),
     dryRun: parsed.switches.has("--dry-run"),
     ...(parsed.switches.has("--keep-existing") ? { existing: "keep" as const } : {}),
   };
@@ -232,9 +254,17 @@ async function runInstall(parsed: Parsed): Promise<number> {
     return interactiveInstall({ environment, options, prompter: terminal, runner: system });
   }
 
-  const keyEnv = link.keyEnv ?? "MIRABASE_API_KEY";
-  const keyValue = process.env[keyEnv] === "" ? undefined : process.env[keyEnv];
+  if (options.hosts?.length === 1 && options.hosts[0] === "antigravity" && link.auth !== "oauth") {
+    throw new Error(ANTIGRAVITY_SIGN_IN);
+  }
   const found = options.hosts ?? detectHosts(environment);
+  if (found.length === 0) {
+    console.log(`No supported agent host was found on this machine. ${OTHER_HOSTS_NOTE}`);
+    console.log(manualSetup(link));
+    return 0;
+  }
+  const keyEnv = link.keyEnv ?? "MIRABASE_API_KEY";
+  const keyValue = link.auth === "oauth" || process.env[keyEnv] === "" ? undefined : process.env[keyEnv];
   console.log(addressLine(options, environment));
   if (link.auth === undefined) {
     console.log(`Sign-in method: the entries name ${namedVariable(found, link)}. Choose with --auth oauth (sign in through the browser) or --auth key.\n`);
@@ -242,7 +272,8 @@ async function runInstall(parsed: Parsed): Promise<number> {
   if (link.auth === "oauth" && found.length > 0 && found.every((host) => !OAUTH_HOSTS.includes(host))) {
     throw new Error(`${keyOnlyNote(found)} Use --auth key.`);
   }
-  if (link.auth === "oauth" && !(await offersSignIn(options))) {
+  if (link.auth === "oauth" && !(await offersSignIn(signInTarget(options, found)))) {
+    if (found.length === 1 && found[0] === "antigravity") throw new Error(`This server does not offer browser sign-in. ${ANTIGRAVITY_SIGN_IN}`);
     throw new Error(`${apiBase(options)} does not offer sign-in: a self-hosted server accepts API keys only. Use --auth key.`);
   }
   if (parsed.switches.has("--write-key") && (link.auth !== "key" || keyValue === undefined)) {
@@ -267,10 +298,6 @@ async function runInstall(parsed: Parsed): Promise<number> {
   }
   const chosen: InstallOptions = { ...options, ...(parsed.switches.has("--write-key") && keyValue !== undefined ? { key: keyValue } : {}) };
 
-  if (found.length === 0) {
-    console.log(`No supported agent host was found on this machine (${HOSTS.join(", ")}).\nName one with --hosts <name> to write its config anyway. ${OTHER_HOSTS_NOTE}`);
-    return 0;
-  }
   const plan = install(environment, { ...chosen, dryRun: true });
   console.log("Plan:");
   for (const step of plan) console.log(describeStep(step));
@@ -312,8 +339,9 @@ async function main(args: readonly string[]): Promise<number> {
   if (command === "write-configs" || out !== undefined) {
     if (out === undefined) throw new Error("write-configs needs a directory.");
     const options = linkOptions(parsed);
-    const hosts = parseHosts(parsed) ?? HOSTS;
-    writeConfigs(out, options, hosts);
+    const hosts = parseHosts(parsed) ?? FILE_HOSTS;
+    if (hosts.some((host) => host === "antigravity")) throw new Error(ANTIGRAVITY_SIGN_IN);
+    writeConfigs(out, options, hosts.filter((host) => host !== "antigravity"));
     console.log(`wrote ${out}`);
     const note = hosts.includes("cursor") ? cursorKeyNote(options) : undefined;
     if (note !== undefined) console.error(note);

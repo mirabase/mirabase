@@ -128,8 +128,8 @@ export function Agents(page: PageProps) {
       >
         <Suspense fallback={<Skeleton height={160} />}>
           {connecting && <ConnectPanel {...panel} start={place.start} />}
-          {/* Another key to start from is another form. A person who cannot create keys gets no form that would fail. */}
-          {issuing && manages && <NewKey key={place.replace ?? place.from ?? "new"} {...panel} replace={place.replace} from={place.from} />}
+          {/* NewKey shows the role requirement instead of a form when a member follows a direct link. */}
+          {issuing && <NewKey key={place.replace ?? place.from ?? "new"} {...panel} replace={place.replace} from={place.from} />}
         </Suspense>
         {place?.panel === "record" && (row === undefined || read === undefined
           ? sources.state !== "failed" && <AgentPlaceholder kind={place.ref.kind === "key" ? "key" : "agent"} reading={read === undefined} />

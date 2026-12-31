@@ -6,9 +6,14 @@
  *
  * The key is never printed: not in a question, not in a plan, not in a command shown to the person.
  */
+import { manualSetup } from "./manual.js";
 import { checkKey, describeKey, type Fetch, isCloud, offersSignIn } from "./auth.js";
-import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions, mcpUrl } from "./index.js";
+import { antigravityServer, apiBase, type Auth, connectorSteps, type McpLinkOptions, mcpUrl } from "./index.js";
 import {
+  ANTIGRAVITY_SIGN_IN,
+  signInTarget,
+  INSTALL_HOSTS as HOSTS,
+  type InstallHost as Host,
   CONSENT_NOTE,
   cursorKeyNote,
   detectHosts,
@@ -54,7 +59,8 @@ const LABEL: Record<InstallStep["status"], string> = {
 export function describeStep(step: InstallStep, brief = false): string {
   const change = step.change ?? (step.existing === true ? "replaces the current entry" : undefined);
   const what = change !== undefined && (step.status === "would-write" || step.status === "manual") ? ` (${change})` : "";
-  const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
+  const label = step.skill === true ? `${hostName(step.host)} Mirabase skill` : hostName(step.host);
+  const lines = [`  ${label}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
   if (brief && step.status === "manual") return `${lines[0] ?? ""} (shown in the plan)`;
   if (step.note !== undefined) lines.push(...step.note.split("\n").map((line) => `    ${line}`));
   if (step.snippet !== undefined) lines.push(...step.snippet.trimEnd().split("\n").map((line) => `      ${line}`));
@@ -62,9 +68,13 @@ export function describeStep(step: InstallStep, brief = false): string {
 }
 
 /** The address the entries get, shown before a key is checked there or an entry is written. */
-export function addressLine(options: McpLinkOptions, environment: InstallEnvironment): string {
+export function addressLine(options: InstallOptions, environment: InstallEnvironment): string {
   const named = options.apiUrl !== undefined && options.apiUrl === environment.env.MIRABASE_API_URL?.trim();
-  return `Address: ${mcpUrl(options)}${named ? " (from MIRABASE_API_URL)" : ""}`;
+  const hosts = options.hosts ?? [];
+  const url = mcpUrl(signInTarget(options, hosts));
+  const other = options.auth === "oauth" && hosts.includes("antigravity") ? antigravityServer(options).serverUrl : url;
+  const label = hosts.length === 1 && hosts[0] === "antigravity" ? "Address for a new Antigravity connection" : "Address";
+  return `${label}: ${url}${named ? " (from MIRABASE_API_URL)" : ""}${other === url ? "" : "\nNew Antigravity connection: " + other}`;
 }
 
 /** What a run ends with: where each application signs in, the connector steps, and what the key still needs. */
@@ -74,8 +84,6 @@ export interface Closing {
   readonly keyInEnvironment: boolean;
   /** Hosts whose sign-in already ran here. */
   readonly signedIn?: ReadonlySet<Host> | undefined;
-  /** Hosts whose own command already took the key here, so they read no variable. */
-  readonly stored?: ReadonlySet<Host> | undefined;
 }
 
 export function closingLines(steps: readonly InstallStep[], closing: Closing): string[] {
@@ -90,7 +98,7 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
       for (const step of unique) lines.push(`  ${hostName(step.host)}: ${step.next ?? ""}`);
     }
     lines.push("", CONSENT_NOTE);
-    if (isCloud(options) && options.project !== true) {
+    if (isCloud(options) && options.project !== true && steps.some((step) => step.host !== "antigravity")) {
       const connector = connectorSteps(options);
       lines.push("", `Claude (web, desktop and mobile) and ChatGPT connect with the address ${connector.url}:`);
       lines.push("  Claude:", ...connector.claude.map((step, index) => `    ${String(index + 1)}. ${step}`));
@@ -101,10 +109,13 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
   }
   const keyEnv = options.keyEnv ?? "MIRABASE_API_KEY";
   // Claude Desktop reads no variable: its own step says what to do with the key.
-  const readers = steps.filter((step) => step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true && closing.stored?.has(step.host) !== true);
+  const readers = steps.filter((step) =>
+    step.skill !== true && step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true &&
+    (options.key === undefined || step.host === "claude-code"),
+  );
   // When Cursor does not pass the variable on, its own step says what to set and what to do next.
   const readsVariable = readers.some((step) => step.host !== "cursor" || cursorKeyNote(options) === undefined);
-  if (options.key !== undefined) {
+  if (options.key !== undefined && readers.length === 0) {
     lines.push("", "Restart each application so it reads the new configuration.");
   } else if (readers.length > 0 && !closing.keyInEnvironment) {
     lines.push("", `${keyEnv} is not set in this shell. Set ${keyEnv} in the environment each application starts in, then restart the application.`);
@@ -143,15 +154,17 @@ export async function chooseHosts(prompter: Prompter, found: readonly Host[]): P
     prompter.print("Applications (x: found on this computer):");
     HOSTS.forEach((host, index) => {
       const mark = found.includes(host) ? "x" : " ";
-      const only = OAUTH_HOSTS.includes(host) ? "" : " (API key only)";
+      const only = host === "antigravity" ? " (browser sign-in only)" : OAUTH_HOSTS.includes(host) ? "" : " (API key only)";
       prompter.print(`  ${String(index + 1)}. [${mark}] ${hostName(host)}${only}`);
     });
+    prompter.print("For a different MCP client, enter generic for manual setup.");
     const answer = (await prompter.ask(`Select the applications to connect (numbers separated by commas, or all) [${found.length > 0 ? "the ones marked x" : "none"}]: `)).trim().toLowerCase();
     if (answer === "") {
       if (found.length > 0) return [...found];
       prompter.print(`No application was found on this computer. Enter the numbers of the ones to connect. ${OTHER_HOSTS_NOTE}`);
       continue;
     }
+    if (answer === "generic") return [];
     if (answer === "all") return [...HOSTS];
     const picked: Host[] = [];
     let valid = true;
@@ -283,13 +296,20 @@ async function obtainKey(session: Session, options: McpLinkOptions, hosts: reado
 export async function interactiveInstall(session: Session): Promise<number> {
   const { prompter, runner, environment } = session;
   const given = session.options;
-  prompter.print(`Connect the agent applications on this computer to Mirabase (${apiBase(given)}).`);
+  prompter.print("Connect the agent applications on this computer to Mirabase.");
   prompter.print("");
 
-  const hosts = given.hosts ?? (await chooseHosts(prompter, detectHosts(environment)));
+  const found = given.hosts ?? detectHosts(environment);
+  if (found.length === 0) prompter.print(manualSetup(given));
+  const hosts = given.hosts ?? (await chooseHosts(prompter, found));
+  if (hosts.length === 0) {
+    if (found.length !== 0) prompter.print(manualSetup(given));
+    return 0;
+  }
   prompter.print("");
 
-  let auth: Auth | undefined = given.auth;
+  const antigravityOnly = hosts.length === 1 && hosts[0] === "antigravity";
+  let auth: Auth | undefined = given.auth ?? (antigravityOnly ? "oauth" : undefined);
   // Nothing to choose when every application here takes a key only: sign-in would write nothing.
   if (auth !== "key" && hosts.every((host) => !OAUTH_HOSTS.includes(host))) {
     if (auth === "oauth") {
@@ -300,8 +320,12 @@ export async function interactiveInstall(session: Session): Promise<number> {
     auth = "key";
   }
   if (auth !== "key") {
-    const offered = await offersSignIn(given, session.fetcher);
+    const offered = await offersSignIn(signInTarget(given, hosts), session.fetcher);
     if (!offered) {
+      if (antigravityOnly) {
+        prompter.print(`This server does not offer browser sign-in. ${ANTIGRAVITY_SIGN_IN}`);
+        return 2;
+      }
       if (auth === "oauth") {
         prompter.print(`${apiBase(given)} does not offer sign-in: a self-hosted server accepts API keys only. Run again with --auth key.`);
         return 2;
@@ -322,7 +346,11 @@ export async function interactiveInstall(session: Session): Promise<number> {
     prompter.print("");
   }
 
-  prompter.print(addressLine({ ...given, auth }, environment));
+  if (auth === "key" && antigravityOnly) {
+    prompter.print(ANTIGRAVITY_SIGN_IN);
+    return 2;
+  }
+  prompter.print(addressLine({ ...given, auth, hosts }, environment));
   let key: KeyChoice | undefined;
   if (auth === "key") {
     key = await obtainKey(session, given, hosts);
@@ -353,22 +381,24 @@ export async function interactiveInstall(session: Session): Promise<number> {
     answered.set(step.file, replace);
     if (!replace) kept.add(step.host);
   }
-  const chosen = hosts.filter((host) => !kept.has(host));
-  const pending = plan.some((step) => !kept.has(step.host) && step.status === "would-write");
-  if (pending && !(await confirm(prompter, "Write these changes?", true))) {
+  const pending = plan.filter((step) => (step.skill === true || !kept.has(step.host)) && step.status === "would-write");
+  if (kept.size > 0 && pending.length > 0) {
+    prompter.print("Remaining changes:");
+    for (const step of pending) prompter.print(describeStep(step));
+  }
+  if (pending.length > 0 && !(await confirm(prompter, "Write these changes?", true))) {
     prompter.print("Nothing was written.");
     return 0;
   }
 
-  const steps = chosen.length === 0 ? [] : install(environment, { ...base, hosts: chosen });
+  const steps = install(environment, { ...base, keepServers: kept });
   prompter.print("");
   prompter.print("Done:");
   for (const step of steps) prompter.print(describeStep(step, true));
   for (const host of kept) prompter.print(`  ${hostName(host)}: kept the current entry`);
 
-  // Commands a host's own CLI needs (Claude Code). With a key, `$VAR` in an argument stands for the key.
+  // Claude Code reads the variable at connection time. Never substitute its value into argv or the saved entry.
   const keyEnv = given.keyEnv ?? "MIRABASE_API_KEY";
-  const stored = new Set<Host>();
   for (const step of steps) {
     if (step.commands === undefined) continue;
     const program = step.commands[0]?.[0] ?? "";
@@ -377,14 +407,10 @@ export async function interactiveInstall(session: Session): Promise<number> {
       prompter.print(`\n${hostName(step.host)}: ${why}`);
       continue;
     }
-    // The key goes on the command line, as it does in the command shown: `claude mcp add` takes the header only as an
-    // argument, so other users of this computer can see it in the process list while the command runs.
-    const where = auth === "key" ? " The key is passed on its command line, and Claude Code keeps it in ~/.claude.json." : "";
-    if (!(await confirm(prompter, `\nRun the ${hostName(step.host)} command now?${where}`, true))) continue;
+    if (!(await confirm(prompter, `\nRun the ${hostName(step.host)} command now?`, true))) continue;
     let failed = false;
     for (const argv of step.commands) {
-      const filled = argv.map((arg) => (key === undefined ? arg : arg.replaceAll(`$${keyEnv}`, key.value)));
-      const code = await runner.run(filled);
+      const code = await runner.run(argv);
       if (code !== 0) {
         prompter.print(`The command ended with exit code ${String(code)}. Run the command above yourself.`);
         failed = true;
@@ -393,7 +419,6 @@ export async function interactiveInstall(session: Session): Promise<number> {
     }
     if (failed) continue;
     prompter.print(`${hostName(step.host)}: added.`);
-    if (auth === "key") stored.add(step.host);
   }
 
   // Sign-in a host can start from here (Codex).
@@ -408,7 +433,7 @@ export async function interactiveInstall(session: Session): Promise<number> {
     else prompter.print(`The sign-in ended with exit code ${String(code)}. Run ${step.login.join(" ")} later.`);
   }
 
-  const keyInEnvironment = environment.env[keyEnv] !== undefined && environment.env[keyEnv] !== "";
-  for (const line of closingLines(steps, { options: base, keyInEnvironment, signedIn, stored })) prompter.print(line);
+  const keyInEnvironment = key !== undefined && environment.env[keyEnv] === key.value;
+  for (const line of closingLines(steps, { options: base, keyInEnvironment, signedIn })) prompter.print(line);
   return 0;
 }

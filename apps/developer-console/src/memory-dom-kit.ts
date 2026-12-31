@@ -134,6 +134,7 @@ export async function memoryKit(name: string) {
       }
       if (route === "GET /v2/memories") {
         const status = url.searchParams.get("status")
+        if (status === null && failing.has("timeout")) return json({ error: { code: "deadline_exceeded", message: "deadline" } }, 504)
         if (failing.has(status ?? "default")) return json({ error: { code: "bad_gateway", message: "unexpected response" } }, 502)
         const q = url.searchParams.get("q")?.toLowerCase()
         const kind = url.searchParams.get("kind")

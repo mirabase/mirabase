@@ -31,7 +31,7 @@
  *
  * Added 2026-12-18: `auth: "oauth"`, for a server that offers MCP sign-in (Mirabase Cloud). The entry is the address
  * alone, with no `Authorization` header: the host signs in through the browser, and the person chooses the Spaces and
- * permissions when approving. A sign-in at `/mcp` gets the lean set, so the full set is `/mcp/full` there. Hosts and
+ * permissions when approving. New sign-ins at `/mcp` and `/mcp/full` get the full set. Hosts and
  * their sign-in, as documented that day: Claude Code (`/mcp`, Authenticate), Codex (`codex mcp login <name>`), Cursor,
  * Windsurf and VS Code (an entry with the address only). Claude Desktop connects through a custom connector instead of
  * its config file, and the entry for DeepSeek Harness takes a key only.
@@ -44,8 +44,8 @@
  *   (code.visualstudio.com/docs/agents/reference/mcp-configuration; microsoft/vscode, agentHostMcpServerSupport.ts).
  * - Windsurf is Devin Desktop since June 2026: `~/.config/devin/mcp_config.json`, with the address in `url`
  *   (docs.devin.ai/cli/extensibility/mcp/configuration).
- * - Codex sends the RFC 8707 resource by itself when it signs in (checked in the source of 0.136 to 0.179). With
- *   `oauth_resource` in the entry it sends it twice, and Mirabase Cloud refuses that sign-in, so the entry has none.
+ * - Codex sends the RFC 8707 resource by itself when it signs in (checked in the source of 0.136 to 0.179). The
+ *   installer leaves out the redundant `oauth_resource` setting.
  *
  * Changed 2026-12-23:
  * - Cursor's Agents Window on macOS and Linux does not pass a variable whose name ends in `_TOKEN`, `_KEY` or `_SECRET`
@@ -100,7 +100,7 @@ function resolve(options: McpLinkOptions = {}): Resolved {
   }
   if (options.auth !== undefined && !AUTHS.includes(options.auth)) throw new Error(`auth is "key" or "oauth": ${String(options.auth)}`);
   const oauth = options.auth === "oauth";
-  // A sign-in at /mcp gets the lean set, so the full set has its own path there.
+  // Keep the explicit full endpoint for existing OAuth clients. Its tokens are bound to that exact path.
   const full = oauth ? "/full" : "";
   const url = options.url ?? `${apiBase(options)}/mcp${options.tools === "full" ? full : "/lean"}`;
   const parsed = new URL(url);
@@ -202,17 +202,19 @@ export function vscodeConfig(options?: McpLinkOptions): ReturnType<typeof claude
 type ClaudeCodeOptions = McpLinkOptions & { readonly scope?: "local" | "project" | "user" };
 
 /**
- * `claude mcp add` as an argument list. With a key, the header holds `$VAR` as text: a shell (or whoever runs it)
- * fills in the key.
+ * At user scope Claude Code expands the literal `${VAR}` when connecting. Keep the value out of the command
+ * line and the saved entry. Other scopes retain the existing shell-based snippets.
  */
 export function claudeCodeArgs(options?: ClaudeCodeOptions): string[] {
   const { url, name, keyEnv, oauth } = resolve(options);
   const scope = options?.scope === undefined ? [] : ["--scope", options.scope];
-  return ["claude", "mcp", "add", "--transport", "http", ...scope, name, url, ...(oauth ? [] : ["--header", `Authorization: Bearer $${keyEnv}`])];
+  const reference = options?.scope === "user" ? `\${${keyEnv}}` : `$${keyEnv}`;
+  return ["claude", "mcp", "add", "--transport", "http", ...scope, name, url, ...(oauth ? [] : ["--header", `Authorization: Bearer ${reference}`])];
 }
 
-/** The `claude mcp add` command. The shell fills in the key when you run it; with sign-in there is no key. */
+/** Single quotes preserve the literal user-level reference even when the shell already has the key. */
 export function claudeCodeCommand(options?: ClaudeCodeOptions): string {
+  if (options?.scope === "user") return claudeCodeArgs(options).map(shellWord).join(" ");
   const { url, name, keyEnv, oauth } = resolve(options);
   const scope = options?.scope === undefined ? "" : ` --scope ${options.scope}`;
   const header = oauth ? "" : ` --header "Authorization: Bearer \$${keyEnv}"`;
@@ -364,6 +366,12 @@ export function connectorSteps(options?: McpLinkOptions): { url: string; claude:
   };
 }
 
+/** Google Antigravity handles browser sign-in automatically. Older versions send header variables literally. */
+export function antigravityServer(options: McpLinkOptions = {}): { serverUrl: string } {
+  const url = options.url ?? (options.tools === undefined ? `${apiBase(options)}/mcp` : undefined);
+  return { serverUrl: mcpUrl({ ...options, url, auth: "oauth" }) };
+}
+
 /**
  * The links and snippets for sign-in (`auth: "oauth"`): the address alone, no key. Claude Desktop and the chat apps
  * get connector steps; DeepSeek Harness takes a key only and is left out.
@@ -382,6 +390,7 @@ export function oauthInstallAssets(options?: McpLinkOptions) {
     claudeCode: { command: claudeCodeCommand({ ...signIn, scope: "user" }), projectConfig: claudeCodeProjectConfig(signIn), next: "/mcp, then Authenticate" },
     codex: { configToml: codexConfigToml(signIn), login: codexLoginArgs(signIn).join(" ") },
     windsurf: { config: { mcpServers: { [resolve(signIn).name]: devinServer(signIn) } } },
+    antigravity: { config: { mcpServers: { [resolve(signIn).name]: antigravityServer(signIn) } } },
     connector: connectorSteps(signIn),
   };
 }

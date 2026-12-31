@@ -30,7 +30,7 @@ async function decide(host: HTMLElement, key: string): Promise<void> {
   await kit.click(line.querySelector(".x-row-link") as unknown as Element)
   await kit.until("the open memory", () => host.querySelector('[data-testid="inspector"] button[data-verb]') !== null)
   await kit.press(key)
-  await kit.until("the settled row", () => kit.rows(host)[0]?.dataset["mark"] === "settled")
+  await kit.until("the settled row", () => kit.rows(host)[0]?.dataset["mark"] === (key === "y" ? "confirmed" : "settled"))
   await kit.held.flushHeld()
 }
 
@@ -85,7 +85,10 @@ test("after a decision, a list that cannot be read again is said under its statu
     row("distill:ent_a:keep", "confirmed", "The team has six people", 10),
     row("distill:ent_a:no", "rejected", "The venue is a boat", 20),
     row("distill:ent_a:new", "candidate", "The venue may move", 30),
-  ], "/memory?status=candidate")
+  ], "/memory?view=list&status=rejected")
+  // Visit the list before the failing refresh so there is an earlier copy to show.
+  await kit.go("/memory?status=candidate")
+  await kit.until("the candidate", () => kit.texts(host).join() === "The venue may move")
   failing.add("rejected")
   await decide(host, "n")
   // The default list was read: the candidate has left it, although the list it moved to could not be read.
@@ -113,7 +116,7 @@ test("a decision whose lists could not be read again stays marked as decided, an
   await decide(host, "y")
   await kit.until("the line that says so", () => host.querySelector(".x-mem-unread") !== null)
   // The row is what the page last read, and the page knows it was confirmed since: it does not offer it again.
-  assert.equal(kit.rows(host)[0]?.dataset["mark"], "settled")
+  assert.equal(kit.rows(host)[0]?.dataset["mark"], "confirmed")
   assert.equal(host.querySelector('[data-testid="inspector"] button[data-verb="confirm"]'), null)
   await kit.press("n")
   await kit.held.flushHeld()

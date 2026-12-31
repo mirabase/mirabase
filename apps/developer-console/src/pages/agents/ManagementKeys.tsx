@@ -9,9 +9,9 @@ import { createAccessApi, isRefused, type IssuedManagementKey, type ManagementKe
 import type { Api, Session } from "../../api.ts"
 import { htmlLang, useI18n, useStrings } from "../../i18n.ts"
 import { ageText, calendarDaysUntil } from "../../time.ts"
-import { ActionsHeader, CodeBlock, ConfirmButton, ErrorNote, formatTimestamp, RevealPanel, useErrorText } from "../../ui.tsx"
+import { ActionsHeader, ConfirmButton, ErrorNote, formatTimestamp, RevealPanel, useErrorText } from "../../ui.tsx"
 import { useUnsavedWork } from "../../unsaved.ts"
-import { endOfLocalDay, localDay } from "../KeyPanels.tsx"
+import { endOfLocalDay, localDay, MaskedKeyBlock } from "../KeyPanels.tsx"
 import { EXPIRING_DAYS } from "./agents-view.ts"
 import { AGENTS_STRINGS } from "./strings.ts"
 
@@ -160,7 +160,7 @@ export function ManagementKeysSection({ api, keys, onRevoked }: {
             ? <p className="muted">{t("keys.tokenMissing")}</p>
             : <>
               <p className="muted">{t("keys.tokenBody")}</p>
-              <CodeBlock code={issued.token} label={t("keys.manage.codeLabel")} wrap />
+              <MaskedKeyBlock key={issued.id} token={issued.token} label={t("keys.manage.codeLabel")} />
             </>}
           <div className="row">
             <button type="button" className="button" onClick={() => { setIssued(undefined); backToButton() }}>{t("common.done")}</button>

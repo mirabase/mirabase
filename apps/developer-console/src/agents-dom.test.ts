@@ -108,6 +108,32 @@ test("the field finds a person; nothing found offers to clear; Expiring keeps wh
   assert.deepEqual(rowNames(host), ["API keys", "ci"])
 })
 
+test("several connections of one client are one line; it opens to each, and one is revoked alone", async () => {
+  const two = [key("key_work", "prn_me", { name: "Work laptop", last_used_at: "2026-12-22T10:02:00Z" }), key("key_home", "prn_me", { name: "Home laptop", last_used_at: "2026-12-20T10:02:00Z", capabilities: ["knowledge:read"] }), ...KEYS]
+  const { host, engine } = await open("/agents", { routes: {
+    "GET /v2/api-keys": () => json({ data: two }), "DELETE /v2/api-keys/key_home": () => json(two[1]),
+    "GET /v2/request-logs": (url) => {
+      const mine = ["key_work", "key_home"].includes(url.searchParams.get("key_id") ?? "")
+      return json({ data: mine ? [{ ...LOG[0], client: "mcp", client_name: "claude-code" }] : [], retention_days: 30 })
+    },
+  } })
+  await until("the client's line", () => rowNames(host).includes("Claude Code"))
+  assert.equal(rowNames(host).filter((name) => name === "Claude Code").length, 1)
+  assert.equal(rowNames(host).includes("Work laptop"), false)
+  assert.match(nameCell("Claude Code"), /You, 2 connections/u)
+  assert.match(text(rowOf("Claude Code")), /Varies by connection/u)
+  assert.equal(rowOf("Claude Code").getAttribute("aria-expanded"), "false")
+  await click(rowOf("Claude Code").querySelector("a.x-row-link")!)
+  assert.equal(location.pathname + location.search, "/agents")
+  assert.deepEqual(rowNames(host).slice(rowNames(host).indexOf("Claude Code")).slice(0, 3).toSorted(), ["Claude Code", "Home laptop", "Work laptop"])
+  await click(rowOf("Home laptop").querySelector("input[type=checkbox]")!)
+  await until("the bar", () => host.querySelector(".x-selectionbar") !== null)
+  await click(control("Revoke access", host.querySelector(".x-selectionbar")!))
+  await confirm("Revoke access")
+  await until("the notice", () => kit.notice() !== undefined)
+  assert.deepEqual(sent(engine), ["DELETE /v2/api-keys/key_home"])
+})
+
 test("ended keys are apart, by the address, and cannot be ticked", async () => {
   const { host } = await open("/agents?view=revoked")
   assert.deepEqual(rowNames(host), ["API keys", "old"])
@@ -277,7 +303,10 @@ test("rotate asks, shows the new secret once, and goes on with the new key", asy
   await until("the question", () => /The current key stops working at once\./u.test(text(inspector())))
   assert.deepEqual(sent(engine), [])
   await confirm("Rotate")
-  await until("the secret", () => text(inspector()).includes("mb_test_new_secret"))
+  await until("the masked replacement", () => has("Show key", inspector()))
+  assert.equal(inspector().innerHTML.includes("mb_test_new_secret"), false)
+  await click(control("Show key", inspector()))
+  assert.ok(text(inspector()).includes("mb_test_new_secret"))
   assert.equal(location.search.includes("do="), false)
   assert.equal(location.search.includes("secret"), false)
   await click(control("Done", inspector()))
@@ -436,12 +465,15 @@ const clipboard = (works = true) => {
 const question = () => document.querySelector('[data-testid="leave-question"]')
 /** Opens the page and makes a key in one of the two panels. */
 async function made(panel: "new" | "connect", extra: Record<string, unknown> = {}) {
-  const create = panel === "new" ? "Create key" : "Create key and copy"
+  const create = "Create key"
   const opened = await open(panel === "new" ? "/agents?new=key" : "/agents?connect=code", { routes: making(extra) })
   await until("the panel", () => document.querySelector(".x-inspector") !== null && has(create, inspector()))
   if (panel === "new") await type(inspector().querySelector("input[maxlength]")!, "fresh")
   await click(control(create, inspector()))
-  await until("the key", () => text(inspector()).includes(NEW_TOKEN))
+  await until("the masked key", () => has("Show key", inspector()))
+  assert.equal(inspector().innerHTML.includes(NEW_TOKEN), false)
+  await click(control("Show key", inspector()))
+  assert.equal(text(inspector()).includes(NEW_TOKEN), true)
   return opened
 }
 
@@ -476,8 +508,9 @@ for (const panel of ["new", "connect"] as const) {
   test(`a copied key, a key that can be shown again, and Done ask nothing (${panel})`, async () => {
     const copied = clipboard()
     const { host } = await made(panel)
+    assert.deepEqual(copied, [], "issuing and showing the key leave the clipboard alone")
     await click(control("Copy: API key", inspector()))
-    assert.equal(copied.includes(NEW_TOKEN), true)
+    assert.deepEqual(copied, [NEW_TOKEN])
     await click(rowOf("ci", host).querySelector("a.x-row-link")!)
     await until("the row", () => /Not used yet/u.test(text(document.querySelector(".x-inspector") ?? undefined)))
     assert.equal(question(), null)
@@ -489,7 +522,7 @@ for (const panel of ["new", "connect"] as const) {
     assert.equal(question(), null)
 
     const again = await made(panel, { revealable: true })
-    assert.doesNotMatch(text(inspector()), /It is shown once\./u)
+    assert.doesNotMatch(text(inspector()), /Save this key before closing\./u)
     await click(rowOf("ci", again.host).querySelector("a.x-row-link")!)
     await until("the row", () => /Not used yet/u.test(text(document.querySelector(".x-inspector") ?? undefined)))
     assert.equal(question(), null)
@@ -509,7 +542,10 @@ test("leaving while a key is being rotated is asked about, and so is leaving its
   await until("the question", () => question() !== null)
   await click(control("Keep editing", inspector()))
   await act(async () => { answer?.() })
-  await until("the secret", () => text(inspector()).includes("mb_test_new_secret"))
+  await until("the masked replacement", () => has("Show key", inspector()))
+  assert.equal(inspector().innerHTML.includes("mb_test_new_secret"), false)
+  await click(control("Show key", inspector()))
+  assert.ok(text(inspector()).includes("mb_test_new_secret"))
   await leave()
   await until("the question again", () => question() !== null)
   const closing = new Event("beforeunload", { cancelable: true })
@@ -618,4 +654,11 @@ test("a console that may not read who changed what draws the access alone; a Spa
     await until("the list", () => rowNames(host).length > 0)
     assert.ok(heads(host).includes("Access"))
   })
+})
+
+test("a member following the manual key link sees a reason and cannot issue keys", async () => {
+  const { host, engine } = await open("/agents?new=key", { role: "member" })
+  await until("the role explanation", () => text(host).includes("An Owner or Admin can create API keys."))
+  assert.equal(has("Create key", host), false)
+  assert.equal(engine.requests.some((request) => /api-keys|request-logs|principals/u.test(request)), false)
 })

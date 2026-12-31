@@ -54,6 +54,8 @@ export type AgentSource = {
   readonly group: "agent" | "key" | "host"
   /** As given. Draw it with `rowName`, which shows the key "Agent: cursor 2026-12-18" as "Cursor". */
   readonly name: string
+  /** The name of the key, where the row is named after the client that uses it. */
+  readonly keyName?: string
   /** Another working agent has the same name: the row adds the day it connected. */
   readonly twin?: true
   /** The same person connected the same client again later. */
@@ -118,7 +120,7 @@ type PanelProps = PageProps & {
 
 /** `connect=<1 | code | client>` (`edition.ConnectPanel`). */
 export type ConnectPanelProps = PanelProps & {
-  /** `1`: nothing chosen. `code`: "My own code". A client: its steps are open. A tile writes the choice to the address. */
+  /** `1`: nothing chosen. `code`: "Other agents". A client: its steps are open. A tile writes the choice to the address. */
   readonly start: ConnectStart
 }
 
@@ -140,13 +142,14 @@ export type NewKeyProps = PanelProps & {
   readonly from?: string | undefined
 }
 
-/** The last step of both panels: the variable, the first call in three languages, and the line that waits for it. */
+/** The setup prompt and read-only API check do not receive the secret. */
 export type FirstCallProps = {
+  readonly spaces?: readonly Pick<Space, "id" | "name">[] | undefined
   readonly api: Api
   readonly apiUrl: string
   readonly spaceId: string | undefined
   readonly keyId: string
-  /** The secret, while it is on screen. */
-  readonly token?: string | undefined
+  /** Offer opt-in project notes only with both write access and a memory grant. */
+  readonly canWrite?: boolean
   readonly onOpenAgent: PanelProps["onOpenAgent"]
 }

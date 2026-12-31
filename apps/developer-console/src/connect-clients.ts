@@ -10,6 +10,7 @@
  */
 
 import type { Language } from "./i18n.ts"
+import { agentSetup } from "./snippets.ts"
 
 /** A host's text in each of the console's languages. */
 export type LocalText = { readonly [language in Language]: string }
@@ -93,6 +94,12 @@ export function vscodeInstallLink(apiUrl: string): string {
   return vscodeLinkTo(mcpAddress(apiUrl))
 }
 
+const ENTER_KEY: LocalText = {
+  en: "Run the command in Bash or Zsh, paste your agent key when prompted and press Enter. Start the client from the same terminal.",
+  zh: "在 Bash 或 Zsh 中运行命令，看到提示后粘贴 Agent Key 并按回车，再从同一终端启动客户端。",
+  es: "Ejecuta el comando en Bash o Zsh, pega la clave de agente cuando se te solicite y pulsa Intro. Inicia el cliente desde la misma terminal.",
+}
+
 const KEY_STEP: LocalText = {
   en: "Make an agent key in the console (Agents) with the access the tool needs, and keep it out of chats and shared files.",
   zh: "在控制台（Agent 页）里建一把 Agent 用的 Key，权限只给这个工具要用的，不要放进聊天或共享文件。",
@@ -154,15 +161,13 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     requirements: [],
     returnsTo: ["loopback"],
     manualCheck: false,
-    command: (url, mode) => mode === "cloud"
-      ? `claude mcp add --transport http --scope user mirabase ${url}`
-      : `claude mcp add --transport http --scope user mirabase ${url} --header "Authorization: Bearer $AGENT_KEY"`,
+    command: (url, mode) => agentSetup("claude-code", { url, auth: mode === "cloud" ? "oauth" : "key" }).code,
     steps: (_url, mode) => mode === "cloud"
       ? [
         { en: "Start Claude Code, type /mcp, choose mirabase, then Authenticate. Approve in the browser that opens.", zh: "启动 Claude Code，输入 /mcp，选 mirabase，再点击 Authenticate；在打开的浏览器里批准。", es: "Inicia Claude Code, escribe /mcp, elige mirabase y luego Authenticate. Aprueba en el navegador que se abre." },
       ]
       : [
-        { en: "Export the agent key as AGENT_KEY, then run the command.", zh: "先把 Agent Key 导出为 AGENT_KEY，再运行下面的命令。", es: "Exporta la clave de agente como AGENT_KEY y luego ejecuta el comando." },
+        ENTER_KEY,
         { en: "Start Claude Code and type /mcp to check that mirabase is connected.", zh: "启动 Claude Code，输入 /mcp 确认 mirabase 已连接。", es: "Inicia Claude Code y escribe /mcp para comprobar que mirabase está conectado." },
       ],
     keySteps: () => [
@@ -222,9 +227,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     requirements: [{ en: "Requires a Codex CLI with codex mcp login.", zh: "需要支持 codex mcp login 的 Codex CLI。", es: "Requiere una CLI de Codex con codex mcp login." }],
     returnsTo: ["loopback"],
     manualCheck: true,
-    command: (url, mode) => mode === "cloud"
-      ? `codex mcp add mirabase --url ${url}`
-      : `export AGENT_KEY='<your agent key>'\ncodex mcp add mirabase --url ${url} \\\n  --bearer-token-env-var AGENT_KEY\n# Add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.`,
+    command: (url, mode) => agentSetup("codex", { url, auth: mode === "cloud" ? "oauth" : "key" }).code,
     steps: (_url, mode) => mode === "cloud"
       ? [
         { en: "Approve in the browser that opens.", zh: "在打开的浏览器里批准。", es: "Aprueba en el navegador que se abre." },
@@ -232,10 +235,9 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       ]
       : [
         KEY_STEP,
-        { en: "Run the commands, and add the export line to ~/.zshrc (or ~/.bashrc).", zh: "运行下面的命令，并把 export 那一行加进 ~/.zshrc（或 ~/.bashrc）。", es: "Ejecuta los comandos y añade la línea export a ~/.zshrc (o ~/.bashrc)." },
+        ENTER_KEY,
       ],
     keySteps: () => [
-      { en: "Run the commands, and add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.", zh: "运行下面的命令，并把 export 那一行加进 ~/.zshrc（或 ~/.bashrc），新开的终端才有这把 Key。", es: "Ejecuta los comandos y añade la línea export a ~/.zshrc (o ~/.bashrc) para que las terminales nuevas tengan la clave." },
       { en: "Start Codex and type /mcp to check that mirabase is connected.", zh: "启动 Codex，输入 /mcp 确认 mirabase 已连接。", es: "Inicia Codex y escribe /mcp para comprobar que mirabase está conectado." },
     ],
   },
@@ -264,8 +266,8 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
   },
   {
     id: "other",
-    name: { en: "Other MCP clients", zh: "其他 MCP 客户端", es: "Otros clientes MCP" },
-    hint: { en: "Any client that speaks MCP over HTTP", zh: "任何支持 MCP over HTTP 的客户端", es: "Cualquier cliente compatible con MCP sobre HTTP" },
+    name: { en: "Universal MCP", zh: "通用 MCP", es: "MCP universal" },
+    hint: { en: "Streamable HTTP or a local command (stdio)", zh: "远程地址或本地命令（stdio）", es: "Streamable HTTP o un comando local (stdio)" },
     auth: { cloud: "oauth", "self-hosted": "key" },
     requirements: [{ en: "A client that signs in with OAuth (Cloud), or one that can send an Authorization header.", zh: "能用 OAuth 登录的客户端（Cloud），或能发 Authorization 请求头的客户端。", es: "Un cliente que inicie sesión con OAuth (Cloud) o que pueda enviar un encabezado Authorization." }],
     returnsTo: [],
@@ -286,12 +288,12 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     name: { en: "Your own app: use the API", zh: "自有应用：使用 API", es: "Tu propia aplicación: usa la API" },
     hint: { en: "REST API and SDKs", zh: "REST API 和 SDK", es: "API REST y SDK" },
     auth: { cloud: "key", "self-hosted": "key" },
-    requirements: [{ en: "An API key that can read and write.", zh: "一把能读写的 API Key。", es: "Una clave de API que pueda leer y escribir." }],
+    requirements: [{ en: "An API key for the Space you want to use.", zh: "一把可访问目标 Space 的 API Key。", es: "Una clave de API con acceso al Space que quieres usar." }],
     returnsTo: [],
     manualCheck: false,
     steps: () => [
       { en: "Make an API key in the console (Agents, New API key).", zh: "在控制台（Agent 页，新建 API Key）里建一把 Key。", es: "Crea una clave de API en la consola (Agentes, Nueva clave de API)." },
-      { en: "Write a note and ask a question with the commands in Connect agent, My own code.", zh: "用“连接 Agent”里“我自己的代码”的命令写入一条笔记并提问。", es: "Escribe una nota y haz una pregunta con los comandos de Conectar agente, Mi propio código." },
+      { en: "Under Connect agent, choose Other agents and check access with the read-only command.", zh: "在“连接 Agent”中选择“其他 Agent”，用只读命令验证权限。", es: "En Conectar agente, elige Otros agentes y comprueba el acceso con el comando de solo lectura." },
     ],
   },
 ]
