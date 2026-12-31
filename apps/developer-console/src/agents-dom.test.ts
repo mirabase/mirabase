@@ -108,6 +108,32 @@ test("the field finds a person; nothing found offers to clear; Expiring keeps wh
   assert.deepEqual(rowNames(host), ["API keys", "ci"])
 })
 
+test("several connections of one client are one line; it opens to each, and one is revoked alone", async () => {
+  const two = [key("key_work", "prn_me", { name: "Work laptop", last_used_at: "2026-12-22T10:02:00Z" }), key("key_home", "prn_me", { name: "Home laptop", last_used_at: "2026-12-20T10:02:00Z", capabilities: ["knowledge:read"] }), ...KEYS]
+  const { host, engine } = await open("/agents", { routes: {
+    "GET /v2/api-keys": () => json({ data: two }), "DELETE /v2/api-keys/key_home": () => json(two[1]),
+    "GET /v2/request-logs": (url) => {
+      const mine = ["key_work", "key_home"].includes(url.searchParams.get("key_id") ?? "")
+      return json({ data: mine ? [{ ...LOG[0], client: "mcp", client_name: "claude-code" }] : [], retention_days: 30 })
+    },
+  } })
+  await until("the client's line", () => rowNames(host).includes("Claude Code"))
+  assert.equal(rowNames(host).filter((name) => name === "Claude Code").length, 1)
+  assert.equal(rowNames(host).includes("Work laptop"), false)
+  assert.match(nameCell("Claude Code"), /You, 2 connections/u)
+  assert.match(text(rowOf("Claude Code")), /Varies by connection/u)
+  assert.equal(rowOf("Claude Code").getAttribute("aria-expanded"), "false")
+  await click(rowOf("Claude Code").querySelector("a.x-row-link")!)
+  assert.equal(location.pathname + location.search, "/agents")
+  assert.deepEqual(rowNames(host).slice(rowNames(host).indexOf("Claude Code")).slice(0, 3).toSorted(), ["Claude Code", "Home laptop", "Work laptop"])
+  await click(rowOf("Home laptop").querySelector("input[type=checkbox]")!)
+  await until("the bar", () => host.querySelector(".x-selectionbar") !== null)
+  await click(control("Revoke access", host.querySelector(".x-selectionbar")!))
+  await confirm("Revoke access")
+  await until("the notice", () => kit.notice() !== undefined)
+  assert.deepEqual(sent(engine), ["DELETE /v2/api-keys/key_home"])
+})
+
 test("ended keys are apart, by the address, and cannot be ticked", async () => {
   const { host } = await open("/agents?view=revoked")
   assert.deepEqual(rowNames(host), ["API keys", "old"])
