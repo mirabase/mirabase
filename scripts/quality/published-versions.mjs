@@ -154,7 +154,13 @@ export function caskVersion(text) {
 
 /** The releases a page clones: `git clone --branch vX.Y.Z`, whatever markup stands between the words. */
 export function clonedVersions(html) {
-  const text = (html ?? '').replace(/<(script|style)\b[\s\S]*?<\/\1>/giu, ' ').replace(/<[^>]+>/gu, '')
+  let text = ''
+  let hidden = false
+  for (const piece of (html ?? '').split(/(<[^>]*>)/u)) {
+    const tag = /^<(\/?)([a-z0-9]*)/iu.exec(piece)
+    if (tag === null) text += hidden ? '' : piece
+    else if (['script', 'style'].includes(tag[2].toLowerCase())) hidden = tag[1] === ''
+  }
   return [...new Set([...text.matchAll(/--branch\s+v([0-9]+\.[0-9]+\.[0-9]+)/gu)].map((match) => match[1]))]
 }
 

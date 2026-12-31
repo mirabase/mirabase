@@ -21,7 +21,10 @@ async function registry(t) {
   const state = { tags, denied: new Set(), failing: 0, requests: 0 }
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://registry')
-    if (url.pathname === '/token') return response.end(JSON.stringify({ token: url.searchParams.get('scope') }))
+    if (url.pathname === '/token') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      return response.end(JSON.stringify({ token: url.searchParams.get('scope') }))
+    }
     state.requests++
     const [, name, reference] = /^\/v2\/(.+)\/manifests\/(.+)$/u.exec(url.pathname)
     if (request.headers.authorization !== `Bearer repository:${name}:pull` || state.denied.has(name)) {

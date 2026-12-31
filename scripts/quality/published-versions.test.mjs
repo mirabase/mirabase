@@ -105,6 +105,7 @@ test('reads the version of a cask and the releases a page clones', () => {
   assert.equal(caskVersion('cask "mirabase" do\n  version "0.12.0"\n  url "v#{version}"\n'), '0.12.0')
   assert.equal(caskVersion(undefined), undefined)
   assert.deepEqual(clonedVersions('<code>git <b>clone</b> --branch <span>v0.12.0</span> x</code><script>"--branch v0.1.0"</script> --branch v0.12.0'), ['0.12.0'])
+  assert.deepEqual(clonedVersions('<SCRIPT>if (a < b) "--branch v0.1.0"</SCRIPT >--branch v0.12.0<style>--branch v0.2.0</style>'), ['0.12.0'])
 })
 
 test('finds the default images and the SDK lower bounds of this repository', () => {
