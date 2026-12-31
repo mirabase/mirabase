@@ -18,7 +18,6 @@ Claude Code が `launch.md` のリリース日を金曜日から月曜日に変�
   <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL、main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mirabase/mirabase"><img src="https://api.scorecard.dev/projects/github.com/mirabase/mirabase/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://github.com/mirabase/mirabase/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
-  <a href="https://github.com/mirabase/mirabase"><img src="https://img.shields.io/github/stars/mirabase/mirabase" alt="GitHub stars"></a>
 </p>
 
 <details><summary>パッケージ、インテグレーション、リリース検証、コミュニティ</summary>
@@ -967,13 +966,6 @@ Issue は事前の確認なしに誰でも作成できます: [バグを報告�
 - mirabase.io とコンソールのデザイントークン、コンポーネント、スタイルガイド: [mirabase/design-system](https://github.com/mirabase/design-system)
 - コントリビュート関連: [CONTRIBUTING.md](../../CONTRIBUTING.md)、[行動規範](../../.github/CODE_OF_CONDUCT.md)、[ガバナンス](../../.github/GOVERNANCE.md)
 - より多くの開発者が Mirabase を見つけられるよう、リポジトリにスターを付けてください
-
-<a href="https://star-history.com/#mirabase/mirabase&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
-    <img alt="mirabase/mirabase の GitHub スター数の推移" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
-  </picture>
-</a>
 
 ## ライセンス
 

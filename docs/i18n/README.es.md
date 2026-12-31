@@ -18,7 +18,6 @@ Claude Code cambia la fecha de lanzamiento del viernes al lunes en `launch.md`. 
   <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL, main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mirabase/mirabase"><img src="https://api.scorecard.dev/projects/github.com/mirabase/mirabase/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://github.com/mirabase/mirabase/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
-  <a href="https://github.com/mirabase/mirabase"><img src="https://img.shields.io/github/stars/mirabase/mirabase" alt="GitHub stars"></a>
 </p>
 
 <details><summary>Paquetes, integraciones, verificación de versiones y comunidad</summary>
@@ -971,13 +970,6 @@ Un mantenedor integra cada pull request aprobada en `main` mediante squash. El c
 - Tokens de diseño, componentes y guía de estilo de mirabase.io y de la consola: [mirabase/design-system](https://github.com/mirabase/design-system)
 - Contribución: [CONTRIBUTING.md](../../CONTRIBUTING.md), [Código de conducta](../../.github/CODE_OF_CONDUCT.md), [Gobernanza](../../.github/GOVERNANCE.md)
 - Dale una estrella al repositorio para que más desarrolladores encuentren Mirabase
-
-<a href="https://star-history.com/#mirabase/mirabase&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
-    <img alt="Historial de estrellas de mirabase/mirabase: estrellas de GitHub a lo largo del tiempo" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
-  </picture>
-</a>
 
 ## Licencia
 
