@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
 import { hasCapability, type AuthContext, type Capability } from "../../access/auth/index.js"
+import { authSpaceBound } from "../../access/space-access.js"
 import { RetrievalFilterSchema, MetadataSchema } from "../../entries/entry-metadata.js"
 import type { DevProposalStatus } from "../../entries/version-proposal.js"
 import { VersionMessageArgumentSchema } from "../../entries/version-writer.js"
@@ -11,7 +12,7 @@ import {
   developerScopeDenied, developerToolInvalidParams, hintEnvOf, requestDeveloperResource, requestDeveloperText, type DeveloperResourceRequest,
 } from "./developer-bridge.js"
 import {
-  AGENT_GUIDE, CITATION_RULE_SHORT, escapeHintLines, forAgentCompactText, guideLink, makeHint, missHint, recordLink, renderHintLine,
+  AGENT_GUIDE, CITATION_RULE_SHORT, escapeHintLines, forAgentCompactText, guideLink, makeHint, missHint, noSpacesHint, recordLink, renderHintLine,
   SAVE_RULE, SHARED_MEMORY_RULE, type Hint, type LibraryCounts, type TryNeeds,
 } from "./agent-guide.js"
 import { savedSpaceData, savedSpaceFields, savedSpaceText, type SavedSpace } from "./saved-space.js"
@@ -659,8 +660,17 @@ async function forget(context: DeveloperToolContext, input: z.output<typeof FORG
 }
 
 const LIST_SPACES = z.object({
-  query: z.string().min(1).max(200).optional().describe("Keep the Spaces whose name, external id or description contains this text, ignoring case."),
+  query: z.string().min(1).max(200).optional().describe("Keep the Spaces with this id, or whose name, external id or description contains this text, ignoring case."),
 }).strict()
+
+/** For the agent, below the hint: what an empty list does and does not say, and that the next step is the user's. */
+const NO_SPACES_TEXT = "No Spaces. The sign-in or key works, but this connection can use no Space here. This does not tell whether a Space the user named exists. "
+  + "Relay the hint and stop: do not switch accounts, create a Space or retry unless the user asks."
+
+/** A query that matched nothing, on a connection that does have Spaces. */
+function noMatchText(searched: number, truncated: boolean): string {
+  return `No Space matches this query (searched the ${truncated ? "first " : ""}${String(searched)} this connection can use). Call mira_list_spaces without query to see them.`
+}
 
 async function listSpaces(context: DeveloperToolContext, input: z.output<typeof LIST_SPACES>): Promise<LeanOutcome> {
   const blocked = oauthGrantOf(context.auth)?.writes_blocked
@@ -673,16 +683,28 @@ async function listSpaces(context: DeveloperToolContext, input: z.output<typeof 
   for (let page = 0; page < 5; page += 1) {
     const result = await call(context, { method: "GET", path: `/v2/spaces?limit=100${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}` })
     if (!result.ok) return result
-    for (const item of Array.isArray(result.body["data"]) ? result.body["data"] : []) {
+    // An answer without the list is a failed read, never an empty list.
+    if (!Array.isArray(result.body["data"])) return { ok: false, response: rpcError(context.id, { code: -32_603, message: "Internal error" }) }
+    for (const item of result.body["data"]) {
       const space = record(item)
       if (space !== undefined) collected.push(space)
     }
     cursor = text(result.body["next_cursor"])
     if (cursor === undefined) break
   }
+  if (collected.length === 0) {
+    const hint = noSpacesHint(authSpaceBound(context.auth) !== undefined)
+    return {
+      ok: true,
+      text: `${renderHintLine(hint)}\n${NO_SPACES_TEXT}`,
+      structured: { spaces: [], truncated: cursor !== undefined, ...(blocked === undefined ? {} : { writes_blocked: blocked }), hint },
+    }
+  }
   const needle = input.query?.toLowerCase()
   const spaces = collected
-    .filter((space) => needle === undefined || `${text(space["name"]) ?? ""} ${text(space["external_id"]) ?? ""} ${text(space["description"]) ?? ""}`.toLowerCase().includes(needle))
+    .filter((space) => needle === undefined || `${text(space["name"]) ?? ""} ${text(space["external_id"]) ?? ""} ${text(space["description"]) ?? ""}`.toLowerCase().includes(needle)
+      // An agent that was given a Space by id looks it up by id. Only a whole id counts, so ids never add chance matches.
+      || text(space["id"])?.toLowerCase() === needle.trim())
     .map((space) => ({
       id: space["id"], name: space["name"], is_default: space["is_default"] === true,
       // `is_default` is the owner's mark: a colleague's default Space that is shared carries it too.
@@ -711,7 +733,7 @@ async function listSpaces(context: DeveloperToolContext, input: z.output<typeof 
   const hint = counted === undefined || input.query !== undefined ? undefined : leanGettingStarted(context, counted.total, canWrite, hasWritableSpace, blocked)
   return {
     ok: true,
-    text: [...(hint === undefined ? [] : [renderHintLine(hint)]), spaces.length === 0 ? "No Spaces." : lines.join("\n")].join("\n"),
+    text: [...(hint === undefined ? [] : [renderHintLine(hint)]), spaces.length === 0 ? noMatchText(collected.length, cursor !== undefined) : lines.join("\n")].join("\n"),
     structured: { spaces: withCounts, truncated: cursor !== undefined, ...(blocked === undefined ? {} : { writes_blocked: blocked }), ...(hint === undefined ? {} : { hint }) },
   }
 }

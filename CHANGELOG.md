@@ -90,6 +90,13 @@ Template for each release. Keep the headings in this order and leave out the emp
   of the listed ones. An administrator's key was always described so, but the engine lets it into a Space only as the
   owner or a member.
 - Console: the links from Home to keys that expire, and a key prefix pasted into search, also find keys that agents use.
+- MCP: a connection that can use no Space is told so. `mira_list_spaces` answered only `No Spaces.`, and `mira.whoami`
+  called the library empty. Both now return the hint `no_spaces`: the sign-in or key was accepted, and the user can ask the
+  owner of the Space for access or connect with the account that has it. A `query` that matches none of the connection's
+  Spaces says that instead, and a list that could not be read is an error, not an empty list. `spaces` and `truncated` are
+  unchanged.
+- MCP: the `query` of `mira_list_spaces` also finds a Space by its whole id. An agent that was given the id got an empty list,
+  even with access to that Space.
 - Console: setting an agent up with an API key now works as the prompt describes.
   - The panel and the prompt give a hidden-input command that keeps the key only if it starts with `mb_`. They say to
     start the agent again from that terminal, because a running client cannot read a variable set later, and that a new

@@ -21,6 +21,7 @@ export const HINT_PREFIX = "[mirabase-hint]"
 export const HINT_CODES = [
   "getting_started", "empty_library", "processing", "blocked_by_balance", "not_found", "read_only", "missing_capability",
   "writes_disabled", "memory_pending_approval", "remembered", "saved_file", "rate_limited", "spend_cap", "answer_not_configured",
+  "no_spaces",
 ] as const
 export type HintCode = (typeof HINT_CODES)[number]
 
@@ -136,6 +137,10 @@ export const HINT_SAY: Readonly<Record<HintCode, Say>> = {
   answer_not_configured: {
     en: "This Mirabase has no answer model connected, so it cannot write a finished answer. I will search it and answer from the results.",
     zh: "这个 Mirabase 没有接入回答模型，无法直接生成回答；我会先搜索，再根据结果回答。",
+  },
+  no_spaces: {
+    en: "The connection to Mirabase works and its sign-in or key was accepted, but it can use no library here. Ask the owner of the library you need to give this account access, or connect with the account that has it. I'll wait for you before I try anything else.",
+    zh: "Mirabase 已连上，登录或密钥也已通过，但这个连接在这里没有可用的资料库。请让所需资料库的所有者给这个账户开通访问权限，或改用有权限的账户连接。我会等你决定后再继续。",
   },
 }
 
@@ -309,6 +314,25 @@ export function gettingStartedHint(
       ...(empty ? { empty_followup: { en: AGENT_GUIDE.emptyFollowup.en, zh: AGENT_GUIDE.emptyFollowup.zh } } : {}),
     },
   })
+}
+
+// ---- No Space ---------------------------------------------------------------------------------------------------------
+
+/** Added when the connection was limited to chosen Spaces: access given to another one would not reach it. */
+const LIMITED_CONNECTION_NOTE: Say = {
+  en: "This connection is limited to the libraries chosen for it; to use a different one, connect again and choose it.",
+  zh: "这个连接只能用当初选定的资料库；要用别的，请重新连接并选择它。",
+}
+
+/**
+ * The connection was accepted and the list of its Spaces was read and is empty. It says what is known and what the person
+ * can do, not why: the server does not know which Space was meant, and must not tell whether one exists that the account
+ * cannot see. Never for a list that could not be read.
+ */
+export function noSpacesHint(limitedToChosenSpaces: boolean): Hint {
+  if (!limitedToChosenSpaces) return makeHint("no_spaces")
+  const { en, zh } = HINT_SAY.no_spaces
+  return makeHint("no_spaces", { say: { en: `${en} ${LIMITED_CONNECTION_NOTE.en}`, zh: `${zh}${LIMITED_CONNECTION_NOTE.zh}` } })
 }
 
 // ---- Misses -----------------------------------------------------------------------------------------------------------

@@ -28,9 +28,10 @@ import {
 import { spaceLabel } from "../../contracts/space-label.js"
 import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-window.js"
 import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../../memory-model/applicability-cues.js"
+import { authSpaceBound } from "../../access/space-access.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
 import {
-  escapeHintLines, forAgentCompactText, makeHint, missHint, recordLink, withHintLine, type Hint, type TryNeeds,
+  escapeHintLines, forAgentCompactText, makeHint, missHint, noSpacesHint, recordLink, withHintLine, type Hint, type TryNeeds,
 } from "./agent-guide.js"
 import { gettingStartedFor, type HintEnv } from "./error-hints.js"
 import { oauthGrantOf } from "./oauth-scopes.js"
@@ -530,12 +531,16 @@ function verbsOf(auth: AuthContext, canWrite: boolean): ReadonlySet<TryNeeds> {
   return verbs
 }
 
-/** `mira.whoami`: who this key is, and `getting_started` (or `read_only` for a key that cannot write) with questions to try. */
+/**
+ * `mira.whoami`: who this key is, and `getting_started` (or `read_only` for a key that cannot write) with questions to
+ * try. A connection that can use no Space gets `no_spaces` instead: its library is not empty, it has none.
+ */
 async function whoami(context: DeveloperToolContext): Promise<JsonRpcResponse> {
   const response = await forward(context, { method: "GET", path: "/v2/whoami" })
   if (context.libraryCounts === undefined) return response
   const { total } = await context.libraryCounts(context.auth)
   const empty = total.items === 0 && total.processing === 0 && total.blocked_by_balance === 0
+  if (empty && await context.hasSpaces?.(context.auth) === false) return withJsonHint(response, noSpacesHint(authSpaceBound(context.auth) !== undefined))
   const blocked = oauthGrantOf(context.auth)?.writes_blocked
   const canWrite = hasCapability(context.auth, "knowledge:write") && blocked === undefined
   return withJsonHint(response, gettingStartedFor(verbsOf(context.auth, canWrite), empty, hintEnvOf(context), canWrite, blocked))

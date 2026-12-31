@@ -112,6 +112,37 @@ describe("an empty library", () => {
   })
 })
 
+describe("a connection that can use no Space", () => {
+  const whoami = async (token: string) => (await rpc("/mcp/full", "tools/call", { name: "mira.whoami", arguments: {} }, token)).result as unknown as Tool
+
+  test("both setup tools say so while the account has none, and stop saying so once it is given access", async () => {
+    await fixture.admin.query("INSERT INTO principals (id, tenant, roles, capabilities) VALUES ('principal-no-space', 'tenant-acme', ARRAY[]::text[], ARRAY['knowledge:read'])")
+    const { token } = await fixture.seedKey({ principalId: "principal-no-space", capabilities: ["knowledge:read"] })
+    const listed = await lean("mira_list_spaces", {}, token)
+    expect(listed.isError).toBe(false)
+    expect(listed.structuredContent).toMatchObject({ spaces: [], truncated: false })
+    expect(hintOf(listed).code).toBe("no_spaces")
+    // The Space exists, but this account cannot see it: the answer is the same as for one that does not exist.
+    expect(await lean("mira_list_spaces", { query: TREE_SPACE }, token)).toEqual(await lean("mira_list_spaces", { query: "col-nowhere" }, token))
+    expect((await whoami(token)).structuredContent).toMatchObject({ principal: { id: "principal-no-space" }, hint: { code: "no_spaces" } })
+
+    await fixture.admin.query("INSERT INTO space_acl (tenant, space_id, principal_id, role) VALUES ('tenant-acme', $1, 'principal-no-space', 'viewer')", [TREE_SPACE])
+    const given = await lean("mira_list_spaces", {}, token)
+    expect(given.structuredContent?.["spaces"]).toMatchObject([{ id: TREE_SPACE, access_role: "viewer" }])
+    expect(hintOf(given).code).toBe("read_only")
+    expect((await whoami(token)).structuredContent).toMatchObject({ hint: { code: "read_only" } })
+  })
+
+  test("a key limited to a Space that was removed is told that another one has to be chosen", async () => {
+    await fixture.admin.query("INSERT INTO collections (id, tenant, name, owner_principal_id, deleted) VALUES ('col-removed', 'tenant-acme', 'Removed', 'principal-alice', TRUE)")
+    const { token } = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: ["col-removed"] })
+    const hint = hintOf(await lean("mira_list_spaces", {}, token))
+    expect(hint.code).toBe("no_spaces")
+    expect(hint.say.en).toContain("limited to the libraries chosen for it")
+    expect((await whoami(token)).structuredContent).toMatchObject({ hint: { code: "no_spaces", say: hint.say } })
+  })
+})
+
 describe("a library with a memory in it", () => {
   test("a search right after a save says the save is still being processed, whatever the memory view holds", async () => {
     expect(hintOf(await lean("mira_save", { kind: "memory", content: "Weekly reports go out on Fridays.", space: TREE_SPACE })).code).toBe("remembered")

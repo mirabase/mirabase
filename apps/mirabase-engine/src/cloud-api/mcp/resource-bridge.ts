@@ -37,6 +37,11 @@ export type CloudMcpResourceContext = {
    */
   readonly libraryCounts?: ((auth: AuthContext, spaceIds?: readonly string[]) => Promise<LibraryCountsResult>) | undefined
   /**
+   * Whether the connection can use any Space, so that one with none is not told that its library is empty. `undefined` when
+   * the list could not be read: that is not the same as none. Set with `libraryCounts`.
+   */
+  readonly hasSpaces?: ((auth: AuthContext) => Promise<boolean | undefined>) | undefined
+  /**
    * The Space a reference stands for (an id, `default` or `ext:<external_id>`), for the receipt of a save. `undefined` when
    * it cannot be told: the save is done by then, so a receipt never fails for want of a name. Set with `libraryCounts`.
    */

@@ -42,6 +42,16 @@ export async function readSpaceDirectory(queryable: Queryable, auth: AuthContext
   }
 }
 
+/** Whether the connection can use any Space; `undefined` when that could not be read. */
+export async function readHasSpaces(queryable: Queryable, auth: AuthContext): Promise<boolean | undefined> {
+  try {
+    return (await listVisibleSpaces(queryable, auth, { limit: 1 })).total > 0
+  } catch (error) {
+    log.warn("mcp.space_list_unavailable", {}, error)
+    return undefined
+  }
+}
+
 function rightOf(space: VisibleSpace, canWrite: boolean): string {
   if (space.own) return `own${space.shared === true ? ", shared" : ""}${canWrite ? "" : ", read"}`
   return canWrite && space.access_role !== "viewer" ? "write" : "read"

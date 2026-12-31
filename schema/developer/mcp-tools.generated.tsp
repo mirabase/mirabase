@@ -2607,7 +2607,7 @@ namespace MirabaseDev {
         type: "object",
         properties: #{
           query: #{
-            description: "Keep the Spaces whose name, external id or description contains this text, ignoring case.",
+            description: "Keep the Spaces with this id, or whose name, external id or description contains this text, ignoring case.",
             type: "string",
           },
         },
