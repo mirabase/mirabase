@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { act } from "react"
 import { after, before, beforeEach, test } from "node:test"
 
+import { readKeyCommand } from "./key-env.ts"
 import { click, control, has, json, key as press, PAGE_PROPS, SPACE, startKit, text, type, until, type Kit } from "./pages/files/test-kit.ts"
 
 const SESSION = { account_id: "a", tenant_id: "t", principal_id: "prn_me", role: "owner", providers: [], current_terms_version: "", terms_accepted: true, created_at: "" }
@@ -82,11 +83,12 @@ test("the form asks for a name, sends the Space in view and 90 days, then shows 
   assert.equal(manual.hasAttribute("open"), false)
   await click(manual.querySelector("summary") as Element)
   await click(control("Copy: Set the variable", host))
-  assert.deepEqual(copied, ["read -rs MIRABASE_API_KEY && export MIRABASE_API_KEY"])
+  assert.deepEqual(copied, [readKeyCommand("MIRABASE_AUTH_NEW")])
   await click(control("Copy: API key", host))
   assert.deepEqual(copied.slice(1), [TOKEN])
   const check = () => manual.querySelector('[data-step="2"] pre')?.textContent ?? ""
-  assert.match(check(), /^curl .*\/v2\/whoami/u)
+  assert.match(check(), /curl .*\/v2\/whoami/u)
+  assert.match(check(), /\$MIRABASE_AUTH_NEW/u, "the same variable as the command above")
   await click(host.querySelector('[data-option="typescript"]') as Element)
   assert.match(check(), /await mb\.whoami\(\)/u)
   await click(host.querySelector('[data-option="python"]') as Element)
@@ -186,6 +188,20 @@ test("replacing a key starts with its settings and leaves it alone", async () =>
   await click(control("Copy prompt for your agent", host))
   assert.ok(copied[0]?.includes(OPS.id))
   assert.ok(!copied[0]?.includes(SPACE.id), "use a Space in the new key’s scope instead of the one on screen")
+  assert.match(copied[0] ?? "", /This key replaces key_1\. .*If I agree, change only that part to refer to MIRABASE_AUTH_NEW\./u)
+  assert.match(text(host), /first\. Then copy the key, paste it and press Enter\..*A new terminal needs the key again\./u)
+})
+
+test("a key that only starts from another, or from one that was not found, replaces nothing in the prompt", async () => {
+  for (const [change, name] of [[{ from: "key_1" }, "ci-docs-sync"], [{ replace: "key_9" }, ""]] as const) {
+    const { host, nameField } = await open(change)
+    await until("the form", () => nameField()?.value === name)
+    if (name === "") await type(nameField(), "reader")
+    await click(control("Create key", host))
+    await until("the prompt", () => has("Copy prompt for your agent", host))
+    await click(control("Copy prompt for your agent", host))
+    assert.doesNotMatch(copied.at(-1) ?? "", /This key replaces/u)
+  }
 })
 
 test("read-only keys, keys lacking memory grants and keys that require labels do not offer automatic project notes", async () => {
@@ -296,4 +312,76 @@ test("a key for multiple Spaces has no implicit memory destination and changing 
     assert.equal(memory()?.checked, false)
     assert.doesNotMatch(text(panel), /I opt in/u)
   }
+})
+
+test("the panel shows the key's ID, which the prompt compares, and asks to clear the clipboard", async () => {
+  const { host, nameField } = await open()
+  await until("the form", () => nameField() !== null)
+  await type(nameField(), "reader")
+  await click(control("Create key", host))
+  await until("the key", () => has("Show key", host))
+  assert.match(text(host.querySelector(".x-con-secret")!), /Key ID key_new/u)
+  assert.doesNotMatch(text(host), /Clear your clipboard/u)
+  await click(control("Copy: API key", host))
+  assert.match(text(host.querySelector(".x-con-secret")!), /Clear your clipboard after you paste the key\./u)
+})
+
+test("copying the prompt after the key holds the panel again: the key is no longer on the clipboard", async () => {
+  const { host, calls, nameField } = await open()
+  await until("the form", () => nameField() !== null)
+  await type(nameField(), "reader")
+  await click(control("Create key", host))
+  await until("the key", () => has("Show key", host))
+  const held = () => {
+    const leaving = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(leaving)
+    return leaving.defaultPrevented
+  }
+  await click(control("Copy: API key", host))
+  assert.equal(held(), false)
+  await click(control("Copy prompt for your agent", host))
+  assert.ok(!copied.at(-1)?.includes(TOKEN))
+  assert.equal(held(), true)
+  await click(control("Close", host))
+  await until("the warning", () => has("Keep editing", host))
+  assert.equal(calls.closed, 0)
+  await click(control("Keep editing", host))
+  await click(control("Done", host))
+  assert.equal(calls.closed, 1)
+})
+
+test("choosing the client narrows the prompt to its steps", async () => {
+  const { host, nameField } = await open()
+  await until("the form", () => nameField() !== null)
+  await type(nameField(), "reader")
+  await click(control("Create key", host))
+  await until("the prompt", () => has("Copy prompt for your agent", host))
+  const label = [...host.querySelectorAll("label")].find((item) => item.textContent === "Choose a client")
+  const box = host.querySelector(`[id="${label?.getAttribute("for") ?? ""}"]`) as HTMLSelectElement
+  await act(async () => { box.value = "codex"; box.dispatchEvent(new Event("change", { bubbles: true })) })
+  await click(control("Copy prompt for your agent", host))
+  assert.match(copied[0] ?? "", /--host codex .*--key-env MIRABASE_AUTH_NEW /u)
+  assert.doesNotMatch(copied[0] ?? "", /claude mcp add/u)
+})
+
+test("on Mirabase Cloud the form offers browser sign-in first; a self-hosted engine has none", async () => {
+  const selfHosted = await open()
+  await until("the form", () => selfHosted.nameField() !== null)
+  assert.equal(has("Sign in instead, no key needed", selfHosted.host), false)
+  const engine = kit.engine({ routes: { "GET /v2/spaces": () => json({ data: [SPACE] }) } })
+  const cloud = await open({ api: { ...engine.api, baseUrl: "https://api.mirabase.io" } })
+  await until("the form", () => cloud.nameField() !== null)
+  assert.ok(text(cloud.host).indexOf("For an agent?") < text(cloud.host).indexOf("Name"))
+  await click(control("Sign in instead, no key needed", cloud.host))
+  assert.equal(new URLSearchParams(location.search).get("connect"), "1")
+  assert.equal(new URLSearchParams(location.search).get("new"), null)
+  const replacing = await open({ replace: "key_1", api: { ...engine.api, baseUrl: "https://api.mirabase.io" } })
+  assert.doesNotMatch(text(replacing.host), /For an agent\?/u)
+  // Someone who may not create keys needs the other way most.
+  const member = { ...SESSION, role: "member" }
+  const denied = await open({ session: member, api: { ...engine.api, baseUrl: "https://api.mirabase.io" } })
+  assert.match(text(denied.host), /An Owner or Admin can create API keys\..*For an agent\?/u)
+  await click(control("Sign in instead, no key needed", denied.host))
+  assert.equal(new URLSearchParams(location.search).get("connect"), "1")
+  assert.doesNotMatch(text((await open({ session: member })).host), /For an agent\?/u)
 })

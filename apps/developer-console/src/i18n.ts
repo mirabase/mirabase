@@ -637,7 +637,7 @@ const en = {
   "error.management_key_limit_reached": "There are already five management keys. Revoke one to create another.",
   "error.key_not_revealable": "This key cannot be shown again. Reissue it to get a key that can.",
   "error.key_reveal_unavailable": "This deployment does not keep keys for showing again.",
-  "error.recent_sign_in_required": "Sign in again to show this key.",
+  "error.recent_sign_in_required": "Sign in again, then repeat this action within 15 minutes.",
   "nav.data": "Data",
   "nav.files": "Files",
   "nav.knowledge": "Knowledge",

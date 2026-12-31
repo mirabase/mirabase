@@ -1,9 +1,9 @@
 import { runAcrossAllTenants, runInTenantScope } from "@mirabase/database"
 
 import { withEngineTenant, type Engine } from "../engine.js"
+import { restoreReleasedEntries } from "../entries/released-entries.js"
 import { earlierVersionsOf } from "../entries/revision-evidence.js"
 import { log } from "../observability/logger.js"
-import { scheduleProjectionRestore } from "../search-projection/refresh.js"
 
 const PAGE_SIZE = 200
 const MAX_FAILURES = 10
@@ -89,7 +89,7 @@ async function releaseWithoutEvidence(engine: Engine, row: MarkedRow): Promise<b
         RETURNING older.id`,
         [row.tenant, row.entry_id, row.version_id, row.newer_id, row.newer_version_id],
       )
-      await scheduleProjectionRestore(tx, engine, { tenant: row.tenant, entryIds: updated.rows.map((entry) => entry.id) })
+      await restoreReleasedEntries(tx, engine, { tenant: row.tenant, entryIds: updated.rows.map((entry) => entry.id) })
       return updated.rows.length > 0
     })
   })

@@ -45,7 +45,7 @@ import { insertJob } from "./enqueue.js"
 import type { JobRow } from "./job-row.js"
 import { refreshEntryKnowledge } from "./ontology-worker.js"
 import { entryRetiredForProcessing } from "./stage-deletion.js"
-import { reconcileDistillationWithoutPublish } from "./stage-distill.js"
+import { reconcileDistillationWithoutPublish, scheduleDistillAfterRelease } from "./stage-distill.js"
 import { releaseSupersededBy } from "./stage-relate.js"
 import { markHighlightsAgainstVersion, pruneSupersededVersionSearchData } from "./stage-publish.js"
 import { clearSummaryIfContentChanged } from "./stage-summarize.js"
@@ -564,6 +564,7 @@ async function adoptEmptiedEdit(tx: Transaction, engine: Engine, job: JobRow): P
   })
   await scheduleProjectionRemoval(tx, engine, { tenant: job.tenant, entryIds: [job.entry_id] })
   // This version has no centroid and will not publish. Release supersessions and retire prior typed facts here.
-  await releaseSupersededBy(tx, engine, { tenant: job.tenant, entryId: job.entry_id, keepMemoryCorrections: true })
+  const released = await releaseSupersededBy(tx, engine, { tenant: job.tenant, entryId: job.entry_id, keepMemoryCorrections: true })
   await refreshEntryKnowledge(tx, engine, job)
+  await scheduleDistillAfterRelease(tx, engine, { tenant: job.tenant, entryIds: released })
 }

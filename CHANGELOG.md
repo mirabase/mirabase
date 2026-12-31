@@ -62,6 +62,14 @@ Template for each release. Keep the headings in this order and leave out the emp
   only repeated its `id` and `entry_id`. A memory that shares its group keeps them, and `GET /v2/memories` is unchanged.
 - Console: new API keys are read-only and limited to the current Space unless you choose otherwise. This applies to **New API key**, **Connect agent** (including keys for your own code) and a member's first key. Before, New API key started with read and write access, and a member's key reached every Space the member could see. The **Read** choice now grants `knowledge:read` only; cited answers (`knowledge:answer`) come with **Read and write** or a custom choice. Existing keys are unchanged.
 - Console: a new or rotated key starts hidden, and you can copy it while it is hidden. A shown key hides again after 60 seconds, or when you switch tabs or apps.
+- Console: where agents can sign in, **Connect agent** now leads with it. You choose the client, the Space and read-only
+  (the default) or read and write, and copy one prompt that says what to choose on the sign-in page. An API key is one
+  link below. Claude and ChatGPT cannot take a prompt, so there the panel itself says what to choose. **New API key**
+  points agents to the sign-in. On a deployment without sign-in the key stays the way.
+- Console: the setup prompts are shorter and hold only the steps of the chosen client. They download the Mirabase skill
+  for Codex and Claude Code from a fixed commit instead of carrying its text, and keep a skill that is already there.
+- Console: while it waits, the panel says whether it waits for a sign-in or for the first request with a key. Then it
+  names the client that connected and, for a sign-in, what it may do, when the API reports them.
 - Console: the Memory page reads replaced, rejected and other past memories only when a view needs them.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
@@ -77,6 +85,33 @@ Template for each release. Keep the headings in this order and leave out the emp
   unchanged.
 - MCP: the `query` of `mira_list_spaces` also finds a Space by its whole id. An agent that was given the id got an empty list,
   even with access to that Space.
+- Console: setting an agent up with an API key now works as the prompt describes.
+  - The panel and the prompt give a hidden-input command that keeps the key only if it starts with `mb_`. They say to
+    start the agent again from that terminal, because a running client cannot read a variable set later, and that a new
+    terminal needs the key again.
+  - The panel of a new key names one variable for it, `MIRABASE_AUTH_` and the key's ID, in its prompt, terminal
+    commands and code samples. Before, a second agent's key replaced the first one's. The local stdio adapter still reads
+    only `MIRABASE_AGENT_AUTH`, and the prompt says how to pass the key on to it.
+  - With **Replace key**, or when the agent was set up with an older prompt, the agent's entry names another variable. The
+    prompt has the agent say so and, once you agree, change only that reference.
+  - The prompt and the curl sample check the key without putting it in a process's arguments.
+  - Claude Code with a key gets a `claude mcp add` command that stores the variable's name. The pinned installer prints
+    a command that would write the key itself into the arguments and the configuration.
+  - The panel shows the key's ID, which the prompt asks to compare, and lets you choose the client, so the prompt holds
+    only that client's steps. The prompt no longer mentions an installer where there is none.
+  - Copying the prompt after the key brings back the warning before the panel closes: the key is no longer on the
+    clipboard.
+  - The browser sign-in instructions name the Space as the approval page lists it. On Mirabase Cloud, sign-in comes
+    first and an API key is the fallback.
+- Forgetting an account memory that was corrected also erases the older wordings it replaced. Before, they stayed stored
+  and could still be read by their id. If another write holds one of them, the request answers `409 conflict` and forgets
+  nothing. Undo is unchanged: it withdraws the correction and brings the previous wording back. Older wordings of
+  memories forgotten before this version are not erased by it.
+- A file hidden by its newer version before its memories were extracted now gets them when it becomes visible again,
+  because the newer file was deleted, purged, moved or rewritten, or turned out to be another document. Before, search
+  found the file but no memory ever came from it. A version whose memories were already extracted is not sent to the
+  model again, and forgotten memories stay forgotten. Files that became visible before this version are not extracted
+  by it.
 - MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
   where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
 - MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and
@@ -86,6 +121,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   searches by meaning. It used to say that meaning search was not available.
 - Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
   key's name beside it.
+- Console: when a change needs a recent sign-in, the message no longer speaks only of showing a key.
 - Console: several connections of one client by the same person are one line on the Agents page. The line opens to each
   connection, with its own access, last use and end, and each can be revoked alone.
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time

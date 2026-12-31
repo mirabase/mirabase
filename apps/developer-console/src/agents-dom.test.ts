@@ -348,7 +348,7 @@ test("a key that may not be shown now: the refusal is said in words, and no secr
   await open("/agents?open=key:key_ci&tab=credential&do=show", { ...refuse(403, "recent_sign_in_required"), language: "zh" })
   await until("the question", () => document.querySelector(".x-inspector .x-confirm") !== null)
   await confirm("显示 Key")
-  await until("the reason", () => /请重新登录后再显示此 Key。/u.test(text(document.body)))
+  await until("the reason", () => /请重新登录，并在 15 分钟内重试此操作。/u.test(text(document.body)))
 })
 
 test("a part that was not read is named with Retry, and an empty rest is not called empty", async () => {

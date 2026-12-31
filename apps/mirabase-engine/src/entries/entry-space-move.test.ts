@@ -25,7 +25,7 @@ function fixture(options: { readonly projectionFailure?: Error } = {}) {
   }
   const clearBindings = vi.fn<EntrySpaceMoveDomain["clearBindings"]>()
   const scheduleProjection = vi.fn<EntrySpaceMoveDomain["scheduleProjection"]>()
-  const detachSupersession = vi.fn<EntrySpaceMoveDomain["detachSupersession"]>(async () => undefined)
+  const detachSupersession = vi.fn<EntrySpaceMoveDomain["detachSupersession"]>(async () => [])
   const resetClassification = vi.fn<EntrySpaceMoveDomain["resetClassification"]>(async () => undefined)
   const resetDistillation = vi.fn<EntrySpaceMoveDomain["resetDistillation"]>(async () => undefined)
 

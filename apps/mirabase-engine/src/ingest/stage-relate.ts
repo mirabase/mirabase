@@ -266,6 +266,8 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
  * Supersession is judged against the text of one version. The released entries become recallable again (their
  * projection is restored, see `scheduleProjectionRestore`) and the queued relate decides again for the new text. Only
  * entries directly superseded by this entry are released.
+ *
+ * Returns their ids. The caller passes them to `scheduleDistillAfterRelease` once its own memory writes are done.
  */
 export async function releaseSupersededBy(
   tx: Transaction,
@@ -280,7 +282,7 @@ export async function releaseSupersededBy(
      */
     readonly keepMemoryCorrections?: boolean
   },
-): Promise<void> {
+): Promise<readonly string[]> {
   const correction = input.keepMemoryCorrections === true
     ? `AND NOT EXISTS (SELECT 1 FROM entries replacer
         WHERE replacer.tenant = $1 AND replacer.id = $2 AND replacer.memory_exclude AND replacer.memory_kind IS NOT NULL)`
@@ -291,8 +293,7 @@ export async function releaseSupersededBy(
       RETURNING id`,
     [input.tenant, input.entryId],
   )
-  await scheduleProjectionRestore(tx, engine, {
-    tenant: input.tenant,
-    entryIds: released.rows.map((row) => row.id),
-  })
+  const entryIds = released.rows.map((row) => row.id)
+  await scheduleProjectionRestore(tx, engine, { tenant: input.tenant, entryIds })
+  return entryIds
 }

@@ -3,14 +3,22 @@
  * tested with its own clock. `Waiting.tsx` draws what it reports.
  */
 import type { LastRequest } from "../../access-api.ts"
-import { ApiError, type Api, type McpConnection } from "../../api.ts"
+import { AGENT_CLIENT } from "../../access-api.ts"
+import { accessOf } from "../../agents-model.ts"
+import { ApiError, type Api, type Capability, type McpConnection } from "../../api.ts"
 import { POLL_INTERVAL_MS } from "../../onboarding.ts"
 
 /** What Open agent opens. */
 export type Found = { readonly keyId: string } | { readonly connectionId: string }
 
+/** Which client it is and what it may do, as far as the API says. What is absent is not known and is not said. */
+export type Who = {
+  readonly client?: string | undefined
+  readonly access?: { readonly capabilities: readonly Capability[]; readonly spaces: "all" | readonly string[] } | undefined
+}
+
 /** One look: nothing yet; connected without a request; or a request, with the moment of the newest one. */
-export type Seen = undefined | { readonly what: Found; readonly at?: string | undefined }
+export type Seen = undefined | { readonly what: Found; readonly at?: string | undefined; readonly who?: Who | undefined }
 
 export type WaitState =
   | { readonly state: "waiting" }
@@ -18,11 +26,11 @@ export type WaitState =
   | { readonly state: "retrying"; readonly error: unknown }
   /** This engine, or this person's role, has no answer to give: nothing is asked again. */
   | { readonly state: "never"; readonly error: unknown }
-  | { readonly state: "idle"; readonly what: Found }
+  | { readonly state: "idle"; readonly what: Found; readonly who?: Who | undefined }
   /** Nothing was seen for `STOP_AFTER_MS`: nothing is asked until the person says so. */
   | { readonly state: "paused" }
   /** `first`: the time is the first request's. Otherwise only the newest one is known. */
-  | { readonly state: "seen"; readonly what: Found; readonly at: string; readonly first: boolean }
+  | { readonly state: "seen"; readonly what: Found; readonly at: string; readonly first: boolean; readonly who?: Who | undefined }
 
 /**
  * A look returns the newest request, so its time is the first one's only when the look before it was moments ago. A tab
@@ -76,11 +84,11 @@ export function watchFirstRequest({ look, onState, hidden = () => false, now = D
       if (stopped) return
       if (seen?.at !== undefined) {
         stopped = true
-        onState({ state: "seen", what: seen.what, at: seen.at, first: now() - nothingAt <= FIRST_WITHIN_MS })
+        onState({ state: "seen", what: seen.what, at: seen.at, first: now() - nothingAt <= FIRST_WITHIN_MS, who: seen.who })
         return
       }
       nothingAt = now()
-      onState(seen === undefined ? { state: "waiting" } : { state: "idle", what: seen.what })
+      onState(seen === undefined ? { state: "waiting" } : { state: "idle", what: seen.what, who: seen.who })
       again()
     }, (error: unknown) => {
       if (stopped) return
@@ -101,7 +109,8 @@ export function watchFirstRequest({ look, onState, hidden = () => false, now = D
 export function lookAtKey(access: { readonly lastRequest: (keyId: string) => Promise<LastRequest | undefined> }, keyId: string): () => Promise<Seen> {
   return async () => {
     const last = await access.lastRequest(keyId)
-    return last === undefined ? undefined : { what: { keyId }, at: last.created_at }
+    // Only a request over MCP names an agent's client; any other name is the library that sent it.
+    return last === undefined ? undefined : { what: { keyId }, at: last.created_at, ...(last.client === AGENT_CLIENT && last.client_name ? { who: { client: last.client_name } } : {}) }
   }
 }
 
@@ -109,8 +118,18 @@ export function lookAtKey(access: { readonly lastRequest: (keyId: string) => Pro
  * Looks for a sign-in this person made after the wait began. The first answer is what was there before; a later one
  * with a connection that is not in it is the agent that has just signed in.
  */
-export function lookForSignIn(api: Pick<Api, "mcpConnections">, principalId: string): () => Promise<Seen> {
+export function lookForSignIn(api: Pick<Api, "mcpConnections" | "mcpSettings">, principalId: string): () => Promise<Seen> {
   let before: ReadonlySet<string> | undefined
+  let writesEnabled: boolean | undefined
+  // The account's switch can make a connection read-only that was granted writes; unread, its access is not known.
+  const accessFor = async (item: McpConnection): Promise<Who["access"]> => {
+    const may = (writes: boolean) => accessOf(item, writes, { principal_id: principalId, role: "member" }).state
+    if (may(true) !== "read_only") {
+      writesEnabled ??= await api.mcpSettings().then((settings) => settings.mcp_writes_enabled, () => undefined)
+      if (writesEnabled === undefined) return undefined
+    }
+    return { spaces: item.spaces, capabilities: may(writesEnabled ?? true) === "read_only" ? ["knowledge:read"] : ["knowledge:read", "knowledge:write"] }
+  }
   const mine = (item: McpConnection) => item.status === "active" && item.principal_id === principalId
   return async () => {
     const all = (await api.mcpConnections()).data
@@ -120,6 +139,6 @@ export function lookForSignIn(api: Pick<Api, "mcpConnections">, principalId: str
     }
     const known = before
     const fresh = all.filter((item) => mine(item) && !known.has(item.id)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-    return fresh === undefined ? undefined : { what: { connectionId: fresh.id }, at: fresh.last_used_at }
+    return fresh === undefined ? undefined : { what: { connectionId: fresh.id }, at: fresh.last_used_at, who: { client: fresh.client.name, access: await accessFor(fresh) } }
   }
 }

@@ -632,7 +632,7 @@
     "error.management_key_limit_reached": "Ya hay cinco claves de administración. Revoca una para crear otra.",
     "error.key_not_revealable": "Esta clave no se puede volver a mostrar. Vuelve a emitirla para obtener una que sí se pueda mostrar de nuevo.",
     "error.key_reveal_unavailable": "Este despliegue no guarda las claves para volver a mostrarlas.",
-    "error.recent_sign_in_required": "Vuelve a iniciar sesión para mostrar esta clave.",
+    "error.recent_sign_in_required": "Vuelve a iniciar sesión y repite esta acción en un plazo de 15 minutos.",
     "nav.data": "Datos",
     "nav.files": "Archivos",
     "nav.knowledge": "Conocimiento",

@@ -2,11 +2,11 @@ import type { Transaction } from "@mirabase/database"
 import type { Engine } from "../engine.js"
 import type { ProcessingRunId } from "../processing-contracts.js"
 import { commitFencedJob } from "../jobs/fencing.js"
+import { restoreReleasedEntries } from "../entries/released-entries.js"
 import { purgeEntryClosure } from "../lifecycle/purge.js"
 import { PURGE_LOCK_WAIT_MS } from "../lifecycle/purge-relational.js"
 import { deleteEntryCueEmbeddings } from "../memory/applicability-cue-embeddings.js"
 import type { LineageDb } from "../processing/lineage-types.js"
-import { scheduleProjectionRestore } from "../search-projection/refresh.js"
 import type { JobRow } from "./job-row.js"
 import { suspendDistillationForEntry } from "./stage-distill.js"
 import { SUMMARY_META_PREFIX } from "./stage-summarize.js"
@@ -127,10 +127,11 @@ export async function cleanupInTransaction(tx: Transaction, engine: Engine, job:
   // kept with their ledger row and provenance, so a restore (reprocess → publish of the same version) brings them back
   // by id without a model call. Purge erases them.
   await suspendDistillationForEntry(tx, engine, { tenant: job.tenant, entryId: job.entry_id })
-  // Entries it had superseded are available for retrieval again and their projection must return.
+  // Entries it had superseded are available for retrieval again: their projection must return, and memories that were
+  // not extracted while they were hidden are scheduled.
   // `scheduleProjectionRemoval` left delete intents in the ledger when it removed them, and reconciliation's expected
   // state looks only at upsert rows, so nothing else would notice they are missing.
-  await scheduleProjectionRestore(tx, engine, { tenant: job.tenant, entryIds: restored })
+  await restoreReleasedEntries(tx, engine, { tenant: job.tenant, entryIds: restored })
   await tx.query(
     "UPDATE entries SET deletion_status = 'cleanup_completed', updated_at = now() WHERE id = $1",
     [job.entry_id],
