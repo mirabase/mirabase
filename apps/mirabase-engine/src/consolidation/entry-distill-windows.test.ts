@@ -8,6 +8,7 @@ import {
   DISTILL_WINDOW_TIMEZONE,
   distillWindowRuns,
   mergeWindowBatches,
+  windowQuoteAnchors,
   planDistillWindows,
 } from "./entry-distill-windows.js"
 import type { EntryDistillationInput } from "./entry-distillation.js"
@@ -132,6 +133,35 @@ describe("distillWindowRuns", () => {
     expect(run?.prompt).toContain("needle-2.")
     expect(run?.prompt).not.toContain('..."')
     expect(eventText({ id: "e", capturedAt: new Date(START).toISOString(), content: { text: content } })).toHaveLength(2000)
+  })
+})
+
+describe("windowQuoteAnchors", () => {
+  const quote = "周一发布。"
+  const batch: DurableExtractionBatch = {
+    facts: [{ id: "date", kind: "decision", statement: "Release date", sources: [{ rawEventId: "ent", quote }] }],
+    relations: [],
+  }
+
+  test("overlapping windows can agree on the same absolute occurrence after an emoji", () => {
+    const content = `📝 A ${quote} B`
+    const runs = [{ span: { start: 0, end: content.length - 2 } }, { span: { start: 3, end: content.length } }]
+    expect(windowQuoteAnchors(content, runs, [batch, batch])).toEqual([{ quote, start: 0, end: [...content].length - 2 }])
+  })
+
+  test("a citation outside its window cannot borrow another window's occurrence", () => {
+    const first = { span: { start: 0, end: quote.length } }
+    const missing = { span: { start: quote.length, end: quote.length + 1 } }
+    const content = quote + "x" + quote
+    expect(windowQuoteAnchors(content, [first, missing], [batch, batch])).toEqual([])
+    expect(windowQuoteAnchors(content, [{}, first], [batch, batch])).toEqual([])
+  })
+
+  test("equal local offsets in different windows are ambiguous even when a third citation agrees with the first", () => {
+    const line = `📝 ${quote}`
+    const first = { span: { start: 0, end: line.length } }
+    const second = { span: { start: line.length, end: line.length * 2 } }
+    expect(windowQuoteAnchors(line + line, [first, second, first], [batch, batch, batch])).toEqual([])
   })
 })
 

@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
+import { syncFactProvenance } from "../memory/provenance.js"
 import { MASKED_SENTENCE } from "../recall/directive-masking.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, statementsOf } from "../testing/round-trips.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
-import { FILE_ENV } from "./file-test-support.js"
-import { TREE_SPACE } from "./tree-test-support.js"
+import { FILE_ENV, fileClient } from "./file-test-support.js"
+import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 // The windows of text around a quote (`GET /v2/knowledge/items/{id}?view=evidence`, `mira.knowledge.get`):
 // - forget requests: a window is a passage of a source, so a forget request masks it as it masks the passage in retrieval.
@@ -60,7 +61,7 @@ const distiller: FactExtractor = {
 type Json = Record<string, unknown>
 type Opened = { readonly fixture: ApiKeyFixture; readonly app: ApiKeyFixture["app"]; readonly admin: SeededApiKey }
 type Evidence = { readonly entry_id: string; readonly version_id: string; readonly quote: string; readonly char_start: number; readonly char_end: number; readonly window_before: string; readonly window_after: string }
-type Fact = { readonly id: string; readonly text: string }
+type Fact = { readonly id: string; readonly memory_id: string; readonly text: string }
 
 let opened: Opened | undefined
 
@@ -69,10 +70,10 @@ afterEach(async () => {
   opened = undefined
 })
 
-async function open(): Promise<Opened> {
+async function open(model: FactExtractor = distiller): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: ENV, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
-    parsers: textParsers(), classifier: scriptedClassifier(), engineOverrides: { distiller },
+    parsers: textParsers(), classifier: scriptedClassifier(), engineOverrides: { distiller: model },
   })
   await fixture.admin.query("UPDATE principals SET roles = ARRAY['tenant_admin'] WHERE id = 'principal-alice'")
   opened = { fixture, app: fixture.appWithEnv(ENV), admin: await fixture.seedKey({ principalId: "principal-alice" }) }
@@ -128,6 +129,121 @@ async function forgetSalary(at: Opened): Promise<void> {
   expect(response.status, await response.clone().text()).toBe(202)
   await processUntilIdle(at.fixture.engine)
 }
+
+async function repeatedPlan() {
+  const quote = "The release is on Monday 🗓."
+  const earlier = "The release is on Tuesday 🗓."
+  const approved = "# Approved plan ✅\n\n"
+  const prefix = `# Archived plan 📝\n\n${quote}\n\n${"Background for the release team.\n".repeat(205)}\n${approved}`
+  let calls = 0
+  const at = await open({
+    configured: true,
+    async extractFacts(prompt) {
+      calls += 1
+      const event = promptEvent(prompt)
+      const date = event.text.includes(earlier) ? earlier : quote
+      const memoryFacts = event.text.includes(approved) ? [{
+        id: event.text.includes("Original short plan") ? "first" : "release", kind: "decision",
+        statement: date, sources: [{ rawEventId: event.id, quote: date }],
+      }] : []
+      return { kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) }
+    },
+  })
+  const text = prefix + quote
+  const range = { quote, char_start: [...prefix].length, char_end: [...text].length }
+  return { at, quote, earlier, approved, text, range, calls: () => calls }
+}
+
+const locations = ["verified", "different hash", "legacy first match"] as const
+
+async function setLocation(at: Opened, original: string, quote: string, location: typeof locations[number]) {
+  if (location === "different hash") {
+    await at.fixture.admin.query("UPDATE memory_provenance SET document_hash = repeat('0', 64) WHERE entry_id = $1", [original])
+  } else if (location === "legacy first match") {
+    const start = Buffer.byteLength("# Archived plan 📝\n\n")
+    await at.fixture.admin.query("UPDATE memory_provenance SET span_method = 'first_match', byte_start = $2, byte_end = $3 WHERE entry_id = $1",
+      [original, start, start + Buffer.byteLength(quote)])
+  }
+}
+
+test.each(locations)("an identical copy reuses the cited occurrence without extracting again (%s)", async (location) => {
+  const { at, quote, approved, text, range, calls } = await repeatedPlan()
+  const original = await write(at, "/private/original.md", text)
+  const before = await evidenceOf(at, quote)
+  expect(before).toMatchObject({ entry_id: original, ...range })
+  const initialCalls = calls()
+  expect(initialCalls).toBeGreaterThan(1)
+  await setLocation(at, original, quote, location)
+  const copy = await write(at, "/team/copy.md", text)
+  expect(calls()).toBe(initialCalls)
+  expect(copy).not.toBe(original)
+  await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: "/team" }))
+  const reader = { ...at, admin: await at.fixture.seedKey({ principalId: "principal-carol", capabilities: ["knowledge:read"] }) }
+  const [item] = await facts(reader)
+  if (item === undefined) throw new Error("missing plan")
+  const detail = await ok<{ evidence: Evidence[] }>(await send(reader, "GET", `/v2/knowledge/items/${encodeURIComponent(item.id)}?view=evidence`))
+  expect(detail.evidence).toHaveLength(1)
+  expect(JSON.stringify(detail)).not.toContain(original)
+  const [row] = detail.evidence
+  if (!row) throw new Error("missing copy")
+  expect(row).toMatchObject({ entry_id: copy, quote, stale: false })
+  expect(row.version_id).not.toBe(before.version_id)
+  if (location !== "verified") return expectUnlocated(row)
+  expect(row).toMatchObject(range)
+  expect(row.window_before.endsWith(approved)).toBe(true)
+}, 120_000)
+
+test.each(locations)("restoring an unchanged file after cleanup checks the original extraction window (%s)", async (location) => {
+  const { at, quote, approved, text, range, calls } = await repeatedPlan()
+  const path = "/restore.md"
+  const entry = await write(at, path, text)
+  const before = await evidenceOf(at, quote)
+  expect(before).toMatchObject({ entry_id: entry, ...range })
+  const initialCalls = calls()
+  const files = fileClient(at.app, () => at.admin.token)
+  for (let round = 0; round < 2; round++) {
+    const removed = await files.remove(path)
+    expect(removed.status, await removed.clone().text()).toBeLessThan(300)
+    await processUntilIdle(at.fixture.engine)
+    expect(await facts(at)).toEqual([])
+    await setLocation(at, entry, quote, location)
+    await ok(await send(at, "POST", `/v2/entries/${entry}/restore`))
+    await processUntilIdle(at.fixture.engine)
+    expect(calls()).toBe(initialCalls)
+    const row = await evidenceOf(at, quote)
+    expect(row).toMatchObject({ entry_id: entry, version_id: before.version_id, quote, stale: false })
+    if (location === "verified") {
+      expect(row).toMatchObject(range)
+      expect(row.window_before.endsWith(approved)).toBe(true)
+    } else {
+      expectUnlocated(row)
+    }
+  }
+}, 120_000)
+
+test.each(["carried", "rewritten"] as const)("overwriting a file with an identical donor keeps the occurrence when the id is %s", async (identity) => {
+  const { at, quote, earlier, approved, text, range, calls } = await repeatedPlan()
+  const donor = await write(at, "/private/original.md", text)
+  expect(await evidenceOf(at, quote)).toMatchObject({ entry_id: donor, ...range })
+  const path = "/team/copy.md"
+  const initial = identity === "carried" ? "Original short plan\n\n" + approved + quote : text.replaceAll(quote, earlier)
+  const target = await write(at, path, initial)
+  await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: "/team" }))
+  const reader = { ...at, admin: await at.fixture.seedKey({ principalId: "principal-carol", capabilities: ["knowledge:read"] }) }
+  const [before] = await facts(reader)
+  expect(before?.text).toBe(identity === "carried" ? quote : earlier)
+  const initialCalls = calls()
+  const { version_id } = await fileClient(at.app, () => at.admin.token).write(path, text)
+  await processUntilIdle(at.fixture.engine)
+  expect(calls()).toBe(initialCalls)
+  const after = (await facts(reader)).find((item) => item.text === quote)
+  expect(after).toBeDefined()
+  expect(after?.memory_id === before?.memory_id).toBe(identity === "carried")
+  const row = await evidenceOf(reader, quote)
+  expect(row).toMatchObject({ entry_id: target, version_id, stale: false, ...range })
+  expect(row.window_before.endsWith(approved)).toBe(true)
+  expect(JSON.stringify(row)).not.toContain(donor)
+}, 120_000)
 
 describe("forget requests mask evidence windows", () => {
   test("the sentence a user asked to forget is not handed back next to a fact that survived; undoing the request brings it back", async () => {
@@ -196,6 +312,168 @@ describe("forget requests mask evidence windows", () => {
     }
   })
 })
+
+function expectUnlocated(row: Evidence): void {
+  for (const field of ["char_start", "char_end", "window_before", "window_after"]) expect.soft(row).not.toHaveProperty(field)
+}
+
+test("a repeated quote in one passage has no position, while a unique quote in it still does", async () => {
+  const at = await open()
+  const repeated = "Bob joined in May"
+  const unique = "Carol joined in June"
+  const prefix = `${repeated}. 📝 ${repeated}. `
+  const entry = await write(at, "/same.md", prefix + unique)
+  const ambiguous = await evidenceOf(at, repeated)
+  expect(ambiguous).toMatchObject({ entry_id: entry, quote: repeated, stale: false })
+  expectUnlocated(ambiguous)
+  expect(await evidenceOf(at, unique)).toMatchObject({ char_start: [...prefix].length, window_before: prefix })
+}, 120_000)
+
+test("two extraction windows citing the same words cannot lend each other a section", async () => {
+  const quote = "The release is on Monday 🗓."
+  const archived = "# Archived plan 📝"
+  const approved = "# Approved plan ✅"
+  const history = "The archived plan used Monday."
+  const decision = "The approved plan sets Monday."
+  const at = await open({
+    configured: true,
+    async extractFacts(prompt) {
+      const event = promptEvent(prompt)
+      const statement = event.text.includes(approved) ? decision : history
+      const memoryFacts = [{ id: "date", kind: "decision", statement, sources: [{ rawEventId: event.id, quote }] }]
+      return { kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) }
+    },
+  })
+  const middle = "Background for the release team.\n".repeat(205)
+  const prefix = `${archived}\n\n${quote}\n\n${middle}\n${approved}\n\n`
+  const entry = await write(at, "/plans.md", prefix + quote)
+  for (const statement of [decision, history]) {
+    const row = await evidenceOf(at, statement)
+    expect(row).toMatchObject({ entry_id: entry, quote, stale: false })
+    expectUnlocated(row)
+  }
+  expect(await mcpEvidence(at, decision)).not.toContain(archived)
+
+  // When reviewing a batch, a verified hit for one fact cannot locate its sibling.
+  const items = await facts(at)
+  const id = (text: string) => items.find((item) => item.text === text)?.memory_id
+  const decisionId = id(decision)
+  const historyId = id(history)
+  if (!decisionId || !historyId) throw new Error("missing plan")
+  const { version_id } = await evidenceOf(at, decision)
+  const anchor = {
+    memoryId: decisionId, entryId: entry, versionId: version_id, quote,
+    start: [...prefix].length, end: [...(prefix + quote)].length,
+  }
+  await syncFactProvenance(at.fixture.admin, TREE_TENANT, [decisionId, historyId], [anchor])
+  expect(await evidenceOf(at, decision)).toMatchObject({ char_start: anchor.start, char_end: anchor.end })
+  expectUnlocated(await evidenceOf(at, history))
+
+  const copy = await write(at, "/copy.md", prefix + quote)
+  for (const text of [decision, history]) {
+    const detail = JSON.parse(await mcpEvidence(at, text)) as { evidence: Evidence[] }
+    const row = detail.evidence.find((hit) => hit.entry_id === copy)
+    if (!row) throw new Error("missing copy")
+    if (text === decision) expect(row).toMatchObject({ char_start: anchor.start, char_end: anchor.end })
+    else expectUnlocated(row)
+  }
+})
+
+test.each(["verified", "different hash", "split UTF-8", "missing end"] as const)("confirming a candidate checks its repeated quote (%s)", async (location) => {
+  const quote = "The release is on Monday 🗓."
+  const approved = "# Approved plan ✅\n\n"
+  const prefix = `# Archived plan 📝\n\n${quote}\n\n${"Background for the release team.\n".repeat(205)}\n${approved}`
+  const at = await open({
+    configured: true,
+    async extractFacts(prompt) {
+      const event = promptEvent(prompt)
+      const memoryFacts = event.text.includes(approved) ? [{
+        id: "release", kind: "decision", statement: quote, sources: [{ rawEventId: event.id, quote }],
+      }] : []
+      return { kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) }
+    },
+  })
+  const writer = await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] })
+  const { entry, version_id } = await fileClient(at.app, () => writer.token).write("/candidate.md", prefix + quote)
+  await processUntilIdle(at.fixture.engine)
+  const [candidate] = (await at.fixture.admin.query<{ memory_id: string; byte_start: number; span_method: string }>(
+    "SELECT memory_id, byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry.id],
+  )).rows
+  if (candidate === undefined) throw new Error("missing candidate")
+  expect(candidate).toMatchObject({ byte_start: Buffer.byteLength(prefix), span_method: "window" })
+  if (location === "different hash") {
+    await at.fixture.admin.query("UPDATE memory_provenance SET document_hash = repeat('0', 64) WHERE entry_id = $1", [entry.id])
+  } else if (location === "split UTF-8") {
+    const start = Buffer.byteLength("# Archived plan ") + 1
+    await at.fixture.admin.query("UPDATE memory_provenance SET byte_start = $2, byte_end = $3 WHERE entry_id = $1",
+      [entry.id, start, start + Buffer.byteLength(quote)])
+  } else if (location === "missing end") {
+    await at.fixture.admin.query("UPDATE memory_provenance SET byte_start = 2147483647, byte_end = NULL WHERE entry_id = $1", [entry.id])
+  }
+  const route = `/v2/memories/${encodeURIComponent(candidate.memory_id)}/review`
+  await ok(await send(at, "POST", route, { decision: "confirm" }))
+  const evidence = await evidenceOf(at, quote)
+  expect(evidence).toMatchObject({ entry_id: entry.id, version_id, quote, stale: false })
+  if (location !== "verified") return expectUnlocated(evidence)
+  expect(evidence).toMatchObject({ char_start: [...prefix].length, char_end: [...(prefix + quote)].length })
+  expect(evidence.window_before.endsWith(approved)).toBe(true)
+  const correct = `/v2/memories/${encodeURIComponent(candidate.memory_id)}/correct`
+  for (let round = 0; round < 2; round++) {
+    const corrected = await ok<{ id: string }>(await send(at, "POST", correct, { text: "The release is on Friday." }))
+    await ok(await send(at, "POST", `/v2/memories/${encodeURIComponent(corrected.id)}/undo`))
+    expect(await evidenceOf(at, quote)).toEqual(evidence)
+  }
+}, 120_000)
+
+test("a repeated quote needs its extraction window to identify the right occurrence", async () => {
+  const quote = "The release is on Monday 🗓."
+  const archived = "# Archived plan 📝\n\n"
+  const approved = "# Approved plan ✅\n\n"
+  const prefix = archived + quote + "\n\n" + "Background for the release team.\n".repeat(205) + "\n" + approved
+  let calls = 0
+  const at = await open({
+    configured: true,
+    async extractFacts(prompt) {
+      calls += 1
+      const event = promptEvent(prompt)
+      const memoryFacts = event.text.includes(approved) ? [{
+        id: "release", kind: "decision", statement: quote, sources: [{ rawEventId: event.id, quote }],
+      }] : []
+      return { kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) }
+    },
+  })
+  const path = "/release.md"
+  const files = fileClient(at.app, () => at.admin.token)
+  const entry = await write(at, path, prefix + quote)
+  const original = await evidenceOf(at, quote)
+  expect(calls).toBe(2)
+  expect(original.char_start).toBe([...prefix].length)
+  expect(original.window_before.endsWith(approved)).toBe(true)
+
+  // Publish without waiting for the next distillation.
+  async function publish(text: string): Promise<Evidence> {
+    const { version_id } = await files.write(path, text)
+    for (let i = 0; i < 30; i++) {
+      const row = await at.fixture.admin.query("SELECT 1 FROM memory_provenance WHERE entry_id = $1 AND version_id = $2", [entry, version_id])
+      if (row.rows.length > 0) break
+      expect(await processOneJob(at.fixture.engine)).toBe(true)
+    }
+    const evidence = await evidenceOf(at, quote)
+    expect(evidence).toMatchObject({ entry_id: entry, version_id, quote, stale: false })
+    return evidence
+  }
+  expectUnlocated(await publish(archived + quote + "\n\n" + approved + quote))
+  const unique = await publish(archived + quote)
+  expect(unique).toMatchObject({ char_start: [...archived].length, char_end: [...(archived + quote)].length, window_before: archived })
+
+  const restore = `${SPACE}/files/revert?path=${encodeURIComponent(path)}`
+  const restored = await ok<{ latest_version_id: string }>(await send(at, "POST", restore, { version_id: original.version_id }))
+  await processUntilIdle(at.fixture.engine)
+  const reverted = await evidenceOf(at, quote)
+  expect(reverted).toMatchObject({ entry_id: entry, version_id: restored.latest_version_id, quote, stale: false })
+  expectUnlocated(reverted)
+  expect(calls).toBe(2)
+}, 120_000)
 
 describe("the cited text stays in the database", () => {
   test("a quote deep in a large document with multi-byte text: exact offsets and windows from a bounded read", async () => {

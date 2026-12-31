@@ -29,7 +29,6 @@ import {
   DISTILL_WINDOW_TIMEZONE,
   distillEntryWindows,
   distillWindowRuns,
-  type WindowQuoteAnchor,
   windowedDistillationFingerprint,
   type WindowedDistillationAttempt,
 } from "../consolidation/entry-distill-windows.js"
@@ -46,6 +45,7 @@ import {
   settleEntryDistillation,
   suspendEntryDistillation,
   writeEntryDistillation,
+  type DistillationAnchor,
   type EntryDistillationAttempt,
   type EntryDistillationInput,
   type ModelUsage,
@@ -890,8 +890,8 @@ type DistillWrite =
      * distillation gave it (`memory/fact-custom-fields.ts`). False for every other Space, whose commit is unchanged.
      */
     readonly customFields: boolean
-    /** Windows the quotes were taken from (`windowQuoteAnchors`); empty for a single-prompt or reused distillation. */
-    readonly anchors: readonly WindowQuoteAnchor[]
+    /** The extraction windows of this run or verified positions of the facts it reuses. */
+    readonly anchors: readonly DistillationAnchor[]
   }
   | { readonly kind: "retire" }
   /**
@@ -1065,7 +1065,7 @@ async function planDistill(
     return { outcome: "unchanged", write: { kind: "settle", fingerprint } }
   }
   const contentHash = distillationContentHash(row.content ?? "")
-  const distilledWrite = (batch: DurableExtractionBatch, anchors: readonly WindowQuoteAnchor[] = []): DistillWrite => {
+  const distilledWrite = (batch: DurableExtractionBatch, anchors: readonly DistillationAnchor[] = []): DistillWrite => {
     const extracted = undatedDocumentBatch(document, row, developerBatch(developer, row, batch, eventText(input.event, Number.MAX_SAFE_INTEGER), row.conversation_review !== null && row.memory_output_language !== null))
     return {
       kind: "write", contentHash, fingerprint,
@@ -1095,7 +1095,7 @@ async function planDistill(
     const reused = await reusableDistillation(scoped, row.entry_id, contentHash)
     if (reused !== undefined) {
       log.info("distill.reused", { entry_id: row.entry_id, donor_entry_id: reused.donorEntryId, facts: reused.batch.facts.length })
-      return { outcome: "distilled", write: distilledWrite(reused.batch) }
+      return { outcome: "distilled", write: distilledWrite(reused.batch, reused.anchors) }
     }
   }
   // The rate is judged here: only a job that will really call the model uses a slot (skipped and unchanged ones

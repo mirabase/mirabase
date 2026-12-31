@@ -400,7 +400,7 @@ async function saveWindowReplies(engine: Engine, entryId: string, replies: Reado
 
 /**
  * The window a quote was taken from, in code points of the content (`[start, end)`, what PostgreSQL's `substr` counts).
- * A quote cited from several windows takes the earliest window that contains it.
+ * Overlapping windows can identify the same occurrence. Different occurrences have no shared anchor.
  */
 export type WindowQuoteAnchor = { readonly quote: string; readonly start: number; readonly end: number }
 
@@ -422,29 +422,40 @@ function codePointOffsets(content: string, offsets: readonly number[]): Readonly
 }
 
 /**
- * Where each cited quote was seen (X6 A4): for every window, the quotes of its facts that occur verbatim in the
- * window's text. Provenance then locates the quote in that window rather than at its first occurrence in the content.
+ * Anchor a quote only when every citing window identifies the same occurrence. Otherwise provenance can
+ * still locate a quote that is unique in the full content.
  */
 export function windowQuoteAnchors(
   content: string,
   runs: readonly Pick<DistillWindowRun, "span">[],
   batches: readonly (DurableExtractionBatch | undefined)[],
 ): readonly WindowQuoteAnchor[] {
-  const found: { readonly quote: string; readonly start: number; readonly end: number }[] = []
-  const seen = new Set<string>()
+  // Provenance shares an anchor across facts by entry, version and quote. Keep a conflict (null) even if
+  // later windows agree with one of the occurrences. Positions here are UTF-16 offsets in the original content.
+  const matches = new Map<string, { quote: string; start: number; end: number; position: number } | null>()
   for (const [index, run] of runs.entries()) {
     const batch = batches[index]
-    if (batch === undefined || run.span === undefined) continue
-    const text = content.slice(run.span.start, run.span.end)
+    if (batch === undefined) continue
+    const { span } = run
+    const text = span === undefined ? "" : content.slice(span.start, span.end)
     for (const fact of batch.facts) {
       for (const source of fact.sources ?? []) {
         const quote = source.quote
-        if (quote === undefined || quote === "" || seen.has(quote) || !text.includes(quote)) continue
-        seen.add(quote)
-        found.push({ quote, start: run.span.start, end: run.span.end })
+        if (quote === undefined || quote === "") continue
+        const previous = matches.get(quote)
+        if (previous === null) continue
+        const local = text.indexOf(quote)
+        if (span === undefined || local < 0 || text.indexOf(quote, local + 1) >= 0) {
+          matches.set(quote, null)
+          continue
+        }
+        const position = span.start + local
+        if (previous === undefined) matches.set(quote, { quote, ...span, position })
+        else if (previous.position !== position) matches.set(quote, null)
       }
     }
   }
+  const found = [...matches.values()].filter((match) => match !== null)
   const points = codePointOffsets(content, found.flatMap((anchor) => [anchor.start, anchor.end]))
   return found.map((anchor) => ({ quote: anchor.quote, start: points.get(anchor.start) ?? 0, end: points.get(anchor.end) ?? 0 }))
 }

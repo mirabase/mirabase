@@ -867,7 +867,8 @@ function windowReachBytes(window: number): number {
  * the one character past it keeps `cut_after` exact: the prefix is longer than `byte_end + reach` bytes exactly when
  * the text is. Everything that reads the bytes sits in `CASE` arms behind the
  * range check, which PostgreSQL evaluates in order: a byte range that is out of bounds or splits a character gives no
- * offsets instead of an error.
+ * offsets instead of an error. A range carried over from another document can land on the same words in a different
+ * section. When the cited document has a lineage hash, check it against the range's document before reading a window.
  */
 async function readEvidenceRows(
   engine: Engine, auth: AuthContext,
@@ -899,7 +900,12 @@ async function readEvidenceRows(
          NULL::boolean AS cut_before, NULL::boolean AS cut_after, NULL::float8 AS version_ms, NULL::float8 AS occurred_ms`
   const joins = input.locate
     ? `LEFT JOIN LATERAL (
-         SELECT convert_to(left(d.content, p.byte_end + ${reach} + 1), 'UTF8') AS bytes FROM documents AS d
+         SELECT CASE WHEN p.document_hash IS NOT NULL AND (
+                  SELECT art.content_hash <> p.document_hash FROM artifacts art
+                   WHERE art.tenant = p.tenant AND art.source_table = 'documents' AND art.source_id = d.id AND art.kind = 'document'
+                   ORDER BY art.created_at DESC LIMIT 1
+                ) THEN NULL ELSE convert_to(left(d.content, p.byte_end + ${reach} + 1), 'UTF8') END AS bytes
+           FROM documents AS d
           WHERE d.version_id = p.version_id AND p.byte_start IS NOT NULL AND p.byte_end IS NOT NULL AND p.byte_end >= 0
           ORDER BY d.created_at DESC LIMIT 1
        ) AS doc ON TRUE
