@@ -26,7 +26,7 @@ import { entryVisibility } from "../entries/entry-store.js"
 import { authContentNarrowed } from "../access/space-access.js"
 import { TENANT_ADMIN_ROLE } from "./api-key-service.js"
 import { scopeEngine } from "../access/tenant-scope.js"
-import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, withdrawnAtUserRequestSql } from "../memory/provenance.js"
+import { displacedQuoteSql, forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, withdrawnAtUserRequestSql } from "../memory/provenance.js"
 import { trashedAtSql } from "../paths/as-of.js"
 import { versionAtSql } from "../entries/as-of.js"
 import { asOfNotSupported, assertWithinMemoryHistory, type AsOf } from "./as-of/index.js"
@@ -355,7 +355,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     ...(input.excludeDormant === true ? [`NOT ${dormantMarkSql("f", "ledger")}`] : []),
     // Distilled from text a newer write replaced, whose own processing failed: in no list, search or profile until the
     // new text is processed. The read by id, and with it every action on the memory, still finds it.
-    ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`]),
+    ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`, `NOT ${displacedQuoteSql("f", "e")}`]),
     ...(input.createdWithin === undefined ? [] : [`f.created_at > now() - ${input.createdWithin}`]),
     ...asOfEntryClauses(at, "f.created_at"),
     ...(at === undefined ? [] : [

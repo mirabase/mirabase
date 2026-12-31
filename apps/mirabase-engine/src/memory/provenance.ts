@@ -327,17 +327,32 @@ export async function writeAccountMemoryProvenance(
 
 const SUPPORTING = "('live', 'stale', 'trashed')"
 
+// Compare only complete UTF-8 slices. CRLF and LF can differ between versions, but the offsets we store
+// always refer to the exact bytes of each document.
+const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
+
+/** A cited occurrence was edited out, but a different copy could still match a text search. */
+export function displacedQuoteSql(fact: string, entry: string): string {
+  return `EXISTS (
+    SELECT 1 FROM memory_provenance p
+     WHERE p.tenant = ${fact}.tenant AND p.memory_kind = 'fact' AND p.memory_id = ${fact}.id
+       AND p.origin = 'source' AND p.entry_id = ${entry}.id AND p.state = 'stale'
+       AND p.span_method = 'window' AND p.version_id <> ${entry}.current_version_id
+  )`
+}
+
 /**
  * A version of the entry became current. With unchanged text every row of the entry simply moves to the new version.
  * Otherwise each quote is looked up in the new text: found rows are `live` at their new position, the rest are `stale`
  * and wait for the next distillation, which replaces them atomically. Rows in the trash take part: a restore is a
  * publish of the same version.
  *
- * The quote text is read from `facts.sources` (of the merged-in fact for an inherited row). A row whose quote is no
- * longer there is then looked up with the text of its observation (`observation_id`, core migration `x6-lineage`);
- * only a row found in neither is `stale`. The two give the same result whenever both hold the quote: the observation
- * is the same text under the same hash. Re-anchoring finds the first occurrence (`span_method = 'first_match'`); a
- * window position does not carry over to a new text.
+ * Look up the quote from `facts.sources` (the merged-in fact for an inherited row) or its observation. Both
+ * represent the same quote hash. Check a window's old byte range against its exact document before falling back
+ * to the first match. An unchanged prefix or suffix can prove which occurrence survived:
+ * - With multiple hits, carry the window when the unchanged part covers it, including across successive edits.
+ * - With just one hit, if that part ends before or starts after the window and contains the hit, it is a different
+ *   copy. Keep the stale window on its original version until extraction or an exact revert.
  */
 export async function reanchorEntryProvenance(
   db: Queryable,
@@ -357,8 +372,10 @@ export async function reanchorEntryProvenance(
     return
   }
   await db.query(
-    `WITH doc AS (
-       SELECT content FROM documents WHERE version_id = $3 ORDER BY created_at DESC LIMIT 1
+    `${PROVENANCE_ANCHOR_MARK}
+     WITH doc AS MATERIALIZED (
+       SELECT convert_to(d.content, 'UTF8') AS body, ${documentHashSql("d")} AS document_hash
+         FROM documents d WHERE version_id = $3 ORDER BY created_at DESC LIMIT 1
      ), quoted AS (
        SELECT p.memory_id, p.quote_hash, min(COALESCE(s.item->>'quote', '')) AS quote
          FROM memory_provenance p
@@ -369,55 +386,60 @@ export async function reanchorEntryProvenance(
           AND COALESCE(s.item->>'rawEventId', s.item->>'entry_id') = p.entry_id
           AND ${QUOTE_HASH("COALESCE(s.item->>'quote', '')")} = p.quote_hash
         GROUP BY p.memory_id, p.quote_hash
-     ), located AS (
-       SELECT q.memory_id, q.quote_hash, q.quote, doc.content,
-              CASE WHEN q.quote <> '' THEN strpos(doc.content, q.quote) ELSE 0 END AS found_at
-         FROM quoted q CROSS JOIN doc
-     ), target AS (
-       SELECT p.memory_id, p.quote_hash, COALESCE(l.found_at, 0) AS found_at, l.content, l.quote
+     ), sources AS (
+       SELECT p.memory_id, p.quote_hash, p.version_id, p.document_hash, p.byte_start, p.byte_end, p.state,
+              p.origin = 'source' AND p.span_method = 'window' AS anchored,
+              convert_to(NULLIF(COALESCE(q.quote, o.quote), ''), 'UTF8') AS quote
          FROM memory_provenance p
-         LEFT JOIN located l ON l.memory_id = p.memory_id AND l.quote_hash = p.quote_hash
+         LEFT JOIN quoted q ON q.memory_id = p.memory_id AND q.quote_hash = p.quote_hash
+         LEFT JOIN observations o ON o.tenant = p.tenant AND o.id = p.observation_id
         WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
+     ), located AS MATERIALIZED (
+       SELECT s.*, octet_length(s.quote) AS width, NULLIF(position(s.quote IN doc.body), 0) - 1 AS pos
+         FROM sources s LEFT JOIN doc ON TRUE
+     ), checked AS MATERIALIZED (
+       SELECT l.memory_id, l.quote_hash, l.pos, l.width,
+              CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced'
+                   WHEN prev.body IS NULL THEN NULL
+                   -- Only a quote repeated in the old document could have lost its own occurrence.
+                   WHEN position(l.quote IN substr(prev.body, 1, l.byte_start)) = 0
+                    AND position(l.quote IN substr(prev.body, l.byte_end + 1)) = 0 THEN NULL
+                   WHEN position(l.quote IN substr(doc.body, l.pos + 2)) > 0 THEN
+                     CASE WHEN substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) THEN 'prefix'
+                          WHEN substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1)
+                          THEN 'suffix' END
+                   WHEN starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
+                                    ${lineText("substr(doc.body, 1, l.pos + l.width)")}) THEN 'displaced'
+                   WHEN starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
+                                    reverse(${lineText("substr(doc.body, l.pos + 1)")})) THEN 'displaced' END AS anchor,
+              l.byte_start, octet_length(doc.body) - prev.tail AS shifted
+         FROM located l LEFT JOIN doc ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
+             FROM documents d
+            WHERE l.anchored AND l.pos IS NOT NULL AND d.version_id = l.version_id
+              AND ${documentHashSql("d")} = l.document_hash
+              AND l.byte_end = l.byte_start + l.width
+              AND substr(convert_to(d.content, 'UTF8'), l.byte_start + 1, l.width) = l.quote
+            LIMIT 1
+         ) prev ON TRUE
+     ), target AS (
+       SELECT memory_id, quote_hash, width, anchor,
+              CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted ELSE pos END AS start_at
+         FROM checked
      )
      UPDATE memory_provenance p
-        SET version_id = $3,
-            byte_start = CASE WHEN t.found_at > 0 THEN octet_length(left(t.content, t.found_at - 1)) END,
-            byte_end = CASE WHEN t.found_at > 0 THEN octet_length(left(t.content, t.found_at - 1)) + octet_length(t.quote) END,
-            state = CASE WHEN t.found_at > 0 THEN 'live' ELSE 'stale' END,
-            reason = CASE WHEN t.found_at > 0 THEN 'reanchored' ELSE 'version_switched' END,
-            state_changed_at = CASE WHEN p.state = (CASE WHEN t.found_at > 0 THEN 'live' ELSE 'stale' END)
+        SET version_id = CASE WHEN t.anchor = 'displaced' THEN p.version_id ELSE $3 END,
+            document_hash = CASE WHEN t.anchor = 'displaced' THEN p.document_hash ELSE (SELECT document_hash FROM doc) END,
+            byte_start = CASE WHEN t.anchor = 'displaced' THEN p.byte_start ELSE t.start_at END,
+            byte_end = CASE WHEN t.anchor = 'displaced' THEN p.byte_end ELSE t.start_at + t.width END,
+            span_method = CASE WHEN t.anchor IS NOT NULL THEN 'window' WHEN t.start_at IS NOT NULL THEN 'first_match' END,
+            state = CASE WHEN t.start_at IS NOT NULL THEN 'live' ELSE 'stale' END,
+            reason = CASE WHEN t.start_at IS NOT NULL THEN 'reanchored' ELSE 'version_switched' END,
+            state_changed_at = CASE WHEN p.state = (CASE WHEN t.start_at IS NOT NULL THEN 'live' ELSE 'stale' END)
                                     THEN p.state_changed_at ELSE now() END
        FROM target t
       WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
-        AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
-    [tenant, input.entryId, input.versionId],
-  )
-  await db.query(
-    `${PROVENANCE_ANCHOR_MARK}
-     WITH doc AS (
-       SELECT d.content, ${documentHashSql("d")} AS document_hash
-         FROM documents d WHERE d.version_id = $3 ORDER BY d.created_at DESC LIMIT 1
-     ), target AS (
-       SELECT p.memory_id, p.quote_hash, o.quote, doc.content, doc.document_hash,
-              CASE WHEN p.state = 'stale' AND p.byte_start IS NULL AND o.quote IS NOT NULL
-                   THEN strpos(doc.content, o.quote) ELSE 0 END AS found_at
-         FROM memory_provenance p
-         CROSS JOIN doc
-         LEFT JOIN observations o ON o.id = p.observation_id AND o.tenant = p.tenant
-        WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.version_id = $3
-          AND p.state IN ${SUPPORTING}
-     )
-     UPDATE memory_provenance p
-        SET document_hash = t.document_hash,
-            byte_start = CASE WHEN t.found_at > 0 THEN octet_length(left(t.content, t.found_at - 1)) ELSE p.byte_start END,
-            byte_end = CASE WHEN t.found_at > 0 THEN octet_length(left(t.content, t.found_at - 1)) + octet_length(t.quote)
-                            ELSE p.byte_end END,
-            state = CASE WHEN t.found_at > 0 THEN 'live' ELSE p.state END,
-            reason = CASE WHEN t.found_at > 0 THEN 'reanchored' ELSE p.reason END,
-            state_changed_at = CASE WHEN t.found_at > 0 THEN now() ELSE p.state_changed_at END,
-            span_method = CASE WHEN p.byte_start IS NOT NULL OR t.found_at > 0 THEN 'first_match' END
-       FROM target t
-      WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact'
         AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
     [tenant, input.entryId, input.versionId],
   )

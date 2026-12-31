@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
-import { FILE_ENV } from "./file-test-support.js"
+import { FILE_ENV, fileClient } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
 // Knowledge items in the context pack (`MIRABASE_CONTEXT_KNOWLEDGE`, `recall/context-router/knowledge-facts.ts`): with
@@ -59,12 +59,12 @@ afterEach(async () => {
   opened = undefined
 })
 
-async function open(env: Readonly<Record<string, string>>): Promise<Opened> {
+async function open(env: Readonly<Record<string, string>>, extractor = distiller): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: env, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier(),
     engineOverrides: {
-      distiller,
+      distiller: extractor,
       reranker: { model: "sync", rerank: (_query, candidates) => Promise.resolve(candidates.map((candidate) => ({ index: candidate.index, score: 0.9 }))) },
     },
   })
@@ -99,6 +99,87 @@ const pack = (at: Opened, task: string, extra: Readonly<Record<string, unknown>>
 const knowledgeItems = (body: Pack): readonly Item[] => body.items.filter((item) => item.selected_by === "knowledge")
 
 describe("knowledge items in the context pack", () => {
+  test.each([
+    ["Approved plan", "first"], ["Approved plan", "last"],
+    ["Archived plan", "first"], ["Archived plan", "last"],
+    ["Approved plan", "first with intervening edit"],
+  ])("an approval follows its source when only the %s date changes (archive %s)", async (changed, order) => {
+    const old = "Ship March 3."
+    const approved = changed === "Approved plan" ? "Ship March 6." : old
+    const archived = changed === "Archived plan" ? "Ship March 7." : old
+    const statement = (quote: string) => "Approved release: " + quote
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const quote = /# Approved plan ✅\s+(Ship March [36]\.)/u.exec(event.text)?.[1]
+        const memoryFacts = quote === undefined ? [] : [{
+          id: "release", kind: "decision", statement: statement(quote), polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [{ rawEventId: event.id, quote }],
+        }]
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    // Separate the two copies into different extraction windows and retrieval passages.
+    const background = Array.from({ length: 118 }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
+    const plan = (archive: string, release: string) => {
+      const a = `# Archived plan 📝\n\n${archive}`
+      const b = `# Approved plan ✅\n\n${release}`
+      return (order === "last" ? [b, a] : [a, b]).join(`\n\n${background}\n`)
+    }
+    const path = "/decisions/release.md"
+    const original = plan(old, old)
+    const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf("# Approved"))))
+    const entry = await write(at, path, original)
+    const source = await at.fixture.admin.query(
+      "SELECT byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+    )
+    expect(source.rows).toEqual([{ byte_start: start, span_method: "window" }])
+
+    const client = fileClient(at.app, () => at.admin.token)
+    const publish = async () => {
+      while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+    }
+    const note = order === "first with intervening edit" ? "\n\nNotes." : ""
+    const interim = note ? await client.write(path, original + note) : undefined
+    if (interim) await publish()
+    const edit = await client.write(path, plan(archived, approved) + note)
+    const check = async (stage: "published" | "distilled") => {
+      const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
+      expect(ledger.rows).toEqual([{ version_id: stage === "published" ? (interim ?? edit).previous_version_id : edit.version_id }])
+      const expected = stage === "published" && approved !== old ? undefined : statement(approved)
+      const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
+      expect.soft(listed.data.map((fact) => fact.text), stage).toEqual(expected === undefined ? [] : [expected])
+      const version = { entry_id: entry, version_id: edit.version_id }
+      const body = await pack(at, "Ship March 3", { space_ids: [TREE_SPACE], budget_tokens: 8_000 })
+      if (approved !== old) {
+        expect.soft(body.items.map((item) => item.memory?.text), stage).not.toContain(statement(old))
+        expect.soft(body.rendered?.text, stage).not.toContain(statement(old))
+      }
+      for (const [query, date, memory] of [["Archived plan", archived, undefined], ["Approved plan", approved, expected]] as const) {
+        // The dates now differ. A knowledge item can show just the date without its heading.
+        const item = body.items.find((hit) => hit.text.includes(date))
+        expect.soft(item, stage).toMatchObject(version)
+        expect.soft(item?.memory?.text, stage).toBe(memory)
+
+        const input = { query, limit: 1, space_ids: [TREE_SPACE] }
+        const search = (options: { output?: "memories" } = {}) => send(at, "POST", "/v2/retrieval/search", { ...input, ...options })
+        const { data } = await ok<{ data: Item[] }>(await search())
+        expect.soft(data[0], stage).toMatchObject(version)
+        expect.soft(data[0]?.text, stage).toContain(query)
+        expect.soft(data[0]?.text, stage).toContain(date)
+        expect.soft(data[0]?.memory?.text, stage).toBe(memory)
+        const { memories } = await ok<{ memories: Memory[] }>(await search({ output: "memories" }))
+        expect.soft(memories.map((fact) => fact.text), stage).toEqual(memory === undefined ? [] : [memory])
+      }
+    }
+
+    await publish()
+    await check("published")
+    await processUntilIdle(at.fixture.engine)
+    await check("distilled")
+  })
+
   test("on: the passage becomes the fact's quote, cited by the same entry and version, with the statement and source counts", async () => {
     const at = await open(ON)
     const ids = [await write(at, "/design/cache.md", CACHE), await write(at, "/design/cache-copy.md", CACHE)]

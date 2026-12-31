@@ -7,6 +7,7 @@ import {
 } from "../dreaming/memory-index.js"
 import { memoryEvidenceEnabled } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
+import { displacedQuoteSql } from "../memory/provenance.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
 import type { MemoryContextMeter } from "../recall/memory-fusion.js"
 import { readMemoryContext } from "../recall/memory-fusion-read.js"
@@ -69,6 +70,7 @@ async function readIndexFacts(engine: Engine, auth: AuthContext, spaceId: string
     // A forget request restates what the user asked to forget; `/v2/forget-requests` lists it.
     "f.kind <> 'directive'",
     confirmedFactSql("f", "ledger"),
+    `NOT ${displacedQuoteSql("f", "e")}`,
     `NOT ${dormantMarkSql("f", "ledger")}`,
     "(claim.valid_to IS NULL OR claim.valid_to > now())",
     "(COALESCE(claim.valid_from, f.valid_from) IS NULL OR COALESCE(claim.valid_from, f.valid_from) <= now())",
