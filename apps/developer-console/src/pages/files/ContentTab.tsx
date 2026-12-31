@@ -177,8 +177,19 @@ function Failed({ error, retry, onRefused, download, size, limit }: {
   return <p className="x-f-note" role="alert">{errorText(error)} {again}</p>
 }
 
+// The picker can learn the current version after the preview opens. Only extracted text needs
+// that ID for paging. A new history result should not restart a video or download its bytes again.
+const CurrentVersion = createContext<string | undefined>(undefined)
+type ExtractedProps = Shared & { readonly label: string | undefined }
+
+function Extracted(p: ExtractedProps) {
+  const current = useContext(CurrentVersion)
+  const version = p.version ?? current
+  return <TextWindows key={version} {...p} version={version} />
+}
+
 /** The text the engine extracted, a window at a time. */
-function Extracted({ transport, entry, version, onRefused, label }: Shared & { readonly label: string | undefined }) {
+function TextWindows({ transport, entry, version, onRefused, label }: ExtractedProps) {
   const s = useStrings(FILES_STRINGS)
   const { language } = useI18n()
   const [more, setMore] = useState<{ readonly windows: readonly TextWindow[]; readonly busy: boolean; readonly error?: unknown }>({ windows: [], busy: false })
@@ -188,17 +199,20 @@ function Extracted({ transport, entry, version, onRefused, label }: Shared & { r
   if (first.now.state === "loading") return <Lines />
   if (first.now.state === "error") return <Failed error={first.now.error} retry={first.retry} onRefused={onRefused} />
   const windows = [first.now.value, ...more.windows]
+  // The current file can change between clicks. Keep reading the version that supplied the first window.
+  const pinned = version ?? first.now.value.versionId
   const last = windows[windows.length - 1] ?? first.now.value
   const shown = windows.reduce((sum, window) => sum + window.shown, 0)
   const text = windows.map((window) => window.text).join("")
   const load = () => {
     if (last.next === undefined || more.busy) return
-    setMore({ ...more, busy: true })
-    readTextWindow(transport, entry.id, version, last.next).then(
+    setMore({ windows: more.windows, busy: true })
+    readTextWindow(transport, entry.id, pinned, last.next).then(
       (window) => { setMore((now) => ({ windows: [...now.windows, window], busy: false })) },
       (error: unknown) => { setMore((now) => ({ ...now, busy: false, error })) },
     )
   }
+  if (more.error !== undefined) return <Failed error={more.error} retry={load} onRefused={onRefused} />
   if (text.trim() === "") return <p className="x-f-note" role="status">{s("f.noText")}</p>
   return (
     <>
@@ -534,14 +548,13 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
   const transport = useMemo<Transport>(() => ({ baseUrl: api.baseUrl, fetch: api.fetch }), [api])
   const kind = previewKindOf(entry)
   const current = versions.find((candidate) => candidate.current === true)
-  const shown = versions.find((candidate) => candidate.id === version) ?? current
+  const shown = version === undefined ? current : versions.find((candidate) => candidate.id === version)
   // What a version is compared with is a state the file had: a proposal in between never was one.
   const before = shown === undefined ? undefined : versions.slice(versions.indexOf(shown) + 1).find((candidate) => candidate.proposal === undefined)
-  const old = shown !== undefined && shown.id !== current?.id
-  const read = old ? shown.id : undefined
+  const old = version !== undefined && version !== current?.id
   const marks = useMarks(api, entry.id, at, mapped && !diff && (kind === "markdown" || kind === "text"))
-  const visible = useMemo(() => marks.filter((mark) => !old || mark.versionId === shown.id), [marks, old, shown])
-  const shared: Shared = { transport, entry, version: read, onRefused, download }
+  const visible = useMemo(() => marks.filter((mark) => !old || mark.versionId === version), [marks, old, version])
+  const shared: Shared = { transport, entry, version, onRefused, download }
   const format = officeFormatOf(entry.file?.media_type ?? "", entry.file?.path ?? "")
 
   let body: ReactNode
@@ -586,7 +599,9 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
         </span>
       </div>
       )}
-      <div key={`${read ?? ""}\n${String(diff)}`} className="x-f-body" data-kind={kind}>{body}</div>
+      <div key={`${version ?? ""}\n${String(diff)}`} className="x-f-body" data-kind={kind}>
+        <CurrentVersion.Provider value={current?.id}>{body}</CurrentVersion.Provider>
+      </div>
     </div>
     </Pathless.Provider>
   )

@@ -124,6 +124,8 @@ An Entry is the stable identity of a source: a file, a URL, or a piece of text. 
 
 You can access an Entry by path, by id, or through search. All access methods share the same identity, permissions, and version chain.
 
+When reading long text in parts, keep the first response's `version_id`. Pass it as `version` with each subsequent `offset` on `GET /v2/entries/{entry_id}/content?view=text`. An offset alone can point into a newer version. The console does this for you when you choose **Show more** in an extracted text preview. If the version picker advances to a newer version, the preview starts again at the beginning. A link that names a version keeps showing that version.
+
 The following `GET /v2/entries/{entry_id}` response shows an indexed Markdown file at `/notes/launch.md`.
 
 <!-- code: Response to GET /v2/entries/{entry_id} (200) -->

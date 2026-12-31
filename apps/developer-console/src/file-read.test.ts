@@ -151,14 +151,24 @@ test("readRaw reads the bytes with the served type; an error becomes an ApiError
 })
 
 test("readTextWindow and readDiff read the JSON the engine sends", async () => {
-  const windowed = recorder(() => json({ text: "abc", content_window: { offset: 0, returned_chars: 3, total_chars: 9, truncated: true, next_offset: 3 } }))
-  assert.deepEqual(await readTextWindow(windowed.transport, "ent_1", undefined, 0), { text: "abc", shown: 3, total: 9, next: 3 })
+  const windowed = recorder(() => json({ text: "abc", version_id: "ver_1", content_window: { offset: 0, returned_chars: 3, total_chars: 9, truncated: true, next_offset: 3 } }))
+  assert.deepEqual(await readTextWindow(windowed.transport, "ent_1", undefined, 0), { text: "abc", shown: 3, total: 9, next: 3, versionId: "ver_1" })
   assert.deepEqual(windowed.paths, ["/v2/entries/ent_1/content?view=text&max_chars=100000&offset=0"])
   const whole = recorder(() => json({ text: "abcd" }))
   assert.deepEqual(await readTextWindow(whole.transport, "ent_1", "ver_1", 0), { text: "abcd", shown: 4, total: 4 })
   const diff = recorder(() => json({ identical: false, unified_diff: "@@\n-a\n+b" }))
   assert.deepEqual(await readDiff(diff.transport, "ent_1", "ver_1", "ver_2"), { identical: false, unified_diff: "@@\n-a\n+b" })
   assert.deepEqual(diff.paths, ["/v2/entries/ent_1/diff?from=ver_1&to=ver_2"])
+})
+
+test("readTextWindow refuses to join unversioned windows or a different version", async () => {
+  const wrongVersion = (error: unknown) => error instanceof ApiError && error.code === "unexpected_response"
+  const missing = recorder(() => json({ text: "abc", content_window: { truncated: true, next_offset: 3 } }))
+  await assert.rejects(readTextWindow(missing.transport, "ent_1", undefined, 0), wrongVersion)
+  for (const version_id of [undefined, "", "ver_2"]) {
+    const last = recorder(() => json({ text: "def", version_id, content_window: { truncated: false } }))
+    await assert.rejects(readTextWindow(last.transport, "ent_1", "ver_1", 3), wrongVersion)
+  }
 })
 
 test("readTable and readRecognized read the engine's table and recognized-text views", async () => {

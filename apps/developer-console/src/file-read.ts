@@ -141,15 +141,23 @@ export async function readRaw(
 }
 
 /** One window of a file's extracted text. `next` is where the following window starts, when there is one. */
-export type TextWindow = { readonly text: string; readonly shown: number; readonly total: number; readonly next?: number }
+export type TextWindow = { readonly text: string; readonly shown: number; readonly total: number; readonly next?: number; readonly versionId?: string }
 
 export async function readTextWindow(transport: Transport, entryId: string, version: string | undefined, offset: number, signal?: AbortSignal): Promise<TextWindow> {
   const response = await call(transport, contentPath(entryId, { view: "text", offset, ...(version === undefined ? {} : { version }) }), { method: "GET", ...(signal === undefined ? {} : { signal }) })
-  const body = await response.json() as { text?: string; content_window?: { returned_chars: number; total_chars: number; truncated: boolean; next_offset?: number } }
+  const body = await response.json() as { text?: string; version_id?: string; content_window?: { returned_chars: number; total_chars: number; truncated: boolean; next_offset?: number } }
   const text = body.text ?? ""
   const window = body.content_window
+  const versionId = typeof body.version_id === "string" && body.version_id.trim() !== "" ? body.version_id : undefined
+  // A complete text can stand alone. Joining windows requires a version on every response.
+  const missing = versionId === undefined && (offset > 0 || window?.truncated === true)
+  const mismatch = versionId !== undefined && version !== undefined && versionId !== version
+  if (missing || mismatch) {
+    throw new ApiError(response.status, "unexpected_response", "unexpected text window version")
+  }
   return {
     text, shown: window?.returned_chars ?? text.length, total: window?.total_chars ?? text.length,
+    ...(versionId === undefined ? {} : { versionId }),
     ...(window?.truncated === true && window.next_offset !== undefined ? { next: window.next_offset } : {}),
   }
 }
