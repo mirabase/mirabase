@@ -1,7 +1,8 @@
 /**
  * Runs the scripts in orca.yaml the way Orca does, without Orca and without a model: a repository, two worktrees, and
  * one session in each. The sessions are played: this script starts the hooks that Claude Code would start.
- * README.md has the commands. Everything local is made in a temporary folder and removed at the end.
+ * With --codex, the sessions are of Codex: `init` and the setup script get the --codex that README.md asks for, and the
+ * hooks are the ones Codex would start. README.md has the commands. Everything local is made in a temporary folder and removed at the end.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+const codex = process.argv.includes("--codex");
 const { MIRABASE_API_URL: api, MIRABASE_API_KEY: adminKey, MIRABASE_TEAM } = process.env;
 const team = resolve(MIRABASE_TEAM ?? "");
 if (!api || !adminKey || !MIRABASE_TEAM || !existsSync(team)) {
@@ -49,13 +51,18 @@ function hook(name) {
 /** As Orca runs it: Bash with `set -e`, in the worktree, with the variables Orca sets. */
 function orca(name, worktree) {
   const variables = { ORCA_ROOT_PATH: main, ORCA_WORKTREE_PATH: join(work, worktree), ORCA_WORKSPACE_NAME: worktree };
-  print(run("bash", ["-c", `set -e\n${hook(name)}`], { cwd: join(work, worktree), env: { ...env, ...variables } }));
+  const script = codex ? hook(name).replace(" assign ", " assign --codex ") : hook(name);
+  const out = run("bash", ["-c", `set -e\n${script} 2>&1`], { cwd: join(work, worktree), env: { ...env, ...variables } });
+  print(out);
+  return out;
 }
 
-/** Starts the hooks that `assign` wrote for one event of Claude Code, and returns what the agent would get to read. */
-function claudeCode(worktree, event, input) {
+/** Starts the hooks that `assign` wrote for one event, and returns what the agent would get to read. */
+function session(worktree, event, input) {
   const cwd = join(work, worktree);
-  const { hooks } = JSON.parse(readFileSync(join(cwd, ".claude/settings.local.json"), "utf8"));
+  // In a worktree, Codex runs the hooks of the main checkout.
+  const settings = codex ? join(main, ".codex/hooks.json") : join(cwd, ".claude/settings.local.json");
+  const { hooks } = JSON.parse(readFileSync(settings, "utf8"));
   const stdin = JSON.stringify({ session_id: `session-${worktree}`, cwd, hook_event_name: event, ...input });
   return hooks[event].flatMap((group) => group.hooks).map(({ command }) => {
     const { status, stdout, stderr } = spawnSync("bash", ["-c", command], { cwd, env, input: stdin, encoding: "utf8" });
@@ -79,31 +86,32 @@ try {
   git(main, "commit", "-q", "-m", "Start");
   const keyFile = join(home, "admin.key");
   writeFileSync(keyFile, `${adminKey}\n`, { mode: 0o600 });
-  print(run("node", [team, "init", "--space", space, "--api-url", api, "--admin-key-file", keyFile, "--roles", "lead,worker", "--expires-days", "1", "--dir", main]));
+  print(run("node", [team, "init", "--space", space, "--api-url", api, "--admin-key-file", keyFile, "--roles", "lead,worker", "--expires-days", "1", "--dir", main, ...(codex ? ["--codex"] : [])]));
 
   const worktrees = ["fix-total", "add-tax"];
   for (const name of worktrees) {
     step(`Orca creates the worktree ${name} and runs scripts.setup`);
     git(main, "worktree", "add", "-q", join(work, name));
-    orca("setup", name);
+    const said = orca("setup", name);
+    if (codex) expect(!said.includes("no Mirabase hooks"), `Codex has its hooks in ${name}`);
   }
 
   step("A session in fix-total edits a file and stops");
-  claudeCode("fix-total", "SessionStart", { source: "startup" });
+  session("fix-total", "SessionStart", { source: "startup" });
   const file = join(work, "fix-total/checkout.js");
   const edit = { tool_name: "Write", tool_input: { file_path: file, content: "" } };
-  claudeCode("fix-total", "PreToolUse", edit);
+  session("fix-total", "PreToolUse", edit);
   writeFileSync(file, "export const total = (items) => items.reduce((sum, { price }) => sum + price, 0);\n");
-  claudeCode("fix-total", "PostToolUse", { ...edit, tool_response: {} });
+  session("fix-total", "PostToolUse", { ...edit, tool_response: {} });
   const transcript = join(home, "fix-total.jsonl");
   writeFileSync(transcript, [
     { type: "user", message: { role: "user", content: "Fix the total." } },
     { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "The total adds up the prices now." }] } },
   ].map((line) => JSON.stringify({ sessionId: "session-fix-total", ...line })).join("\n"));
-  claudeCode("fix-total", "Stop", { transcript_path: transcript });
+  session("fix-total", "Stop", { transcript_path: transcript });
 
   step("A session in add-tax starts. This is what its agent reads first");
-  const context = claudeCode("add-tax", "SessionStart", { source: "startup" });
+  const context = session("add-tax", "SessionStart", { source: "startup" });
   print(context);
   console.log();
   expect(context.includes("worker@add-tax"), "the session knows its own name, worker@add-tax");

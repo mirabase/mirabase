@@ -2,7 +2,7 @@
 # Key by key: https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/orca-yaml.mdx
 scripts:
   # Runs in each new worktree. Somebody without the script gets a line of text and a worktree that works as before.
-  # Add --codex to the assign line when Codex works in the worktrees too.
+  # When Codex works in the worktrees too, add --codex to the assign line, and to init in the main checkout (README.md).
   setup: |
     MIRABASE_TEAM="${MIRABASE_TEAM:-$HOME/.local/share/mirabase-skills/bin/mirabase-team.mjs}"
     if [ -f "$MIRABASE_TEAM" ]; then

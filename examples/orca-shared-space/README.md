@@ -4,7 +4,7 @@
 [orca.yaml](orca.yaml) in this folder, each new worktree joins one Mirabase Space before its agent starts. The agent then
 begins with the handoffs of the others, and what it writes carries its role.
 
-The work is done by [`mirabase-team`](https://github.com/mirabase/skills#several-agents-on-one-project), a script without
+The work is done by [`mirabase-team`](https://github.com/mirabase/skills#several-agents-in-roles), a script without
 dependencies that also sets up the hooks of Claude Code and Codex.
 
 ## See it run, without Orca
@@ -30,7 +30,8 @@ starting the hooks that Claude Code would start, and prints what the second agen
 - checkout.js (edited 1 time)
 ```
 
-It checks each step and stops at the first one that fails. It uses an empty home folder, so your own settings are not
+It checks each step and stops at the first one that fails. With `--codex` at the end, it does the same with the hooks of
+Codex. It uses an empty home folder, so your own settings are not
 read or changed. A Space named `ext:orca-example-…` stays on the starter. Its two keys end after a day.
 
 **What was not run:** the Orca app, and a real Claude Code or Codex session. The names of the `orca.yaml` keys, the
@@ -53,6 +54,7 @@ variables and the order of the steps come from Orca's documentation and source o
    The file holds an administrator's key and nothing else, and only you can read it (`chmod 600`). For the starter, that
    is the key in `MIRABASE_API_KEY` after the `eval` above:
    `(umask 077; mkdir -p ~/.config/mirabase; printf '%s\n' "$MIRABASE_API_KEY" > ~/.config/mirabase/admin.key)`.
+   If you use Codex, add `--codex`: in a worktree, Codex runs only the hooks of the main checkout.
    For Mirabase Cloud, leave out `--api-url` and use a key that an Owner or Admin made in the
    [console](https://console.mirabase.io) with all capabilities. Setup does not need the file later: delete it, or keep
    it for `rotate` and `revoke`.
@@ -73,8 +75,11 @@ folder in `/handoffs/` tells the worktrees apart. A `worker` changes files that 
 
 ## Good to know
 
-- **Codex.** Add `--codex` to the `assign` line, and start Codex with
-  `node ~/.local/share/mirabase-skills/bin/mirabase-team.mjs run -- codex`, so that it gets the key.
+- **Codex.** Add `--codex` in two places: to `init` in step 2, and to the `assign` line in `orca.yaml`. Without the first,
+  Codex runs no Mirabase hooks in a worktree, and its agent gets no handoffs. Codex asks once whether you trust the hooks.
+  They find the key by themselves, but the `mira.*` tools take it from the environment. For the tools, open a terminal in
+  the worktree instead of letting Orca start Codex, and run
+  `node ~/.local/share/mirabase-skills/bin/mirabase-team.mjs run -- codex` there.
 - **Is `assign` needed?** For Claude Code with the Mirabase plugin, not strictly: once the main checkout has joined, a
   worktree joins in its first session. With `assign`, the MCP entry is there before the agent starts, it works without the
   plugin, and it can set up Codex.
@@ -85,7 +90,8 @@ folder in `/handoffs/` tells the worktrees apart. A `worker` changes files that 
   has one too, turn that one off for this repository in Project Settings → MCP servers. Otherwise an agent can write with
   the key from Orca's list instead of its role's.
 - **Removing a worktree.** `scripts.archive` takes the folder off this computer's list of joined folders and tells the
-  Space that nobody edits its files any more. Orca reads this script from the main checkout. Without it nothing breaks,
+  Space that nobody edits its files any more. Orca reads this script from the main checkout. Orca's own command line runs it only when you add
+  `--run-hooks` to `orca worktree rm`. Without it nothing breaks,
   but the list keeps folders that are gone. What the agent wrote stays in the Space.
 - **Folder workspaces** in Orca are not git worktrees. This example is for worktrees.
 - **Ending access.** `mirabase-team revoke --role worker --admin-key-file <file>` in the main checkout ends the key for all
