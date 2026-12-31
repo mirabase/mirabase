@@ -29,7 +29,7 @@ import { recordProductEvent } from "../../hosted-seam/ports.js"
 import { mcpClientName } from "./client-identity.js"
 import { registerMcpTransport, type McpResponseExtras } from "./register.js"
 import { readSavedSpace } from "./saved-space.js"
-import { isOnlySpace, readSpaceDirectory, spaceDirectoryLines, type SpaceDirectory } from "./space-directory.js"
+import { isOnlySpace, readHasSpaces, readSpaceDirectory, spaceDirectoryLines, type SpaceDirectory } from "./space-directory.js"
 
 export { METADATA_SCOPE_MCP_TOOLS } from "./developer-tools.js"
 
@@ -323,6 +323,7 @@ export function registerDeveloperMcpRoutes(
   // What a tool knows about this request beyond its arguments: the edition's console, and how many items the library has
   // (to tell an empty library from a miss).
   const libraryCounts = (auth: AuthContext, spaceIds?: readonly string[]) => readLibraryCounts(audit, auth, spaceIds)
+  const hasSpaces = (auth: AuthContext) => readHasSpaces(audit, auth)
   // Where a save went, for its receipt.
   const spaceOf = (auth: AuthContext, ref: string) => readSavedSpace(audit, auth, ref)
   const fullCatalog = (toolsets: readonly DeveloperMcpToolset[] | undefined, source: Request): McpToolCatalog<string> => ({
@@ -368,7 +369,7 @@ export function registerDeveloperMcpRoutes(
             const tool = leanMcpTool(call.name, lanes)
             if (tool === undefined) return rpcError(call.id, { code: -32_601, message: `Unknown tool: ${call.name}` })
             await recordAccessEvent(audit, auth, { action: call.name, resourceKind: "tool" })
-            return tool.call({ id: call.id, app, source, auth, guide, libraryCounts, spaceOf }, call.arguments, mcpProtocolFeatures(call.protocolVersion))
+            return tool.call({ id: call.id, app, source, auth, guide, libraryCounts, hasSpaces, spaceOf }, call.arguments, mcpProtocolFeatures(call.protocolVersion))
           }, leanInstructions, undefined, protocolVersion, readResource)
         }
         const { toolsets, omitted } = listedToolsets(path, auth, source, features, defaults)
@@ -376,7 +377,7 @@ export function registerDeveloperMcpRoutes(
           const tool = developerMcpTool(call.name, lanes, features)
           if (tool === undefined) return rpcError(call.id, { code: -32_601, message: `Unknown tool: ${call.name}` })
           await recordAccessEvent(audit, auth, { action: call.name, resourceKind: "tool" })
-          return tool.call({ id: call.id, app, source, auth, guide, libraryCounts, spaceOf }, call.arguments, mcpProtocolFeatures(call.protocolVersion))
+          return tool.call({ id: call.id, app, source, auth, guide, libraryCounts, hasSpaces, spaceOf }, call.arguments, mcpProtocolFeatures(call.protocolVersion))
         }, developerMcpInstructions(lanes, features, toolsets, omitted, directory), undefined, protocolVersion, resources === undefined ? undefined : readResource)
       },
       negotiation: DEVELOPER_MCP_NEGOTIATION,

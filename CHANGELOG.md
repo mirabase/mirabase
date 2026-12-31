@@ -70,6 +70,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- MCP: a connection that can use no Space is told so. `mira_list_spaces` answered only `No Spaces.`, and `mira.whoami`
+  called the library empty. Both now return the hint `no_spaces`: the sign-in or key was accepted, and the user can ask the
+  owner of the Space for access or connect with the account that has it. A `query` that matches none of the connection's
+  Spaces says that instead, and a list that could not be read is an error, not an empty list. `spaces` and `truncated` are
+  unchanged.
 - MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
   where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
 - MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and

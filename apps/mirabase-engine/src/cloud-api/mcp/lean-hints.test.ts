@@ -4,7 +4,7 @@ import type { AuthContext } from "../../access/auth/index.js"
 import { routeOf } from "../../contracts/console-links.js"
 import { COMPACT_HEADER } from "../../recall/context-router/compact-render.js"
 import type { AgentGuideEdition, LibraryCounts } from "./agent-guide.js"
-import { HINT_PREFIX, makeHint, renderHintLine, tryAsking } from "./agent-guide.js"
+import { HINT_PREFIX, makeHint, noSpacesHint, renderHintLine, tryAsking } from "./agent-guide.js"
 import { developerMcpTool, keptPreview } from "./developer-tools.js"
 import { leanMcpTool } from "./lean-tools.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
@@ -76,6 +76,70 @@ describe("mira_search with a memory view", () => {
     const result = await run("mira_search", { query: "reports" }, context(retrieval({ memory_for_task: memoryView }), { ...ZERO, items: 3 }))
     expect(hintLines(result.lines)).toHaveLength(0)
     expect(result.structured?.["searched"]).toEqual(["fast"])
+  })
+})
+
+describe("a connection that can use no Space", () => {
+  const SPACES = "/v2/spaces"
+  const none: Routes = { [SPACES]: () => ({ data: [] }) }
+  const limitedAuth = (): AuthContext => {
+    const base = auth()
+    return { ...base, api_key: { ...base.api_key, allowed_space_ids: ["col_chosen"] } } as unknown as AuthContext
+  }
+  const whoami = async (ctx: CloudMcpResourceContext): Promise<Record<string, unknown> | undefined> => {
+    const tool = developerMcpTool("mira.whoami", LANES)
+    if (tool === undefined) throw new Error("mira.whoami")
+    return (await tool.call(ctx, {}, PROTOCOL) as unknown as { result: Result }).result.structuredContent
+  }
+  const who: Routes = { "/v2/whoami": () => ({ tenant_id: "t", principal: { id: "p" }, effective_capabilities: ["knowledge:read"] }) }
+
+  test.each([{}, { query: "col_named" }])("the list says the connection works, what the person can do, and that the agent stops (%j)", async (args) => {
+    const result = await run("mira_list_spaces", args, context(none, ZERO))
+    expect(result.structured).toEqual({ spaces: [], truncated: false, hint: noSpacesHint(false) })
+    expect(result.lines).toHaveLength(2)
+    expect(result.lines[0]).toBe(renderHintLine(noSpacesHint(false)))
+    expect(result.lines[1]).toContain("The sign-in or key works, but this connection can use no Space here.")
+    expect(result.lines[1]).toContain("do not switch accounts, create a Space or retry unless the user asks")
+    // Neither confirms nor denies the Space that was asked for.
+    expect(result.text).not.toContain("col_named")
+    expect(result.lines[1]).toContain("does not tell whether a Space the user named exists")
+  })
+
+  test("a connection limited to chosen Spaces is told that another one has to be chosen", async () => {
+    const result = await run("mira_list_spaces", {}, context(none, ZERO, limitedAuth()))
+    expect(hintOf(result.lines[0]).say).toEqual(noSpacesHint(true).say)
+    expect(noSpacesHint(true).say.en).toContain("connect again and choose it")
+    expect(noSpacesHint(false).say.en).not.toContain("connect again")
+  })
+
+  test("blocked writes stay in the structured result", async () => {
+    const result = await run("mira_list_spaces", {}, context(none, ZERO, auth({ blocked: "connection_read_only" })))
+    expect(result.structured).toMatchObject({ spaces: [], writes_blocked: "connection_read_only", hint: { code: "no_spaces" } })
+  })
+
+  test("a query that matches nothing says so, and does not say there are no Spaces", async () => {
+    const some: Routes = { [SPACES]: () => ({ data: [{ id: "col_a", name: "Plain", access_role: "owner", is_default: true }] }) }
+    const result = await run("mira_list_spaces", { query: "zzz" }, context(some, ZERO))
+    expect(result.text).toBe("No Space matches this query (searched the 1 this connection can use). Call mira_list_spaces without query to see them.")
+    expect(result.structured).toEqual({ spaces: [], truncated: false })
+  })
+
+  test("a list that could not be read is a failure, not an empty list", async () => {
+    const call = async (routes: Routes) => JSON.stringify(await leanMcpTool("mira_list_spaces", LANES)?.call(context(routes, ZERO), {}, PROTOCOL))
+    const refused = await call({})
+    expect(refused).toContain("\"isError\":true")
+    const malformed = await call({ [SPACES]: () => ({}) })
+    expect(malformed).toContain("\"error\":")
+    for (const text of [refused, malformed]) expect(text).not.toMatch(/no_spaces|No Spaces/u)
+  })
+
+  test("mira.whoami says it too, instead of calling the library empty; with a Space, or an unread list, it does not", async () => {
+    const asked = (hasSpaces: boolean | undefined, authContext = auth()) => whoami({ ...context(who, ZERO, authContext), hasSpaces: async () => hasSpaces })
+    expect(await asked(false)).toMatchObject({ principal: { id: "p" }, hint: noSpacesHint(false) })
+    expect(await asked(false, auth({ capabilities: ["knowledge:read"] }))).toMatchObject({ hint: { code: "no_spaces" } })
+    expect(await asked(false, limitedAuth())).toMatchObject({ hint: noSpacesHint(true) })
+    expect(await asked(true)).toMatchObject({ hint: { code: "getting_started" } })
+    expect(await asked(undefined)).toMatchObject({ hint: { code: "getting_started" } })
   })
 })
 
