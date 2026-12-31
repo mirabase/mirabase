@@ -65,6 +65,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
+  out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
+  memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.
 - Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
   longer looks up claim dates and superseded memories for every fact in the Space.
 - `GET /v2/memories` no longer runs into its 5-second limit (`504 deadline_exceeded`) in accounts with tens of thousands

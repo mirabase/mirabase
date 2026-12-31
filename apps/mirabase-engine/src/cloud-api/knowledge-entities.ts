@@ -9,7 +9,7 @@ import { KNOWLEDGE_COUNT_CAP } from "../knowledge/model.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { readEntryPaths } from "../paths/resolve.js"
 import { bounded } from "./knowledge-view.js"
-import { visibleFactRowsSql } from "./memory-view.js"
+import { visibleFactGroupRowsSql, visibleFactRowsSql } from "./memory-view.js"
 
 /**
  * Entities of the knowledge layer.
@@ -112,7 +112,7 @@ export async function listKnowledgeEntities(engine: Engine, auth: AuthContext, s
   readonly capped: boolean
 }> {
   const params: unknown[] = []
-  const visible = visibleFactRowsSql(params, auth, { spaceId })
+  const visible = visibleFactGroupRowsSql(params, auth, spaceId)
   const tenant = `$${String(params.push(auth.tenant_id))}`
   const rows = await bounded(engine, auth, async (tx: Queryable) => (await tx.query<EntityRow>(
     `/* knowledge-entities */ SELECT en.id, en.entity_type, min(m.surface_text) AS name, count(DISTINCT vis.id)::int AS facts,
@@ -120,7 +120,7 @@ export async function listKnowledgeEntities(engine: Engine, auth: AuthContext, s
        FROM (${visible}) AS vis
        JOIN claims AS c ON c.tenant = ${tenant} AND c.source_fact_id = vis.id AND ${OPEN_TYPED}
        ${CLAIM_MENTIONS}
-      WHERE ${COUNTED}
+      WHERE vis.cell = 'project' AND vis.status IN ('confirmed', 'candidate')
       GROUP BY en.id, en.entity_type
       ORDER BY count(DISTINCT vis.id) DESC, min(m.surface_text), en.id
       LIMIT ${String(KNOWLEDGE_COUNT_CAP + 1)}`,
