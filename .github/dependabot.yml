@@ -133,6 +133,7 @@ updates:
       - /integrations/python/openai-agents
       - /integrations/python/pydantic-ai
       - /examples/core-loop
+      - /examples/fastmcp-team-context
       - /examples/langgraph-to-openai-agents
       - /examples/research-assistant
     schedule:

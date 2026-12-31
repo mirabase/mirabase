@@ -859,6 +859,20 @@ jobs:
           node integrations/scripts/sdk.mjs
           pnpm -C examples --filter example-open-multi-agent install
           pnpm -C examples/open-multi-agent test:engine
+      # Two keys, one that can only read, through one FastMCP server that holds neither.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.7"
+      - name: The FastMCP team server in examples/ (each caller keeps its own permissions)
+        env:
+          MIRABASE_IMAGE: mirabase-engine:ci
+        run: |
+          set -euo pipefail
+          ./scripts/self-host.sh agent --starter --space ext:release-team --name release-writer
+          ./scripts/self-host.sh agent --starter --space ext:release-team --name release-reader --read-only
+          . ~/.config/mirabase/agent-release-writer.env && export WRITER_KEY="$AGENT_KEY"
+          . ~/.config/mirabase/agent-release-reader.env && export READER_KEY="$AGENT_KEY"
+          cd examples/fastmcp-team-context && uv run --locked test_server.py
       - name: Remove the starter
         if: always()
         run: docker compose -f compose.quickstart.yml down -v

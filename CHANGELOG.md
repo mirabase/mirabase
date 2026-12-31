@@ -45,6 +45,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
 - Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
   `If-Match`, and checks whether a task was lost. It uses no model.
+- Examples: `examples/fastmcp-team-context` puts a FastMCP server in front of a self-hosted Mirabase and adds two team
+  tools. Each client's own key passes through, so a read-only client gets the new release date and Mirabase refuses
+  its change.
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Python integrations: the unpublished `mirabase-haystack` package adds `MirabaseRetriever`, which returns cited passages as Haystack `Document`s ([guide](docs/integrations/haystack.md), #421).
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
