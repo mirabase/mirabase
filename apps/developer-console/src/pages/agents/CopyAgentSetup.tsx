@@ -1,12 +1,14 @@
-import { useId, useState } from "react"
+import { useContext, useId, useState } from "react"
 
 import skill from "../../../../../integrations/mcp/skills/mirabase/SKILL.md?raw"
 import { agentPrompt, projectMemoryConsent } from "../../agent-prompt.ts"
+import { keyVariable, readKeyCommand } from "../../key-env.ts"
 import type { McpToolChoice } from "../../mcp-toolsets.ts"
 import type { Space } from "../../api.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { notify } from "../../shell/notices.tsx"
 import { copyText } from "../../x/copy.ts"
+import { CopiedContext, NamedCode } from "./connect-parts.tsx"
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 
 type Props = {
@@ -20,10 +22,11 @@ type Props = {
   readonly canWrite?: boolean
 }
 
-/** No token prop. Copying setup instructions cannot dismiss the one-time key warning. */
+/** No token prop. Copying setup instructions cannot dismiss the one-time key warning, and brings it back after the key was copied. */
 export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client, tools, method = "key", canWrite = false }: Props) {
   const { language } = useI18n()
   const s = useStrings(CONNECT_STRINGS)
+  const copiedText = useContext(CopiedContext)
   const id = useId()
   const [picked, setPicked] = useState("")
   const [optIn, setOptIn] = useState<string>()
@@ -34,10 +37,16 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
   const label = spaces?.find((space) => space.id === target)?.name || target
   const mayRemember = supported && canWrite && target !== undefined
   const projectMemory = mayRemember && optIn === target
-  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, expectedKeyId, client, tools, skill, projectMemory })
+  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, spaceName: label, expectedKeyId, client, tools, skill, projectMemory })
   const copied = result?.text === prompt ? result.ok : undefined
   return (
     <section className="x-con-prompt">
+      {method === "key" && (
+        <>
+          <NamedCode label={s("prompt.setKey")} code={readKeyCommand(keyVariable(expectedKeyId))} />
+          <p className="x-con-text">{s("prompt.setKeyHint")}</p>
+        </>
+      )}
       <p>{s("prompt.paste")}</p>
       <p className="x-con-text">{s(method === "key" ? "prompt.secret" : "prompt.browser")} {supported && s("prompt.skill")}</p>
       {canChoose && (
@@ -59,7 +68,7 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
         <p className="x-con-text" role="status">{projectMemoryConsent(language, label ?? target)}</p>
       )}
       <button type="button" className="x-button" onClick={() => {
-        void copyText(prompt, "text", { notify, language }).then((ok) => { setResult({ text: prompt, ok }) })
+        void copyText(prompt, "text", { notify, language }).then((ok) => { setResult({ text: prompt, ok }); if (ok) copiedText(prompt) })
       }}><i className="x-icon" data-icon="copy" data-size="12" aria-hidden="true" />{s("prompt.copy")}</button>
       {copied !== undefined && <p className="x-con-hint" role="status">{s(copied ? "prompt.copied" : "prompt.fallback")}</p>}
       <details key={copied === false ? "fallback" : "preview"} open={copied === false}>

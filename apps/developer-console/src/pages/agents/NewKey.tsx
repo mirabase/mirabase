@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 
 import { createAccessApi, type AccessKey } from "../../access-api.ts"
 import { CAPABILITIES, isAwaitingApproval, KEY_REVEAL_FEATURE, managesTeam, type IssuedKey, type Space } from "../../api.ts"
+import { connectModeOf } from "../../connect-clients.ts"
 import { filterSpaces, MAX_KEY_SPACES, SPACE_SEARCH_FROM } from "../../connect-agent.ts"
 import { htmlLang, lookup, useI18n, useStrings } from "../../i18n.ts"
 import { draftIsValid } from "../../metadata-scope.ts"
@@ -16,10 +17,12 @@ import { Skeleton } from "../../ui.tsx"
 import { isComposing } from "../../x/composing.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { Inspector, useMayLeave } from "../../x/Inspector.tsx"
+import { useAddress } from "../../x/open.ts"
 import { RadioGroup } from "../../x/RadioGroup.tsx"
 import { phoneNow } from "../../x/use-phone.ts"
 import { newKeyInput } from "../KeyPanels.tsx"
 import { emptyScopeRow, scopeDraft, ScopeFields, scopeOfRows, ScopeSummary, type ScopeRow } from "../KeyScope.tsx"
+import { connectPatch } from "./address.ts"
 import { accessText, CopiedContext, CreatedMeta, KeyWarning, OpenDocs, Secret, useKeyShownOnce } from "./connect-parts.tsx"
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { NewKeyProps } from "./contract.ts"
@@ -39,6 +42,7 @@ export function NewKey(props: NewKeyProps) {
   const { api, session, features, spaceId, replace, from, onClose, onIssued } = props
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
+  const { set } = useAddress()
   const allowed = managesTeam(session)
   const baseId = replace ?? from
   const [base, setBase] = useState<Base>({ state: baseId === undefined || !allowed ? "none" : "reading" })
@@ -84,6 +88,9 @@ export function NewKey(props: NewKeyProps) {
         ? <div aria-busy="true"><Skeleton height={28} /><Skeleton height={120} /></div>
         : (
           <>
+            {baseId === undefined && connectModeOf(api.baseUrl) === "cloud" && (
+              <p className="x-con-text">{s("newKey.signIn")} <button type="button" className="x-link" onClick={() => { set(connectPatch("1")) }}>{s("newKey.signInOpen")}</button></p>
+            )}
             {key !== undefined && replace !== undefined && <p className="x-con-text">{s("form.replace")}</p>}
             {base.state === "missing" && <p className="x-con-text" role="status">{s(base.cut ? "form.notListed" : "form.notFound")}</p>}
             {base.state === "failed" && (
@@ -127,7 +134,7 @@ function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProp
         {box(
           <>
             <KeyWarning />
-            <Secret key={issued.id} token={issued.token} again={issued.revealable === true} />
+            <Secret key={issued.id} keyId={issued.id} token={issued.token} again={issued.revealable === true} />
             {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
             {issued.token !== undefined && (
               <FirstCall

@@ -17,6 +17,7 @@ import {
 import { AGENT_CLIENT_IDS, connectClient, connectGuide, localText, mcpAddress, type ConnectClient, type ConnectMode, type LocalText } from "../../connect-clients.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { browserStorage, MCP_TOOL_TOKENS_K, mcpToolChoices, mcpUrl, readMcpToolChoice, rememberMcpToolChoice, type McpToolChoice } from "../../mcp-toolsets.ts"
+import { keyVariable } from "../../key-env.ts"
 import { keyStamp, QUICKSTART_CAPABILITIES, QUICKSTART_KEY_DAYS } from "../../onboarding.ts"
 import { agentSetup } from "../../snippets.ts"
 import { loadSpaces, useSpaces } from "../../space-store.ts"
@@ -152,7 +153,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   if (shown !== undefined) {
     // A request made with the key was seen: it is in use.
     const openAgent: typeof onOpenAgent = (what) => { kept.release(shown.token); onOpenAgent(what) }
-    const setup = client === undefined || shown.token === undefined ? undefined : agentSetup(client.id, { url: keyUrl(client), auth: "key", name: shown.name })
+    const setup = client === undefined || shown.token === undefined ? undefined : agentSetup(client.id, { url: keyUrl(client), auth: "key", variable: keyVariable(shown.keyId) })
     const supportsPrompt = client === undefined || PROMPT_CLIENTS.has(client.id)
     return (
       <CopiedContext value={kept.copied}>
@@ -169,7 +170,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
           {panel(
             <>
               <KeyWarning />
-              <Secret key={shown.keyId} token={shown.token} again={shown.revealable} />
+              <Secret key={shown.keyId} keyId={shown.keyId} token={shown.token} again={shown.revealable} />
               {shown.personal && start !== "code" && <p className="x-con-text">{t("connectAgent.personal")}</p>}
               {awaiting && <p className="x-con-note">{t("approval.pending")}</p>}
               {shown.token !== undefined && start === "code" && (
@@ -253,19 +254,22 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   const promptForSignIn = signIn && !withKey && start !== "code" && (client === undefined || PROMPT_CLIENTS.has(client.id))
   const setMethodTo = (next: ConnectMethod) => { setWriteGrant(undefined); setMethod({ start, method: next }); setFailed(undefined) }
 
+  // Sign-in leads where there is one: a key is offered after its steps. The key keeps the buttons' focus as they move.
+  const otherMethods = allowKey && methods?.key !== false && (
+    <div className="x-con-methods" key="methods">
+      {methods?.oauth && methods.key && (
+        <button type="button" className="x-button" disabled={busy} onClick={() => { setMethodTo(withKey ? "oauth" : "key") }}>{s(withKey ? "useSignIn" : "useKey")}</button>
+      )}
+      <button type="button" className="x-link" disabled={busy} onClick={() => { set(newKeyPatch()) }}>{s("manual.key")}</button>
+    </div>
+  )
+
   return (
     <Inspector icon="agent" title={s("title")} foot={<div className="x-con-foot"><OpenDocs path={start === "code" ? "/quickstart" : "/agents"} /></div>}>
       {panel(
         <>
           {!allowKey && (!signIn || start === "code" || start === "other") && <p className="x-con-note">{s("keysDenied")}</p>}
-          {allowKey && methods?.key !== false && (
-            <div className="x-con-methods">
-              {methods?.oauth && methods.key && (
-                <button type="button" className="x-button" disabled={busy} onClick={() => { setMethodTo(withKey ? "oauth" : "key") }}>{s(withKey ? "useSignIn" : "useKey")}</button>
-              )}
-              <button type="button" className="x-link" disabled={busy} onClick={() => { set(newKeyPatch()) }}>{s("manual.key")}</button>
-            </div>
-          )}
+          {chosen !== "oauth" && otherMethods}
           {withKey && (start === "other" || start === "1") && (
             <details className="x-con-existing">
               <summary>{s("existing.key")}</summary>
@@ -306,6 +310,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
           {client !== undefined && methods !== undefined && chosen === "oauth" && (
             <SignInStep client={client} apiUrl={apiUrl} />
           )}
+          {chosen === "oauth" && otherMethods}
 
           {client !== undefined && methods !== undefined && withKey && (
             <>

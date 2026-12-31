@@ -107,6 +107,18 @@ test("with sign-in every client gets the address alone, and the entry is not spe
   }
 })
 
+test("sign-in leads and the key is the fallback below its steps", async () => {
+  for (const start of ["1", "codex", "claude"]) {
+    const { host } = await open({ start, signIn: true })
+    const page = text(host)
+    const fallback = page.indexOf("Use an API key instead")
+    assert.ok(fallback > page.indexOf("Choose a client"), start)
+    assert.ok(fallback > page.indexOf("https://api.test/mcp"), start)
+    await click(control("Use an API key instead", host))
+    assert.ok(text(host).indexOf("Sign in instead") < text(host).indexOf("Choose a client"), start)
+  }
+})
+
 test("a client that signs in may use a key instead, and go back; ChatGPT has no key", async () => {
   const { host } = await open({ start: "cursor", signIn: true })
   await click(control("Use an API key instead", host))
@@ -135,7 +147,7 @@ test("a key for one client: named after it, for the Space in view, reading unles
   assert.equal(host.innerHTML.includes(TOKEN), false)
   assert.equal(has("Remember project decisions automatically", host), false)
   await click(control("Copy prompt for your agent", host))
-  assert.match(copied[0] ?? "", /--auth key --host claude-code/u)
+  assert.match(copied[0] ?? "", /claude mcp add .*\n.*'Authorization: Bearer \$\{MIRABASE_AUTH_NEW\}'/u)
   assert.equal(String(copied[0]).includes(TOKEN), false)
   assert.match(text(host), /CreatedReads Docs/u)
   assert.doesNotMatch(text(host), /Expires/u, "no date is claimed for a key that was made without one")
@@ -165,7 +177,7 @@ for (const start of ["claude-code", "codex", "cursor", "vscode", "windsurf", "ot
     assert.equal(host.innerHTML.includes(TOKEN), false)
     assert.doesNotMatch(text(manual), /\.zshrc|\.bashrc/u)
     if (start === "claude-code" || start === "codex") {
-      assert.match(snippet, /read -rs MIRABASE_KEY_/u)
+      assert.match(snippet, /read -rs MIRABASE_AUTH_NEW /u)
       assert.match(text(manual), /Bash or Zsh/u)
     } else if (start === "claude") {
       assert.match(snippet, /\/mcp\/lean$/u)
@@ -475,6 +487,6 @@ test("memory consent guidance follows the Space, client and sign-in method", asy
   assert.doesNotMatch(text(next.host), /Limit access to read-only|I opt in/u)
   await click(next.host.querySelector(".x-con-prompt input[type=checkbox]")!)
   await click(control("Copy prompt for your agent", next.host))
-  assert.match(copied.at(-1)!, /select only “design”/u)
+  assert.match(copied.at(-1)!, /select only “Design \(design\)”/u)
   assert.doesNotMatch(copied.at(-1)!, /col_1/u)
 })

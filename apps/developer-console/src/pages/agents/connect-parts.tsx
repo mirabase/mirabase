@@ -28,8 +28,9 @@ export const CopiedContext = createContext<(text: string) => void>(() => undefin
 
 /**
  * Holds a panel while leaving it would lose a key: one is being made, or one is on screen that is not shown again and
- * was not copied. `again`: an Owner or Admin can show it later, so nothing is lost. `copied` hears each text copied;
- * only copying the key itself counts. `release` lets the panel go: Done says that the person has the key.
+ * is not on the clipboard. `again`: an Owner or Admin can show it later, so nothing is lost. `copied` hears each text
+ * copied: the key lets the panel go, and any other text holds it again, for it took the key's place on the clipboard.
+ * `release` lets the panel go for good: Done says that the person has the key.
  */
 export function useKeyShownOnce({ token, again = false, making }: { readonly token: string | undefined; readonly again?: boolean | undefined; readonly making: boolean }): {
   readonly copied: (text: string) => void; readonly release: (token: string | undefined) => void
@@ -40,7 +41,7 @@ export function useKeyShownOnce({ token, again = false, making }: { readonly tok
   const release = (known: string | undefined) => { now.current = known; setSafe(known) }
   useMayLeave(() => making || (token !== undefined && !again && now.current !== token))
   useUnsavedWork(making || (token !== undefined && !again && safe !== token))
-  return { release, copied: (text) => { if (token !== undefined && text === token) release(token) } }
+  return { release, copied: (text) => { if (token !== undefined) release(text === token ? token : undefined) } }
 }
 
 /** Why the panel's foot asks `Keep editing | Discard`: said while the question is there. */
@@ -64,12 +65,12 @@ export function Step({ n, title, copy, children }: { readonly n: number; readonl
   )
 }
 
-export function CopyCode({ value, what }: { readonly value: string; readonly what: string }) {
+export function CopyCode({ value, what, onCopied }: { readonly value: string; readonly what: string; readonly onCopied?: (() => void) | undefined }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
   const copied = useContext(CopiedContext)
   return (
-    <button type="button" className="x-con-copy" aria-label={s("copyOf", { what })} onClick={() => { void copyText(value, "text", { notify, language }).then((done) => { if (done) copied(value) }) }}>
+    <button type="button" className="x-con-copy" aria-label={s("copyOf", { what })} onClick={() => { void copyText(value, "text", { notify, language }).then((done) => { if (done) { copied(value); onCopied?.() } }) }}>
       <i className="x-icon" data-icon="copy" data-size="12" aria-hidden="true" />{t("common.copy")}
     </button>
   )
@@ -94,11 +95,12 @@ export function NamedCode({ code, label }: { readonly code: string; readonly lab
  * The key, while its panel is open: it is in no store, no storage and no address, and it is gone with the panel. It
  * takes the focus, for the button that made it is no longer there.
  */
-export function Secret({ token, again = false }: { readonly token: string | undefined; readonly again?: boolean }) {
+export function Secret({ token, keyId, again = false }: { readonly token: string | undefined; readonly keyId: string; readonly again?: boolean }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t } = useI18n()
   const { revealed, display, toggle } = useMaskedKey(token)
   const box = useRef<HTMLDivElement>(null)
+  const [onClipboard, setOnClipboard] = useState(false)
   useEffect(() => { box.current?.focus() }, [])
   const lead = token === undefined ? t("keys.tokenMissing") : s(again ? "secret.again" : "secret.once")
   return (
@@ -108,9 +110,12 @@ export function Secret({ token, again = false }: { readonly token: string | unde
         <div className="x-con-secret-box">
           <code tabIndex={0} role="region" aria-label={s("secret")}>{display}</code>
           <button type="button" className="x-con-copy" aria-pressed={revealed} onClick={toggle}>{s(revealed ? "secret.hide" : "secret.show")}</button>
-          <CopyCode value={token} what={s("secret")} />
+          <CopyCode value={token} what={s("secret")} onCopied={() => { setOnClipboard(true) }} />
         </div>
       )}
+      {onClipboard && <p className="x-con-hint" role="status">{s("secret.clear")}</p>}
+      {/* The setup prompt has the agent compare this ID; it is not a secret. */}
+      <p className="x-con-hint">{s("secret.id")} <code>{keyId}</code></p>
     </div>
   )
 }

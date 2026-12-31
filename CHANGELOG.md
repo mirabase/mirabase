@@ -68,6 +68,19 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: setting an agent up with an API key now works as the prompt describes.
+  - The panel and the prompt give a hidden-input command that keeps the key only if it starts with `mb_`. They say to
+    start the agent again from that terminal, because a running client cannot read a variable set later.
+  - Each key has its own variable, `MIRABASE_AUTH_` and the key's ID, in every command, prompt and code sample of its
+    panel. Before, a second agent's key replaced the first one's.
+  - Claude Code with a key gets a `claude mcp add` command that stores the variable's name. The pinned installer prints
+    a command that would write the key itself into the arguments and the configuration.
+  - The panel shows the key's ID, which the prompt asks to compare, and lets you choose the client, so the prompt holds
+    only that client's steps. The prompt no longer mentions an installer where there is none.
+  - Copying the prompt after the key brings back the warning before the panel closes: the key is no longer on the
+    clipboard.
+  - The browser sign-in instructions name the Space as the approval page lists it. On Mirabase Cloud, sign-in comes
+    first and an API key is the fallback.
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
   out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
   memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.

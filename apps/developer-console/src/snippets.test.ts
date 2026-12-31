@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import { keyVariable } from "./key-env.ts"
 import { firstRunSnippets, LANGUAGES } from "./snippets.ts"
 
 const INPUT = { apiUrl: "https://api.mirabase.io", token: "mb_live_TESTONLY_not_a_real_key" } as const
@@ -14,11 +15,11 @@ test("key setup prompts locally and only configures environment variable referen
   const { agent } = firstRunSnippets(INPUT)
   for (const snippet of Object.values(agent)) assert.ok(!snippet.includes(INPUT.token))
   for (const command of [agent.claude, agent.codex]) {
-    assert.match(command, /read -rs MIRABASE_AGENT_KEY .*export MIRABASE_AGENT_KEY/u)
-    assert.doesNotMatch(command, /~\/\.(bash|zsh)rc|export MIRABASE_AGENT_KEY=/u)
+    assert.match(command, /read -rs MIRABASE_AGENT_AUTH .*export MIRABASE_AGENT_AUTH/u)
+    assert.doesNotMatch(command, /~\/\.(bash|zsh)rc|export MIRABASE_AGENT_AUTH=/u)
   }
-  assert.ok(agent.claude.includes("--header 'Authorization: Bearer ${MIRABASE_AGENT_KEY}'"))
-  assert.match(agent.codex, /--bearer-token-env-var MIRABASE_AGENT_KEY/u)
+  assert.ok(agent.claude.includes("--header 'Authorization: Bearer ${MIRABASE_AGENT_AUTH}'"))
+  assert.match(agent.codex, /--bearer-token-env-var MIRABASE_AGENT_AUTH/u)
   for (const config of [agent.cursor, agent.generic]) {
     assert.equal(JSON.parse(config).mcpServers.mirabase.headers.Authorization, "Bearer YOUR_API_KEY")
   }
@@ -71,16 +72,20 @@ test("the OAuth variants carry the address alone: no key, no header, no variable
   assert.equal(agent.codex, "codex mcp add mirabase --url https://api.mirabase.io/mcp")
 })
 
-test("a Codex key lives in a variable named after its agent, so a second agent does not replace the first one's export", async () => {
-  const { agentKeyVariable, agentSetup } = await import("./snippets.ts")
-  assert.equal(agentKeyVariable("codex-2026-12-18"), "MIRABASE_KEY_CODEX_2026_12_18")
-  assert.equal(agentKeyVariable("  laptop agent #2 "), "MIRABASE_KEY_LAPTOP_AGENT_2")
-  assert.equal(agentKeyVariable("代理"), "MIRABASE_AGENT_KEY", "nothing of the name is left")
-  assert.equal(agentKeyVariable(undefined), "MIRABASE_AGENT_KEY")
-  assert.ok(agentKeyVariable("x".repeat(300)).length <= "MIRABASE_KEY_".length + 48)
-  const first = agentSetup("codex", { url: "https://x.test/mcp", auth: "key", name: "codex-2026-12-18" })?.code ?? ""
-  const second = agentSetup("codex", { url: "https://x.test/mcp", auth: "key", name: "codex-2026-12-18-2" })?.code ?? ""
-  assert.match(first, /read -rs MIRABASE_KEY_CODEX_2026_12_18 &&/u)
-  assert.match(first, /--bearer-token-env-var MIRABASE_KEY_CODEX_2026_12_18$/mu)
-  assert.match(second, /--bearer-token-env-var MIRABASE_KEY_CODEX_2026_12_18_2$/mu)
+test("a client's key lives in the variable it is given, so a second agent does not replace the first one's export", async () => {
+  const { agentSetup } = await import("./snippets.ts")
+  for (const client of ["codex", "claude-code"] as const) {
+    const code = (keyId: string) => agentSetup(client, { url: "https://x.test/mcp", auth: "key", variable: keyVariable(keyId) }).code
+    assert.match(code("key_0a1b"), /read -rs MIRABASE_AUTH_0A1B &&/u)
+    assert.match(code("key_0a1b"), client === "codex" ? /--bearer-token-env-var MIRABASE_AUTH_0A1B$/mu : /Bearer \$\{MIRABASE_AUTH_0A1B\}'$/mu)
+    assert.doesNotMatch(code("key_2c3d"), /0A1B/u)
+  }
+})
+
+test("the permission check reads the variable the panel names", () => {
+  const { call } = firstRunSnippets({ ...INPUT, variable: "MIRABASE_AUTH_0A1B" })
+  assert.match(call.curl, /Bearer \$MIRABASE_AUTH_0A1B"/u)
+  assert.match(call.typescript, /apiKey: process\.env\.MIRABASE_AUTH_0A1B/u)
+  assert.match(call.python, /api_key=os\.environ\["MIRABASE_AUTH_0A1B"\]/u)
+  for (const language of LANGUAGES) assert.doesNotMatch(call[language], /MIRABASE_API_KEY/u, language)
 })
