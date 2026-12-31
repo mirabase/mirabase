@@ -43,6 +43,7 @@ exec -T engine node dist/starter/main.js env)"` in a checkout sets both) and cre
 | `mirabase space list\|create\|rename\|delete\|access` | Manages Spaces and who can use them |
 | `mirabase key list\|narrow\|revoke` | Manages access keys. `narrow` takes access away without replacing the key |
 | `mirabase team add <name> --space <id>[,<id>] --out <file>` | Makes an agent for a team member, lets it use the Spaces and writes its access key to a file only you can read |
+| `mirabase group create\|add\|list\|remove\|revoke\|run` | Sets up agents that share one Space, each with its own key, and starts a command as one of them ([guide](../../docs/access-and-reviews.md#groups-of-agents)) |
 | `mirabase completion bash\|zsh\|fish` | Prints a shell completion script, for example `eval "$(mirabase completion bash)"` |
 | `mirabase version` | Prints the version |
 
@@ -70,7 +71,7 @@ with 2; other failures, such as a server refusal or a missing `MIRABASE_API_KEY`
 
 ## Spaces, keys and team members
 
-`space`, `key` and `team` take a management key, which only the account Owner can create (console, Agents). It creates
+`space`, `key`, `team` and `group` (all but `group run`) take a management key, which only the account Owner can create (console, Agents). It creates
 Spaces and changes who can use them. It reads no content itself, but it can issue keys that do: keep it like a password.
 Put it in `MIRABASE_MANAGEMENT_KEY`, or in a file with mode 600 named with `--key-file`; it is never an argument.
 `MIRABASE_API_KEY` stays the access key of the other commands.
@@ -80,6 +81,8 @@ mirabase space create "Design" --id design                             # then ex
 mirabase team add "Lin" --space ext:design,ext:product --out lin.env   # the key goes to the file, not to the screen
 mirabase space access ext:design                                       # who can use it
 mirabase space access ext:design <member> editor --folder /copy        # they write only in /copy
+mirabase group create web-team --agents planner:lead,coder             # agents with a Space and keys of their own
+mirabase group run web-team coder -- codex                             # start one of them
 ```
 
 ## Git checkpoints

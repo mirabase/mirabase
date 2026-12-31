@@ -52,6 +52,7 @@ const usage = `Usage:
   mirabase space list|create|rename|delete|access             manage Spaces and who can use them
   mirabase key list|narrow|revoke                             manage access keys
   mirabase team add <name> --space s[,s2] --out <file>        an access key for a team member, in a file for them
+  mirabase group create|add|list|remove|revoke|run            agents that share one Space, each with its own key
   mirabase completion bash|zsh|fish                           print a shell completion script
   mirabase version
 
@@ -61,7 +62,7 @@ server, set MIRABASE_API_URL and create a key with POST /v2/api-keys (docs/mcp.m
 
 ls, cat and pull read main and create no branch: a key that can only read is enough. connect and completion need no key.
 sync and mount work on a branch (they create one without --branch); main changes only after branch merge.
-space, key and team use a management key instead: MIRABASE_MANAGEMENT_KEY, or a file named with --key-file. It cannot
+space, key, team and group use a management key instead: MIRABASE_MANAGEMENT_KEY, or a file named with --key-file. It cannot
 read or write content.
 Run mirabase <command> --help for a command's flags.
 
@@ -114,6 +115,8 @@ func main() {
 		err = cmdKey(ctx, args)
 	case "team":
 		err = cmdTeam(ctx, args)
+	case "group":
+		code, err = cmdGroup(ctx, args)
 	case "completion":
 		code, err = cmdCompletion(args, os.Stdout)
 	case "version", "--version":
