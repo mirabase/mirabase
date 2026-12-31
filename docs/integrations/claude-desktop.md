@@ -63,6 +63,6 @@ Draft a plan in conversation, save it as a file, and let [Claude Code](claude-co
 
 **What is `mcp-remote`?** A third-party npm package that forwards MCP requests with your header. The entry names an exact version, so `npx` does not pick up a newer one on its own.
 
-**Which tools does Claude get?** With the connector at `/mcp`, six. Use `https://api.mirabase.io/mcp/full` for every tool.
+**Which tools does Claude get?** With the connector at `/mcp`, every tool, named `mira.*`. Use `https://api.mirabase.io/mcp/lean` for six short ones. An older connector at `/mcp` can still list the six short tools until you approve a new connection.
 
 All the details: [MCP, Claude Desktop](../mcp.md#claude-desktop) and [Hosted chat apps](../mcp.md#hosted-chat-apps).

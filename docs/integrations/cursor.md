@@ -21,7 +21,7 @@ Put this in `~/.cursor/mcp.json` for every project, or in `.cursor/mcp.json` for
 }
 ```
 
-Cursor's entry has no `type` field. Save the file, restart Cursor, open Customize, MCPs, and select Sign In next to `mirabase`. On the approval page in the Mirabase console, select a Space and make sure that Write is ticked: without it, Cursor can search but not save. This address gives six tools, `mira_search` and `mira_save` among them; `https://api.mirabase.io/mcp/full` gives all of them.
+Cursor's entry has no `type` field. Save the file, restart Cursor, open Customize, MCPs, and select Sign In next to `mirabase`. On the approval page in the Mirabase console, select a Space and make sure that Write is ticked: without it, Cursor can search but not save. This address gives every tool, named `mira.*`; `https://api.mirabase.io/mcp/lean` gives six short ones, `mira_search` and `mira_save` among them. An older sign-in at `/mcp` can still list the six short tools until you sign in again.
 
 ## Connect to your own engine
 

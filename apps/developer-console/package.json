@@ -21,7 +21,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.local.json",
     "budget": "node scripts/bundle-budget.mjs",
-    "test": "node --test src/*.test.ts"
+    "test": "node --test src/*.test.ts src/pages/agents/*.test.mjs"
   },
   "dependencies": {
     "@silurus/ooxml": "0.86.0",

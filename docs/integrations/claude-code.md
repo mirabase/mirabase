@@ -22,7 +22,7 @@ Install one of the two. With both, tools can be listed twice.
 
 ## Connect to Mirabase Cloud
 
-**Tools only:** the command above. On the approval page in the Mirabase console, select a Space and make sure that Write is ticked: without it, Claude Code can search but not save. A sign-in at `/mcp` gives six tools (`mira_search`, `mira_save` and four more); use `https://api.mirabase.io/mcp/full` for every tool.
+**Tools only:** the command above. On the approval page in the Mirabase console, select a Space and make sure that Write is ticked: without it, Claude Code can search but not save. A sign-in at `/mcp` gives every tool, named `mira.*`; `https://api.mirabase.io/mcp/lean` gives six short ones (`mira_search`, `mira_save` and four more). An older sign-in at `/mcp` can still list the six short tools until you sign in again.
 
 **Plugin:** create an API key for the agent in the [console](https://console.mirabase.io), export it as `AGENT_KEY`, then:
 

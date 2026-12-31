@@ -57,7 +57,7 @@ test("the Spanish steps keep the address, paths and code of the English ones", (
     }
   }
   assert.equal(localText(connectClient("cursor").name, "es"), "Cursor")
-  assert.equal(localText(connectClient("other").name, "es"), "Otros clientes MCP")
+  assert.equal(localText(connectClient("other").name, "es"), "MCP universal")
 })
 
 test("the Cloud steps say where to approve without pointing at this page: a local console pointed at Cloud is not where approval happens", () => {

@@ -73,7 +73,7 @@ Run `/mcp` inside Gemini CLI. When the server is connected, it lists the Mirabas
 
 ## Questions
 
-**Which tools does it get?** After a sign-in at `/mcp`, the six short ones (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`). For every tool, named `mira.*`, sign in at `https://api.mirabase.io/mcp/full`. With a key, `/mcp` lists every tool the key may call.
+**Which tools does it get?** At `/mcp`, every tool the sign-in or the key may use, named `mira.*`. `/mcp/lean` gives the six short ones (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`). An older sign-in at `/mcp` can still list the six short tools until you sign in again.
 
 **Does Gemini CLI save conversations on its own?** No. No Mirabase hook runs there; it saves when you ask, or when your instructions tell it to.
 

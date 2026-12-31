@@ -70,8 +70,8 @@ test("before a client is chosen the panel waits for the first request too: the p
 test("every client has a tile, with Other agents last; a tile writes the choice to the address", async () => {
   const { host, tile } = await open({ signIn: true })
   const names = [...host.querySelectorAll('.x-con-tiles [role="radio"]')].map((item) => item.textContent)
-  assert.deepEqual(names, ["Claude", "ChatGPT", "Claude Code", "Cursor", "VS Code", "Codex", "Devin Desktop (formerly Windsurf)", "Other MCP clients", "Other agents"])
-  assert.equal(host.querySelector('.x-con-tiles [aria-checked="true"]') === null, true, "nothing is chosen yet")
+  assert.deepEqual(names, ["Claude", "ChatGPT", "Claude Code", "Cursor", "VS Code", "Codex", "Devin Desktop (formerly Windsurf)", "Universal MCP", "Other agents API / SDK"])
+  assert.equal(host.querySelector('.x-con-tiles [aria-checked="true"]')?.textContent, "Universal MCP")
   await click(tile("cursor"))
   assert.equal(new URLSearchParams(location.search).get("connect"), "cursor")
 })
@@ -292,10 +292,10 @@ test("Chinese and Spanish have their own words", async () => {
   const zh = await open({ start: "codex", language: "zh" })
   await until("the Spaces", () => zh.host.querySelector("select") !== null)
   assert.ok(has("创建 Key", zh.host))
-  assert.equal(zh.tile("code").textContent, "其他 Agent")
+  assert.equal(zh.tile("code").textContent, "其他 Agent API / SDK")
   const es = await open({ start: "cursor", signIn: true, language: "es" })
   assert.match(text(es.host), /Elige un cliente/u)
-  assert.equal(es.tile("code").textContent, "Otros agentes")
+  assert.equal(es.tile("code").textContent, "Otros agentes API / SDK")
 })
 
 test("when the clipboard is unavailable the complete prompt opens for manual copying", async () => {
@@ -311,5 +311,84 @@ test("when the clipboard is unavailable the complete prompt opens for manual cop
     assert.equal(copied.length, 0)
   } finally {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard })
+  }
+})
+
+test("the default and generic routes surface Streamable HTTP, a manual key route and stdio without creating anything", async () => {
+  for (const start of ["1", "other"]) {
+    const { host, asked, engine } = await open({ start, signIn: true })
+    const entry = host.querySelector(".x-con-universal")
+    assert.ok(entry)
+    assert.ok(!entry.closest("details"))
+    assert.ok(text(host).indexOf("Copy prompt for your agent") < text(host).indexOf("Streamable HTTP"))
+    assert.match(text(entry), /Streamable HTTP/u)
+    assert.match(text(entry), /https:\/\/api\.test\/mcp/u)
+    assert.match(text(entry), /stdio/u)
+    assert.ok(control("Create an API key manually", host))
+    await click(control("Copy prompt for your agent", host))
+    assert.doesNotMatch(copied.at(-1)!, /--host HOST/u)
+    assert.deepEqual(asked, [])
+    assert.ok(engine.requests.every((request) => request.startsWith("GET ")))
+    await click(control("Create an API key manually", host))
+    assert.equal(new URL(location.href).searchParams.get("new"), "key")
+  }
+})
+test("a member can use browser sign-in and the endpoint but cannot issue a new key", async () => {
+  const { host, engine } = await open({ start: "other", signIn: true, allowKey: false })
+  assert.match(text(host), /An Owner or Admin/u)
+  assert.doesNotMatch(text(host), /Create an API key manually|Use an API key instead/u)
+  assert.ok(host.querySelector(".x-con-universal"))
+  assert.ok(engine.requests.every((request) => request.startsWith("GET ")))
+})
+
+test("a missing target never silently authorizes the default Space", async () => {
+  const { host, asked } = await open({ start: "other", spaces: [{ ...SPACE, id: "replacement", is_default: true }] })
+  await until("the unavailable Space", () => text(host).includes("The previous one is unavailable."))
+  assert.equal(control("Create key", host).getAttribute("aria-disabled"), "true")
+  await click(control("Create key", host))
+  assert.equal(asked.length, 0)
+  await select(host, "Space", "replacement")
+  await click(host.querySelector('[data-option="read"]')!)
+  await click(control("Create key", host))
+  await until("a key with the new scope", () => asked.length === 1)
+  assert.deepEqual(asked[0]?.space_ids, ["replacement"])
+})
+test("the two stdio options preserve the chosen authorization method without leaking credentials", async () => {
+  const { host } = await open({ start: "other", signIn: true })
+  const command = () => JSON.parse(host.querySelector(".x-con-local pre")!.textContent ?? "")
+  assert.deepEqual(command(), { command: "npx", args: ["-y", "mcp-remote@0.16.6", "https://api.test/mcp", "--transport", "http-only"] })
+  assert.equal(has("Download mirabase-stdio.mjs", host), false)
+  assert.equal(host.querySelector(".x-con-legacy"), null)
+  await click(control("Use an API key instead", host))
+  assert.deepEqual(command(), { command: "node", args: ["/absolute/path/mirabase-stdio.mjs"] })
+  assert.ok(control("Download mirabase-stdio.mjs", host))
+  assert.ok(control("Download mirabase-legacy-sse.mjs", host))
+  assert.match(text(host.querySelector(".x-con-legacy")!), /GET and POST.*--start/u)
+  await click(control("Copy prompt for your agent", host))
+  assert.match(copied.at(-1)!, /MIRABASE_AGENT_AUTH/u)
+  assert.doesNotMatch(copied.at(-1)!, /--auth oauth|mb_live_/u)
+  assert.ok(!text(host).includes(TOKEN))
+})
+
+test("both Universal MCP entry points preserve the same optional project setup and explain reused sign-ins", async () => {
+  for (const start of ["1", "other"]) {
+    const { host, asked } = await open({ start, signIn: true })
+    await until("authorization status", () => host.querySelector('[data-testid="first-request"]') !== null)
+    const choice = host.querySelector<HTMLInputElement>(".x-con-prompt input[type=checkbox]")
+    assert.ok(choice)
+    assert.equal(choice.checked, false)
+    assert.match(text(host), /only detects new sign-ins/u)
+    await click(control("Copy prompt for your agent", host))
+    assert.doesNotMatch(copied.at(-1)!, /I opt in/u)
+    await click(choice)
+    await click(control("Copy prompt for your agent", host))
+    const prompt = copied.at(-1)!
+    assert.match(prompt, /I opt in/u)
+    assert.ok(prompt.includes(SPACE.id))
+    assert.ok(prompt.includes("~/.agents/skills/mirabase/SKILL.md"))
+    assert.doesNotMatch(prompt, /--host HOST|--host other/u)
+    await click(control("Use an API key instead", host))
+    assert.doesNotMatch(text(host), /only detects new sign-ins/u)
+    assert.deepEqual(asked, [])
   }
 })

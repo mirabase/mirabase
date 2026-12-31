@@ -100,3 +100,10 @@
 @media (pointer: coarse) {
   .x-con-prompt .x-button, .x-con-panel details > summary { min-height: 44px; }
 }
+
+.x-con-methods { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.x-con-methods .x-link { font-size: 12.5px; }
+.x-con-universal { min-width: 0; padding-block: 12px; border-block: 1px dashed var(--x-hair); }
+.x-con-universal > * + *, .x-con-universal details > * + * { margin-top: 8px; }
+.x-con-universal details > summary { color: var(--ink); }
+.x-con-universal .x-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

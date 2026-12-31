@@ -123,8 +123,7 @@ export type AuthOAuthGrant = {
   /** Granted OAuth scopes (`mcp:read`, `mcp:write`, `mcp:memory`, `mcp:answer`). */
   readonly scopes: readonly string[]
   /**
-   * Toolset used on `/mcp`, fixed at authorization and `lean` by default. `/mcp/lean` and `/mcp/full` are chosen by
-   * path.
+   * Toolset used on `/mcp`, decided by the authorization server. `/mcp/lean` and `/mcp/full` are chosen by path.
    */
   readonly toolset: "lean" | "full"
   /**

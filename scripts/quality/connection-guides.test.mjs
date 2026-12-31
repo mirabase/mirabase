@@ -176,6 +176,11 @@ test('every flag and client in an installer command exists', () => {
   const source = read('integrations/mcp/src/cli.ts')
   const flags = new Set([...source.matchAll(/^const (?:VALUE_FLAGS|SWITCHES) = new Set\(\[(.+)\]\);$/gmu)].flatMap((match) => JSON.parse(`[${match[1]}]`)))
   assert.ok(flags.has('--hosts') && flags.has('--dry-run'), 'the flags are read from integrations/mcp/src/cli.ts')
+  // Two names have no folder of host files: Antigravity is only written by the installer, and `generic` only prints.
+  const extra = [
+    ...(/^export const INSTALL_HOSTS = \[\.\.\.FILE_HOSTS, "antigravity"\]/mu.test(read('integrations/mcp/src/install.ts')) ? ['antigravity'] : []),
+    ...(source.includes('names.includes("generic")') ? ['generic'] : []),
+  ]
   let commands = 0
   for (const block of shell) {
     for (const command of block.code.replaceAll('\\\n', ' ').split('\n')) {
@@ -183,7 +188,7 @@ test('every flag and client in an installer command exists', () => {
       commands += 1
       for (const [flag] of command.matchAll(/(?<=\s)--[\w-]+/gu)) assert.ok(flags.has(flag), `${block.at}: the installer has no ${flag}`)
       for (const [, hosts] of command.matchAll(/--hosts? ([\w,-]+)/gu)) {
-        for (const host of hosts.split(',')) assert.ok(existsSync(join(root, HOSTS, host)), `${block.at}: the installer does not know ${host}`)
+        for (const host of hosts.split(',')) assert.ok(extra.includes(host) || existsSync(join(root, HOSTS, host)), `${block.at}: the installer does not know ${host}`)
       }
     }
   }

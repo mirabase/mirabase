@@ -6,9 +6,14 @@
  *
  * The key is never printed: not in a question, not in a plan, not in a command shown to the person.
  */
+import { manualSetup } from "./manual.js";
 import { checkKey, describeKey, type Fetch, isCloud, offersSignIn } from "./auth.js";
-import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions, mcpUrl } from "./index.js";
+import { antigravityServer, apiBase, type Auth, connectorSteps, type McpLinkOptions, mcpUrl } from "./index.js";
 import {
+  ANTIGRAVITY_SIGN_IN,
+  signInTarget,
+  INSTALL_HOSTS as HOSTS,
+  type InstallHost as Host,
   CONSENT_NOTE,
   cursorKeyNote,
   detectHosts,
@@ -63,9 +68,13 @@ export function describeStep(step: InstallStep, brief = false): string {
 }
 
 /** The address the entries get, shown before a key is checked there or an entry is written. */
-export function addressLine(options: McpLinkOptions, environment: InstallEnvironment): string {
+export function addressLine(options: InstallOptions, environment: InstallEnvironment): string {
   const named = options.apiUrl !== undefined && options.apiUrl === environment.env.MIRABASE_API_URL?.trim();
-  return `Address: ${mcpUrl(options)}${named ? " (from MIRABASE_API_URL)" : ""}`;
+  const hosts = options.hosts ?? [];
+  const url = mcpUrl(signInTarget(options, hosts));
+  const other = options.auth === "oauth" && hosts.includes("antigravity") ? antigravityServer(options).serverUrl : url;
+  const label = hosts.length === 1 && hosts[0] === "antigravity" ? "Address for a new Antigravity connection" : "Address";
+  return `${label}: ${url}${named ? " (from MIRABASE_API_URL)" : ""}${other === url ? "" : "\nNew Antigravity connection: " + other}`;
 }
 
 /** What a run ends with: where each application signs in, the connector steps, and what the key still needs. */
@@ -89,7 +98,7 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
       for (const step of unique) lines.push(`  ${hostName(step.host)}: ${step.next ?? ""}`);
     }
     lines.push("", CONSENT_NOTE);
-    if (isCloud(options) && options.project !== true) {
+    if (isCloud(options) && options.project !== true && steps.some((step) => step.host !== "antigravity")) {
       const connector = connectorSteps(options);
       lines.push("", `Claude (web, desktop and mobile) and ChatGPT connect with the address ${connector.url}:`);
       lines.push("  Claude:", ...connector.claude.map((step, index) => `    ${String(index + 1)}. ${step}`));
@@ -145,15 +154,17 @@ export async function chooseHosts(prompter: Prompter, found: readonly Host[]): P
     prompter.print("Applications (x: found on this computer):");
     HOSTS.forEach((host, index) => {
       const mark = found.includes(host) ? "x" : " ";
-      const only = OAUTH_HOSTS.includes(host) ? "" : " (API key only)";
+      const only = host === "antigravity" ? " (browser sign-in only)" : OAUTH_HOSTS.includes(host) ? "" : " (API key only)";
       prompter.print(`  ${String(index + 1)}. [${mark}] ${hostName(host)}${only}`);
     });
+    prompter.print("For a different MCP client, enter generic for manual setup.");
     const answer = (await prompter.ask(`Select the applications to connect (numbers separated by commas, or all) [${found.length > 0 ? "the ones marked x" : "none"}]: `)).trim().toLowerCase();
     if (answer === "") {
       if (found.length > 0) return [...found];
       prompter.print(`No application was found on this computer. Enter the numbers of the ones to connect. ${OTHER_HOSTS_NOTE}`);
       continue;
     }
+    if (answer === "generic") return [];
     if (answer === "all") return [...HOSTS];
     const picked: Host[] = [];
     let valid = true;
@@ -285,13 +296,20 @@ async function obtainKey(session: Session, options: McpLinkOptions, hosts: reado
 export async function interactiveInstall(session: Session): Promise<number> {
   const { prompter, runner, environment } = session;
   const given = session.options;
-  prompter.print(`Connect the agent applications on this computer to Mirabase (${apiBase(given)}).`);
+  prompter.print("Connect the agent applications on this computer to Mirabase.");
   prompter.print("");
 
-  const hosts = given.hosts ?? (await chooseHosts(prompter, detectHosts(environment)));
+  const found = given.hosts ?? detectHosts(environment);
+  if (found.length === 0) prompter.print(manualSetup(given));
+  const hosts = given.hosts ?? (await chooseHosts(prompter, found));
+  if (hosts.length === 0) {
+    if (found.length !== 0) prompter.print(manualSetup(given));
+    return 0;
+  }
   prompter.print("");
 
-  let auth: Auth | undefined = given.auth;
+  const antigravityOnly = hosts.length === 1 && hosts[0] === "antigravity";
+  let auth: Auth | undefined = given.auth ?? (antigravityOnly ? "oauth" : undefined);
   // Nothing to choose when every application here takes a key only: sign-in would write nothing.
   if (auth !== "key" && hosts.every((host) => !OAUTH_HOSTS.includes(host))) {
     if (auth === "oauth") {
@@ -302,8 +320,12 @@ export async function interactiveInstall(session: Session): Promise<number> {
     auth = "key";
   }
   if (auth !== "key") {
-    const offered = await offersSignIn(given, session.fetcher);
+    const offered = await offersSignIn(signInTarget(given, hosts), session.fetcher);
     if (!offered) {
+      if (antigravityOnly) {
+        prompter.print(`This server does not offer browser sign-in. ${ANTIGRAVITY_SIGN_IN}`);
+        return 2;
+      }
       if (auth === "oauth") {
         prompter.print(`${apiBase(given)} does not offer sign-in: a self-hosted server accepts API keys only. Run again with --auth key.`);
         return 2;
@@ -324,7 +346,11 @@ export async function interactiveInstall(session: Session): Promise<number> {
     prompter.print("");
   }
 
-  prompter.print(addressLine({ ...given, auth }, environment));
+  if (auth === "key" && antigravityOnly) {
+    prompter.print(ANTIGRAVITY_SIGN_IN);
+    return 2;
+  }
+  prompter.print(addressLine({ ...given, auth, hosts }, environment));
   let key: KeyChoice | undefined;
   if (auth === "key") {
     key = await obtainKey(session, given, hosts);

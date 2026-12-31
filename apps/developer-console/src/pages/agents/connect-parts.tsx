@@ -188,7 +188,12 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
   return (
     <div className="x-con-wait" data-state={now.state} data-testid="first-request">
       <i className="x-dot" data-tone={now.state === "seen" || now.state === "idle" ? "ok" : now.state === "never" || now.state === "paused" ? undefined : now.state === "retrying" ? "bad" : "info"} aria-hidden="true" />
-      <span role="status" title={now.state === "seen" ? formatTimestamp(now.at, language) : undefined}>{line}</span>
+      <span role="status" title={now.state === "seen" ? formatTimestamp(now.at, language) : undefined}>
+        {line}
+        {onConnected !== undefined && (now.state === "waiting" || now.state === "paused") && (
+          <span className="x-con-hint">{s("check.reuse")}</span>
+        )}
+      </span>
       {now.state === "paused" && <button type="button" className="x-button" onClick={() => { setTurn((last) => last + 1) }}>{s("check.again")}</button>}
       {(now.state === "seen" || now.state === "idle") && <button type="button" className="x-button" onClick={() => { onOpenAgent(now.what) }}>{s("openAgent")}</button>}
     </div>
