@@ -673,7 +673,9 @@ Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/
 
 #### Share a release decision between ChatGPT, Claude Code and Codex
 
-Use a new Space on Mirabase Cloud. Connect ChatGPT as above. In the project, connect the coding clients to the full tools with these commands.
+Use a new Space on Mirabase Cloud. Follow the ChatGPT OAuth steps above with `https://api.mirabase.io/mcp/lean` as the server address. Check that the approval screen shows the lean tool set. ChatGPT needs structured tool results to check the Space and file receipts. If ChatGPT does not offer `mira_list_spaces`, stop and check the [sign-in address](#sign-in-on-mirabase-cloud) before sharing the decision.
+
+In the project, connect the coding clients to the full tools with these commands.
 
 ```sh
 claude mcp add --transport http mirabase https://api.mirabase.io/mcp/full
