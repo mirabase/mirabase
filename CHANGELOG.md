@@ -43,6 +43,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   (list, create, find by external ID) resources, and a Space picker that loads the key's Spaces from `/v2/spaces` and,
   with a filter, reads on to later pages (#226).
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
+- Examples: `examples/orca-shared-space` joins every new Orca worktree to one shared Space with an `orca.yaml`, and has a
+  script that runs it against the starter without Orca.
 - Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
   `If-Match`, and checks whether a task was lost. It uses no model.
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.

@@ -791,7 +791,7 @@ Configure Mirabase once per Orca host over HTTP MCP, then choose which agents an
 4. Before you choose Add, open Edit details. Name the server `mirabase`, then choose Headers → + Add header. Name: `Authorization`. Value: `Bearer ` followed by the key itself. Orca sends the value exactly as typed: it adds no `Bearer ` prefix and does not expand `${AGENT_KEY}`. Without this header, Orca does not add a self-hosted engine.
 5. Choose Add. Orca turns the new server on for every agent and workspace on that host; on the server's page, turn it off for those that should not use it. Agents load it in their next session; `orca mcp list --json` on the host lists it.
 
-Every agent that uses this server entry writes as the one principal behind the `orca` key, and from engine 0.11.5 new versions record `orca` as their writer. For a key per role and handoffs across git worktrees, set up a Mirabase team with `/mirabase:team-init` ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)). To replace the key, edit the header on the server's page.
+Every agent that uses this server entry writes as the one principal behind the `orca` key, and from engine 0.11.5 new versions record `orca` as their writer. For a key per role and handoffs across git worktrees, set up a Mirabase team with `/mirabase:team-init` ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)); with the `orca.yaml` in [examples/orca-shared-space](../examples/orca-shared-space/), each new worktree joins it by itself. To replace the key, edit the header on the server's page.
 
 ### Paradev
 

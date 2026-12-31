@@ -1,0 +1,20 @@
+# Commit this file at the root of your repository, or add its keys to the orca.yaml that is there.
+# Key by key: https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/orca-yaml.mdx
+scripts:
+  # Runs in each new worktree. Somebody without the script gets a line of text and a worktree that works as before.
+  # Add --codex to the assign line when Codex works in the worktrees too.
+  setup: |
+    MIRABASE_TEAM="${MIRABASE_TEAM:-$HOME/.local/share/mirabase-skills/bin/mirabase-team.mjs}"
+    if [ -f "$MIRABASE_TEAM" ]; then
+      node "$MIRABASE_TEAM" assign --role worker --dir "$ORCA_WORKTREE_PATH"
+    else
+      echo "This worktree does not join the shared Mirabase Space: there is no $MIRABASE_TEAM"
+    fi
+  # Runs before Orca removes a worktree. Without "|| true", an error here would stop the removal.
+  archive: |
+    MIRABASE_TEAM="${MIRABASE_TEAM:-$HOME/.local/share/mirabase-skills/bin/mirabase-team.mjs}"
+    if [ -f "$MIRABASE_TEAM" ]; then
+      node "$MIRABASE_TEAM" leave --dir "$ORCA_WORKTREE_PATH" || true
+    fi
+# The agent starts after setup, so its first session already has the Space and the key.
+setupAgentStartupPolicy: wait-for-setup
