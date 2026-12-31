@@ -75,6 +75,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   owner of the Space for access or connect with the account that has it. A `query` that matches none of the connection's
   Spaces says that instead, and a list that could not be read is an error, not an empty list. `spaces` and `truncated` are
   unchanged.
+- MCP: the `query` of `mira_list_spaces` also finds a Space by its whole id. An agent that was given the id got an empty list,
+  even with access to that Space.
 - MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
   where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
 - MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and

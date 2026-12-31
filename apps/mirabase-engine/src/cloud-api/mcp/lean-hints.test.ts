@@ -124,6 +124,17 @@ describe("a connection that can use no Space", () => {
     expect(result.structured).toEqual({ spaces: [], truncated: false })
   })
 
+  test("a Space is found by its whole id, and part of an id matches nothing", async () => {
+    const some: Routes = { [SPACES]: () => ({ data: [
+      { id: "col_abc123", name: "Plain", access_role: "editor", is_default: false }, { id: "col_other", name: "Other", access_role: "owner", is_default: true },
+    ] }) }
+    for (const query of ["col_abc123", " COL_ABC123 "]) {
+      const result = await run("mira_list_spaces", { query }, context(some, ZERO))
+      expect(result.structured).toMatchObject({ spaces: [{ id: "col_abc123" }] })
+    }
+    expect((await run("mira_list_spaces", { query: "col_" }, context(some, ZERO))).structured).toEqual({ spaces: [], truncated: false })
+  })
+
   test("a list that could not be read is a failure, not an empty list", async () => {
     const call = async (routes: Routes) => JSON.stringify(await leanMcpTool("mira_list_spaces", LANES)?.call(context(routes, ZERO), {}, PROTOCOL))
     const refused = await call({})

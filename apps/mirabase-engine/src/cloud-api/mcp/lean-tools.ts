@@ -660,7 +660,7 @@ async function forget(context: DeveloperToolContext, input: z.output<typeof FORG
 }
 
 const LIST_SPACES = z.object({
-  query: z.string().min(1).max(200).optional().describe("Keep the Spaces whose name, external id or description contains this text, ignoring case."),
+  query: z.string().min(1).max(200).optional().describe("Keep the Spaces with this id, or whose name, external id or description contains this text, ignoring case."),
 }).strict()
 
 /** For the agent, below the hint: what an empty list does and does not say, and that the next step is the user's. */
@@ -702,7 +702,9 @@ async function listSpaces(context: DeveloperToolContext, input: z.output<typeof 
   }
   const needle = input.query?.toLowerCase()
   const spaces = collected
-    .filter((space) => needle === undefined || `${text(space["name"]) ?? ""} ${text(space["external_id"]) ?? ""} ${text(space["description"]) ?? ""}`.toLowerCase().includes(needle))
+    .filter((space) => needle === undefined || `${text(space["name"]) ?? ""} ${text(space["external_id"]) ?? ""} ${text(space["description"]) ?? ""}`.toLowerCase().includes(needle)
+      // An agent that was given a Space by id looks it up by id. Only a whole id counts, so ids never add chance matches.
+      || text(space["id"])?.toLowerCase() === needle.trim())
     .map((space) => ({
       id: space["id"], name: space["name"], is_default: space["is_default"] === true,
       // `is_default` is the owner's mark: a colleague's default Space that is shared carries it too.
