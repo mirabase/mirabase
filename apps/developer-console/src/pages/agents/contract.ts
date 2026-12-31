@@ -118,7 +118,7 @@ type PanelProps = PageProps & {
 
 /** `connect=<1 | code | client>` (`edition.ConnectPanel`). */
 export type ConnectPanelProps = PanelProps & {
-  /** `1`: nothing chosen. `code`: "My own code". A client: its steps are open. A tile writes the choice to the address. */
+  /** `1`: nothing chosen. `code`: "Other agents". A client: its steps are open. A tile writes the choice to the address. */
   readonly start: ConnectStart
 }
 
@@ -140,13 +140,14 @@ export type NewKeyProps = PanelProps & {
   readonly from?: string | undefined
 }
 
-/** The last step of both panels: the variable, the first call in three languages, and the line that waits for it. */
+/** The setup prompt and read-only API check do not receive the secret. */
 export type FirstCallProps = {
+  readonly spaces?: readonly Pick<Space, "id" | "name">[] | undefined
   readonly api: Api
   readonly apiUrl: string
   readonly spaceId: string | undefined
   readonly keyId: string
-  /** The secret, while it is on screen. */
-  readonly token?: string | undefined
+  /** Offer opt-in project notes only with both write access and a memory grant. */
+  readonly canWrite?: boolean
   readonly onOpenAgent: PanelProps["onOpenAgent"]
 }

@@ -1,61 +1,53 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { firstRunSnippets, LAUNCH_NOTE_PATH, quickstartSteps } from "./snippets.ts"
+import { firstRunSnippets, LANGUAGES } from "./snippets.ts"
 
-const INPUT = { apiUrl: "https://api.mirabase.io", spaceId: "spc_1", token: "mb_live_TESTONLY_not_a_real_key" } as const
+const INPUT = { apiUrl: "https://api.mirabase.io", token: "mb_live_TESTONLY_not_a_real_key" } as const
 
 test("the Claude Code command is added for the user, not for the current project", () => {
   const { claude } = firstRunSnippets(INPUT).agent
   assert.match(claude, /claude mcp add --transport http --scope user mirabase /u)
 })
 
-test("the key goes into the export line only; the client commands read the variable", () => {
+test("key setup prompts locally and only configures environment variable references", () => {
   const { agent } = firstRunSnippets(INPUT)
-  for (const key of ["claude", "codex"] as const) {
-    assert.equal(agent[key].split(INPUT.token).length - 1, 1, key)
-    assert.ok(agent[key].replace(INPUT.token, "").includes("MIRABASE_API_KEY"), key)
+  for (const snippet of Object.values(agent)) assert.ok(!snippet.includes(INPUT.token))
+  for (const command of [agent.claude, agent.codex]) {
+    assert.match(command, /read -rs MIRABASE_AGENT_KEY .*export MIRABASE_AGENT_KEY/u)
+    assert.doesNotMatch(command, /~\/\.(bash|zsh)rc|export MIRABASE_AGENT_KEY=/u)
+  }
+  assert.ok(agent.claude.includes("--header 'Authorization: Bearer ${MIRABASE_AGENT_KEY}'"))
+  assert.match(agent.codex, /--bearer-token-env-var MIRABASE_AGENT_KEY/u)
+  for (const config of [agent.cursor, agent.generic]) {
+    assert.equal(JSON.parse(config).mcpServers.mirabase.headers.Authorization, "Bearer YOUR_API_KEY")
   }
 })
 
-test("Codex says the export must be in the shell profile so new terminals have the key", () => {
-  const { codex } = firstRunSnippets(INPUT).agent
-  assert.match(codex, /~\/\.zshrc/u)
-  assert.match(codex, /~\/\.bashrc/u)
-})
-
-test("the first-run write is the fact-rich launch note at /notes/launch.md in curl, TypeScript and Python", () => {
-  assert.equal(LAUNCH_NOTE_PATH, "/notes/launch.md")
-  const { write } = firstRunSnippets(INPUT)
-  assert.ok(write.curl.includes("path=%2Fnotes%2Flaunch.md"))
-  assert.ok(write.typescript.includes('"/notes/launch.md"'))
-  assert.ok(write.python.includes('"/notes/launch.md"'))
-  for (const language of ["curl", "typescript", "python"] as const) {
-    assert.ok(write[language].includes("Quokka"), language)
-    assert.ok(write[language].includes("Tina"), language)
-    assert.ok(!write[language].includes("Hello from Mirabase"), language)
+test("all first API calls check permissions without writing to a Space or copying the key", () => {
+  const snippets = firstRunSnippets(INPUT)
+  assert.deepEqual(Object.keys(snippets).sort(), ["agent", "call"])
+  const { call } = snippets
+  assert.match(call.curl, /^curl 'https:\/\/api\.mirabase\.io\/v2\/whoami'/u)
+  assert.match(call.typescript, /console\.log\(await mb\.whoami\(\)\)/u)
+  assert.match(call.python, /print\(mb\.whoami\(\)\)/u)
+  for (const language of LANGUAGES) {
+    assert.ok(call[language].includes("MIRABASE_API_KEY"), language)
+    assert.ok(!call[language].includes(INPUT.token), language)
+    assert.doesNotMatch(call[language], /-X |--data|\.write\(|\/files|retrieval|export /u, language)
   }
 })
 
-test("the question asked after the write is about the note that was written", () => {
-  const { answer, search } = firstRunSnippets(INPUT)
-  for (const language of ["curl", "typescript", "python"] as const) {
-    assert.ok(answer[language].includes("Quokka"), language)
-    assert.ok(search[language].includes("Quokka"), language)
-  }
-})
-
-test("the quickstart page writes the same note", () => {
-  const steps = quickstartSteps({ apiUrl: INPUT.apiUrl, spaceId: INPUT.spaceId })
-  assert.ok(steps.write.includes("%2Fnotes%2Flaunch.md"))
-  assert.ok(steps.read.includes("%2Fnotes%2Flaunch.md"))
-  assert.ok(steps.write.includes("Quokka"))
-  assert.ok(steps.search.includes("Quokka"))
+test("the permission check uses the configured API origin in every language", () => {
+  const { call } = firstRunSnippets({ apiUrl: "https://api.test" })
+  assert.ok(call.curl.includes("'https://api.test/v2/whoami'"))
+  assert.ok(call.typescript.includes('baseUrl: "https://api.test"'))
+  assert.ok(call.python.includes('base_url="https://api.test"'))
 })
 
 test("the OAuth variants carry the address alone: no key, no header, no variable", async () => {
   const { agentSetup } = await import("./snippets.ts")
-  const { agent } = firstRunSnippets({ apiUrl: INPUT.apiUrl, spaceId: "spc_1", auth: "oauth" })
+  const { agent } = firstRunSnippets({ apiUrl: INPUT.apiUrl, auth: "oauth" })
   for (const [client, text] of Object.entries(agent)) {
     assert.doesNotMatch(text, /Bearer|Authorization|MIRABASE_API_KEY|--header/u, client)
     // Every address in the snippet, parsed whole: the MCP endpoint and nothing else.
@@ -67,13 +59,13 @@ test("the OAuth variants carry the address alone: no key, no header, no variable
     const oauth = agentSetup(client, { url: "https://api.mirabase.io/mcp" })
     assert.ok(oauth !== undefined, client)
     assert.doesNotMatch(oauth.code, /Bearer|Authorization/u, client)
-    const key = agentSetup(client, { url: "https://api.mirabase.io/mcp", token: INPUT.token })
-    assert.ok(key?.code.includes(INPUT.token), client)
-    assert.equal((key?.code ?? "").split(INPUT.token).length - 1, 1, `${client}: the key once`)
+    const key = agentSetup(client, { url: "https://api.mirabase.io/mcp", auth: "key" })
+    assert.ok(key !== undefined, client)
+    assert.match(key.code, key.kind === "command" ? /read -rs/u : /Bearer YOUR_API_KEY/u, client)
   }
   assert.equal(agentSetup("claude", { url: "https://api.mirabase.io/mcp" }), undefined, "set up in Claude's own settings")
   assert.deepEqual(JSON.parse(agentSetup("windsurf", { url: "https://x.test/mcp" })?.code ?? ""), { mcpServers: { mirabase: { url: "https://x.test/mcp" } } })
-  assert.deepEqual(JSON.parse(agentSetup("vscode", { url: "https://x.test/mcp", token: "t" })?.code ?? ""), { mcpServers: { mirabase: { type: "http", url: "https://x.test/mcp", headers: { Authorization: "Bearer t" } } } })
+  assert.deepEqual(JSON.parse(agentSetup("vscode", { url: "https://x.test/mcp", auth: "key" })?.code ?? ""), { mcpServers: { mirabase: { type: "http", url: "https://x.test/mcp", headers: { Authorization: "Bearer YOUR_API_KEY" } } } })
   // `codex mcp add` opens the sign-in page itself: a second command would ask the person to sign in twice.
   assert.equal(agentSetup("codex", { url: "https://x.test/mcp" })?.code, "codex mcp add mirabase --url https://x.test/mcp")
   assert.equal(agent.codex, "codex mcp add mirabase --url https://api.mirabase.io/mcp")
@@ -86,9 +78,9 @@ test("a Codex key lives in a variable named after its agent, so a second agent d
   assert.equal(agentKeyVariable("代理"), "MIRABASE_AGENT_KEY", "nothing of the name is left")
   assert.equal(agentKeyVariable(undefined), "MIRABASE_AGENT_KEY")
   assert.ok(agentKeyVariable("x".repeat(300)).length <= "MIRABASE_KEY_".length + 48)
-  const first = agentSetup("codex", { url: "https://x.test/mcp", token: "t1", name: "codex-2026-12-18" })?.code ?? ""
-  const second = agentSetup("codex", { url: "https://x.test/mcp", token: "t2", name: "codex-2026-12-18-2" })?.code ?? ""
-  assert.match(first, /^export MIRABASE_KEY_CODEX_2026_12_18='t1'$/mu)
+  const first = agentSetup("codex", { url: "https://x.test/mcp", auth: "key", name: "codex-2026-12-18" })?.code ?? ""
+  const second = agentSetup("codex", { url: "https://x.test/mcp", auth: "key", name: "codex-2026-12-18-2" })?.code ?? ""
+  assert.match(first, /read -rs MIRABASE_KEY_CODEX_2026_12_18 &&/u)
   assert.match(first, /--bearer-token-env-var MIRABASE_KEY_CODEX_2026_12_18$/mu)
   assert.match(second, /--bearer-token-env-var MIRABASE_KEY_CODEX_2026_12_18_2$/mu)
 })

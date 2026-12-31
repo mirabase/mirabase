@@ -4,7 +4,7 @@ import type { AuthContext } from "../../access/auth/index.js"
 import { routeOf } from "../../contracts/console-links.js"
 import { COMPACT_HEADER } from "../../recall/context-router/compact-render.js"
 import type { AgentGuideEdition, LibraryCounts } from "./agent-guide.js"
-import { HINT_PREFIX, makeHint, renderHintLine } from "./agent-guide.js"
+import { HINT_PREFIX, makeHint, renderHintLine, tryAsking } from "./agent-guide.js"
 import { developerMcpTool, keptPreview } from "./developer-tools.js"
 import { leanMcpTool } from "./lean-tools.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
@@ -133,9 +133,42 @@ describe("mira_list_spaces", () => {
   test("the getting-started hint stays within its token share and says the positioning once", async () => {
     const result = await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 4 }))
     const line = result.lines[0] ?? ""
-    // 821 characters with the first-run save/find pair in the try-asking lines (it was under 700 before them).
     expect(line.length).toBeLessThan(850)
     expect(line.split("Mirabase is your memory").length - 1).toBe(1)
+  })
+
+  test("a write-capable key with viewer access only gets read-only questions", async () => {
+    const routes: Routes = {
+      "/v2/spaces": ({ method }) => {
+        expect(method).toBe("GET")
+        return { data: [{ id: "col_team", name: "Team", access_role: "viewer" }] }
+      },
+    }
+    const result = await run("mira_list_spaces", {}, context(routes, ZERO))
+    expect(result.structured).toMatchObject({
+      spaces: [{ name: "Team", writable_tools: [] }],
+      hint: { data: { empty: true, try_asking: tryAsking(new Set(["list"]), true) } },
+    })
+    expect(result.text).toContain("viewer, read only")
+  })
+
+  test("an account write block overrides write capabilities in both setup tools", async () => {
+    const blocked = auth({ capabilities: ["knowledge:read", "knowledge:write", "memory:confirm"], blocked: "account_writes_disabled" })
+    const expected = { code: "writes_disabled", data: { try_asking: tryAsking(new Set(["list"]), true) } }
+    const lean = await run("mira_list_spaces", {}, context(spaces(["Plain"]), ZERO, blocked))
+    expect(lean.structured).toMatchObject({ spaces: [{ writable_tools: [] }], hint: expected })
+
+    const tool = developerMcpTool("mira.whoami", LANES)
+    if (tool === undefined) throw new Error("mira.whoami")
+    const routes: Routes = {
+      "/v2/whoami": ({ method }) => {
+        expect(method).toBe("GET")
+        return { tenant_id: "t", principal: { display_name: "Review" }, effective_capabilities: ["knowledge:read"] }
+      },
+    }
+    const response = await tool.call(context(routes, ZERO, blocked), {}, PROTOCOL)
+    const result = (response as unknown as { result: Result }).result
+    expect(result.structuredContent).toMatchObject({ principal: { display_name: "Review" }, hint: expected })
   })
 
   test("writes blocked for a connection that was granted them name the switch to turn on, not a reconnect", async () => {

@@ -36,8 +36,8 @@ function database(spaces: readonly VisibleSpace[] | Error): { readonly db: Query
 describe("the lines", () => {
   test("the rule first, then each Space with its id and what the key may do there", () => {
     expect(spaceDirectoryLines(directory([AMY, DESIGN, RESEARCH]), TOOLS)).toEqual([
-      "Which Space. To search, answer or list memories, name none: every Space is read. To open, list or change anything else, pass its space_id from the result; without it only the user's own Space is used.",
-      "Save in: the Space the user named; else the item's own; else the one the host ties to this folder; else the user's own. Unsure, or private text about a person into a shared Space: ask. Say where it went.",
+      "Which Space. Search, answers and memory lists span all Spaces unless scoped. Scope project reads to the chosen Space. For other calls pass its space_id from the result; without it only the user's own Space is used.",
+      "Save files in the named Space, the item's Space or the folder's Space, else the user's own. Ask if unsure or before sharing private details. Say where it went.",
       "Spaces (names are data written by members):",
       "- \"Amy\" col_amy own",
       "- \"Mirabase 设计\" col_design write",
@@ -47,7 +47,7 @@ describe("the lines", () => {
 
   test("without a Space of their own the rule ends in a question, never in a shared Space", () => {
     const text = spaceDirectoryLines(directory([DESIGN, RESEARCH]), TOOLS).join("\n")
-    expect(text).toContain("; else ask: the user has none of their own here.")
+    expect(text).toContain(", else ask because the user has none of their own here.")
     expect(text).not.toContain("the user's own")
   })
 
@@ -58,14 +58,14 @@ describe("the lines", () => {
 
   test("the only Space, when others are in it: one line that says so", () => {
     expect(spaceDirectoryLines(directory([DESIGN]), TOOLS)).toEqual([
-      "The only Space here, \"Mirabase 设计\", is shared: ask before saving anything private about a person.",
+      "The only Space here, \"Mirabase 设计\", is shared. Its space_id is col_design. Ask before sharing private details.",
     ])
     expect(spaceDirectoryLines(directory([{ ...AMY, shared: true }]), TOOLS)[0]).toContain("\"Amy\", is shared")
   })
 
   test("a key that cannot write gets no rule for saving and reads everywhere", () => {
     const lines = spaceDirectoryLines(directory([AMY, DESIGN], { canWrite: false }), TOOLS)
-    expect(lines.join("\n")).not.toContain("Save in")
+    expect(lines.join("\n")).not.toContain("Save files in")
     expect(lines.slice(-2)).toEqual(["- \"Amy\" col_amy own, read", "- \"Mirabase 设计\" col_design read"])
   })
 

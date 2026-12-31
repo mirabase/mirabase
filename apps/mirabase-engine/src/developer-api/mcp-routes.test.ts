@@ -441,7 +441,7 @@ describe("instructions for agents", () => {
   test("the default Space is stated per tool: search, context, answer and memory list read all Spaces when none is given", async () => {
     // With several Spaces the rule for choosing one says it, for the same tools.
     const several = await instructionsOf(admin.token)
-    expect(several).toContain("To search, answer or list memories, name none: every Space is read.")
+    expect(several).toContain("Search, answers and memory lists span all Spaces unless scoped. Scope project reads to the chosen Space.")
     expect(several).toContain("pass its space_id from the result; without it only the user's own Space is used.")
     const single = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: [OTHER_SPACE] })
     const full = await instructionsOf(single.token)

@@ -18,7 +18,7 @@ export const AGENTS_PATH = "/agents"
 export const AGENT_TABS = ["overview", "requests", "writes", "credential"] as const
 export type AgentTab = (typeof AGENT_TABS)[number]
 
-/** `1`: the panel with nothing chosen. `code`: "My own code". Else the client whose steps are shown. */
+/** `1`: the panel with nothing chosen. `code`: "Other agents". Else the client whose steps are shown. */
 export type ConnectStart = "1" | "code" | Exclude<ConnectClientId, "api">
 
 export type AgentsPlace =

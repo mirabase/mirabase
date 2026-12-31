@@ -1,176 +1,77 @@
 /**
- * The "Copy agent prompt" text. Same pattern
- * as the site's "Give your agent the prompt" (`agentPrompt()` in the site's `src/lib/foundation-landing.ts`).
- *
- * Three forms:
- * - `install` (the one the console copies first): the agent runs the installer of `@mirabase/mcp`. The agent asks the
- *   person how to sign in first and passes the choice as `--auth`, so the installer does not ask again. An agent's
- *   shell is usually not a terminal, and there the installer only prints its plan unless it is given `--yes`: with
- *   OAuth the agent adds `--yes` itself (nothing secret is involved); with an API key it hands the command to the
- *   person, because the installer takes the key from hidden input or a variable the client must also see. With
- *   `method: "oauth"` the person has already chosen sign-in in the console: the command carries `--auth oauth` and the
- *   prompt does not ask.
- * - `oauth` (default): for clients that can sign in (ChatGPT, Claude, Cursor, Claude Code and other MCP clients with
- *   OAuth). No key: the client finds the authorization server from the 401 of `/mcp` and the person approves in the
- *   console. A signed-in client on `/mcp` gets the lean tools (`mira_search`, `mira_list_spaces`, …), which do not
- *   include `mira.whoami`, so the check names both.
- * - `key`: for clients without OAuth. The key is in the prompt, so the console creates it only after the person
- *   confirms, shows it once, and the prompt tells the agent to keep it in its MCP configuration and never echo it.
- *
- * The MCP address is the API origin the console talks to plus `/mcp`: `https://api.mirabase.io/mcp` in production.
- *
- * Written in English and Chinese, like the site's prompt. A Spanish console copies the English prompt: it is read by the
- * agent, and its last line asks the agent to answer in the person's language.
+ * An agent receives setup instructions, never a credential. The key and prompt have separate copy buttons.
+ * Keep the installer pinned to a published version (scripts/check-installer-pin.mjs). The console can ship
+ * before npm does, so the prompt also carries the exact same Markdown for clients missing the skill.
  */
 import type { Language } from "./i18n.ts"
 
-export type AgentPromptKind = "install" | "oauth" | "key"
-
-/**
- * The version of `@mirabase/mcp` the prompts run. Pinned, so a prompt copied today runs an installer that has every
- * flag it passes (`--auth` arrived in 0.11.5; `npx` of the bare name runs whatever `latest` is, which lagged behind once).
- * Set it to a final version only once npm has it: after each release, in the change that pins the release's image
- * (docs/releasing.md, "Every release", step 4). CI checks that npm serves this version and that its installer takes
- * `--auth` (`scripts/check-installer-pin.mjs`).
- */
 export const INSTALLER_VERSION = "0.12.0"
-/** The installer's command: the package's only binary, run through npx (`integrations/mcp`). */
 export const INSTALL_COMMAND = `npx -y @mirabase/mcp@${INSTALLER_VERSION} install`
-/** The clients the installer can set up (`HOSTS` in `integrations/mcp`), by the console's client id. */
-const INSTALL_HOSTS: ReadonlySet<string> = new Set(["claude-code", "codex", "cursor", "windsurf", "vscode"])
-/** The API origin the installer uses when it is given none. */
-const DEFAULT_INSTALL_API = "https://api.mirabase.io"
+const HOSTS = ["claude-code", "codex", "cursor", "windsurf", "vscode"]
+type Method = "oauth" | "key"
 
-/** The last line of both prompts: the agent proves it works by doing the first useful thing with the person. */
-export const FIRST_USE_EN = "Then tell me, in my language, three things I can say to you from now on that use Mirabase (name Mirabase when saving), and do the first one with me."
-export const FIRST_USE_ZH = "然后用我的语言告诉我三句我从现在起可以对你说的、会用到 Mirabase 的话（存东西时要说出 Mirabase），并和我一起做第一件。"
-
-export type AgentPromptInput = {
-  /** The API origin, without a trailing slash (`api.baseUrl`). */
+type Setup = {
   readonly apiUrl: string
   readonly language: Language
-  /** The key plain text, only for `key`. */
-  readonly token?: string | undefined
-  /** `install` only: the console's id of the client to set up (`connect-clients.ts`), when the person chose one. */
   readonly client?: string | undefined
-  /** `install` only: the sign-in method the person already chose in the console. Absent: the agent asks. */
-  readonly method?: "oauth" | undefined
+  readonly spaceId?: string | undefined
+  readonly expectedKeyId?: string | undefined
+  readonly projectMemory?: boolean | undefined
+  readonly skill: string
 }
 
-/**
- * The installer command for an API origin, the sign-in method when it is known (`--auth`, which skips the installer's
- * question) and, when the installer knows it, one client.
- */
-export function installCommand(apiUrl: string, client?: string, auth?: "oauth" | "key"): string {
-  let end = apiUrl.length
-  while (end > 0 && apiUrl[end - 1] === "/") end -= 1
-  const origin = apiUrl.slice(0, end)
-  const parts = [INSTALL_COMMAND]
-  if (auth !== undefined) parts.push(`--auth ${auth}`)
-  if (client !== undefined && INSTALL_HOSTS.has(client)) parts.push(`--host ${client}`)
-  if (origin !== DEFAULT_INSTALL_API) parts.push(`--api-url ${origin}`)
-  return parts.join(" ")
+/** Explicit origin even on Cloud: a shell may have MIRABASE_API_URL set to a different deployment. */
+export function installCommand(apiUrl: string, client: string | undefined, method: Method): string {
+  const url = new URL(apiUrl)
+  if (!/^https?:$/u.test(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Expected an API address")
+  const address = url.href.replace(/\/+$/u, "")
+  const host = client !== undefined && HOSTS.includes(client) ? client : "HOST"
+  const target = /^[\w./:@%+=,-]+$/u.test(address) ? address : `'${address.replaceAll("'", "'\\''")}'`
+  // Do not reuse the server's MIRABASE_API_KEY. The agent variable also works in Cursor's filtered shell.
+  const keyOption = method === "key" ? " --key-env MIRABASE_AGENT_AUTH" : ""
+  return `${INSTALL_COMMAND} --auth ${method} --host ${host} --api-url ${target}${keyOption} --tools full --keep-existing --yes`
 }
 
-export function agentMcpUrl(apiUrl: string): string {
-  let end = apiUrl.length
-  while (end > 0 && apiUrl[end - 1] === "/") end -= 1
-  return `${apiUrl.slice(0, end)}/mcp`
-}
-
-function installPrompt({ apiUrl, language, client, method }: AgentPromptInput): string {
-  const oauthCommand = installCommand(apiUrl, client, "oauth")
-  const keyCommand = installCommand(apiUrl, client, "key")
-  const url = agentMcpUrl(apiUrl)
-  const oauthOnly = method === "oauth"
+export function agentPrompt(method: Method, input: Setup): string {
+  const { apiUrl, client, spaceId, language, skill } = input
+  const command = installCommand(apiUrl, client, method)
+  const choose = command.includes("--host HOST ")
+  const oauth = method === "oauth"
+  const target = spaceId !== undefined && /^[a-zA-Z0-9_.:-]{1,256}$/u.test(spaceId) ? spaceId : undefined
+  const includeSkill = client === undefined || client === "codex" || client === "claude-code"
+  const memory = includeSkill && input.projectMemory === true && target !== undefined
+  const key = !oauth && input.expectedKeyId !== undefined && /^[a-zA-Z0-9_.:-]{1,256}$/u.test(input.expectedKeyId) ? input.expectedKeyId : undefined
+  const claude = choose || client === "claude-code"
   const zh = language === "zh"
-  const steps: string[] = zh
-    ? [
-      oauthOnly
-        ? "我已选择用 OAuth 登录：不需要 API Key，也不要添加请求头。"
-        : `先问我用哪种方式登录 Mirabase，等我回答：
-   - OAuth（推荐）：我在浏览器里登录 Mirabase 控制台并批准，不保存任何 Key。
-   - API Key：我在 Mirabase 控制台的“接入 Agent”里为你创建一个 Key 并发给你。`,
-      oauthOnly
-        ? `在终端运行 ${oauthCommand}。如果你的终端无法回答安装程序的问题（它只列出计划、什么都不写），在命令末尾加上 --yes 再运行一次。`
-        : `按我的选择运行安装程序：
-   - OAuth：在终端运行 ${oauthCommand}。如果你的终端无法回答安装程序的问题（它只列出计划、什么都不写），在命令末尾加上 --yes 再运行一次。
-   - API Key：安装程序要在终端里隐藏输入 Key，所以请让我在自己的终端里运行 ${keyCommand}，不要把 Key 写进你运行的命令。`,
-      oauthOnly
-        ? `安装程序不可用时，手动添加名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP，不加请求头。`
-        : `安装程序不可用时，手动添加名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP；用 OAuth 时不加请求头，用 API Key 时加请求头 Authorization: Bearer 和 Key。`,
-      ...(oauthOnly ? [] : ["用 API Key 时，Key 只写进 MCP 配置。不要在回复、日志或其他文件里打印、回显或复述它。"]),
-      `${oauthOnly ? "" : "用 OAuth 时，"}客户端要求登录就打开登录页，让我在 Mirabase 控制台登录，选择可访问的 Space 和权限并批准。在 Claude Code 里是输入 /mcp，选 mirabase，再点 Authenticate。`,
-    ]
-    : [
-      oauthOnly
-        ? "I chose to sign in with OAuth: no API key or request header is needed."
-        : `Ask me how you should sign in to Mirabase, and wait for my answer:
-   - OAuth (recommended): I sign in to the Mirabase console in the browser and approve. No key is stored.
-   - API key: I create a key for you under Connect an agent in the Mirabase console and give it to you.`,
-      oauthOnly
-        ? `Run ${oauthCommand} in a terminal. If your shell cannot answer the installer's questions (it then only prints its plan and writes nothing), run it again with --yes added at the end.`
-        : `Run the installer for my choice:
-   - OAuth: run ${oauthCommand} in a terminal. If your shell cannot answer the installer's questions (it then only prints its plan and writes nothing), run it again with --yes added at the end.
-   - API key: the installer asks for the key with the input hidden, so ask me to run ${keyCommand} in my own terminal. Never put the key in a command you run.`,
-      oauthOnly
-        ? `If the installer is not available, add an MCP server named mirabase by hand: URL ${url}, transport Streamable HTTP, no request header.`
-        : `If the installer is not available, add an MCP server named mirabase by hand: URL ${url}, transport Streamable HTTP; with OAuth no request header, with an API key the header Authorization: Bearer and the key.`,
-      ...(oauthOnly ? [] : ["With an API key, store the key only in your MCP configuration. Never print, echo or repeat it in replies, logs or other files."]),
-      `${oauthOnly ? "When" : "With OAuth, when"} your client asks to sign in, open the sign-in page so I can sign in to the Mirabase console, choose the Spaces and permissions, and approve. In Claude Code that is /mcp, then mirabase, then Authenticate.`,
-    ]
-  const check = steps.length + 2
-  steps.push(zh
-    ? `如果新工具要重启后才能用，请求我重启之前，先告诉我重启后要做什么：用 claude --continue 接着这次对话，然后对你说“继续”，你就从第 ${check} 步接着做。新会话里没有这份提示，所以这些要在重启前说清楚。`
-    : `If the new tools need a restart: before you ask me to restart, tell me what to do afterwards. In Claude Code that is to resume this conversation with claude --continue and say "continue" so you pick up at step ${check}. A new session does not have this prompt, so say it before the restart.`)
-  steps.push(zh
-    ? "调用 mira.whoami 确认连接；如果没有这个工具，调用 mira_list_spaces。告诉我连接是否成功、能用哪些 Space。"
-    : "Call mira.whoami to confirm the connection; if that tool is not listed, call mira_list_spaces. Tell me whether it worked and which Spaces you can use.")
-  const body = steps.map((step, index) => `${index + 1}. ${step}`).join("\n")
-  return zh
-    ? `请把你自己接入 Mirabase。\n\n${body}\n\n${FIRST_USE_ZH}`
-    : `Connect yourself to Mirabase.\n\n${body}\n\n${FIRST_USE_EN}`
-}
-
-export function agentPrompt(kind: AgentPromptKind, input: AgentPromptInput): string {
-  if (kind === "install") return installPrompt(input)
-  const { apiUrl, language, token } = input
-  const url = agentMcpUrl(apiUrl)
-  if (kind === "oauth") {
-    return language === "zh"
-      ? `请把你自己接入 Mirabase。
-
-1. 添加一个名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP。不需要 API Key，也不要添加请求头。在 Claude Code 里加到用户范围（--scope user），这样在每个项目里都能用。
-2. 客户端要求登录时，打开登录页，让我在 Mirabase 控制台登录并批准。
-3. 如果新工具要重启后才能用，请求我重启之前，先告诉我重启后要做什么：用 claude --continue 接着这次对话，输入 /mcp，选 mirabase，再点 Authenticate，然后对你说“继续”，你就从第 4 步接着做。新会话里没有这份提示，所以这些要在重启前说清楚。
-4. 调用 mira.whoami 确认连接；如果没有这个工具，调用 mira_list_spaces。告诉我连接是否成功、能用哪些 Space。
-
-${FIRST_USE_ZH}`
-      : `Connect yourself to Mirabase.
-
-1. Add an MCP server named mirabase: URL ${url}, transport Streamable HTTP. No API key or request header is needed. In Claude Code, add it for the user (--scope user) so it works in every project.
-2. When your client asks to sign in, open the sign-in page so I can sign in to the Mirabase console and approve.
-3. If the new tools need a restart: before you ask me to restart, tell me what to do afterwards. In Claude Code that is to resume this conversation with claude --continue, type /mcp, choose mirabase, choose Authenticate, and say "continue" so you pick up at step 4. A new session does not have this prompt, so say it before the restart.
-4. Call mira.whoami to confirm the connection; if that tool is not listed, call mira_list_spaces. Tell me whether it worked and which Spaces you can use.
-
-${FIRST_USE_EN}`
-  }
-  if (token === undefined || token === "") throw new Error("agentPrompt: the key form needs the key")
-  return language === "zh"
-    ? `请用下面的 API Key 把你自己接入 Mirabase。
-
-1. 添加一个名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP，请求头 Authorization: Bearer ${token}
-2. 这个 Key 只写进你的 MCP 配置。不要在回复、日志或其他文件里打印、回显或复述它。
-3. 如果新工具要重启后才能用，请求我重启之前，先告诉我重启后要做什么：用 claude --continue 接着这次对话，然后对你说“继续”，你就从第 4 步接着做。新会话里没有这份提示，所以这些要在重启前说清楚。
-4. 调用 mira.whoami 确认连接，告诉我连接是否成功、这个 Key 有哪些能力。
-
-${FIRST_USE_ZH}`
-    : `Connect yourself to Mirabase with the API key below.
-
-1. Add an MCP server named mirabase: URL ${url}, transport Streamable HTTP, request header Authorization: Bearer ${token}
-2. Store this key only in your MCP configuration. Never print, echo or repeat it in replies, logs or other files.
-3. If the new tools need a restart: before you ask me to restart, tell me what to do afterwards. In Claude Code that is to resume this conversation with claude --continue and say "continue" so you pick up at step 4. A new session does not have this prompt, so say it before the restart.
-4. Call mira.whoami to confirm the connection. Tell me whether it worked and which capabilities the key has.
-
-${FIRST_USE_EN}`
+  const steps = zh ? [
+    "请帮我连接 Mirabase。先检查当前客户端的配置。只配置这个客户端，保留已有连接、项目文件和其他服务。地址或身份冲突时请停下说明。",
+    choose ? `将命令中的 HOST 换成当前客户端（${HOSTS.join("、")}）。无法判断时先问我。客户端不受支持或不能运行命令时，说明手动接入步骤，不要猜测或配置所有客户端。` : "",
+    oauth
+      ? "我选择了浏览器授权。请运行下方命令，并帮我打开登录页，由我选择 Space 和权限。"
+      : "使用已有的 API Key。只通过本机专用变量 MIRABASE_AGENT_AUTH 引用它。如果尚未设置，请先指导我在本机终端隐藏输入并从该环境启动客户端。不要让我粘贴到对话中，不要打印、保存或生成另一把 Key。变量就绪后运行下方命令。",
+    key === undefined ? "" : `先在本机用这把 Key 只读请求下方部署的 /v2/whoami，安装后再用 mira.whoami 核对。两次都必须确认 key.id 为 ${key}。无法确认或不一致就停下，不要沿用旧 Key。`,
+    command,
+    oauth
+      ? "如果安装器只打印了 Claude Code 的配置命令，核对后按用户范围执行。需要登录时在 Claude Code 用 /mcp → mirabase → Authenticate，Codex 用 codex mcp login mirabase。不要改用 Key。"
+      : claude ? "在 Claude Code 中，不要执行会把 Key 展开到参数的命令。只在用户范围添加连接，用单引号包住整个请求头并保留字面量 ${MIRABASE_AGENT_AUTH}。若客户端不支持变量替换，请停止并说明。" : "",
+    includeSkill ? "仅限 Codex 和 Claude Code：检查当前客户端的用户级 Mirabase 技能。Codex 用 ~/.agents/skills/mirabase/SKILL.md，Claude Code 用 ~/.claude/skills/mirabase/SKILL.md。如果安装器没有安装且目录不存在，请把文末的 Markdown 原样安装到对应位置。不要覆盖已有技能，不启用对话上传或 hooks。" : "",
+    `只读验证。调用 mira.whoami 并核对可见 Space，精简工具用 mira_list_spaces。${target === undefined ? "列出可用范围。" : `核对目标 Space ID ${target}，不可见时停止，不要改用其他空间。`}不要写入示例、测试文件或记忆。若需重启，先告诉我在新会话里如何继续验证。分别报告技能安装、连接和实际权限，未验证的部分请明确说明。`,
+    memory ? `我选择为这个项目自动提取记忆。核实我的身份和写权限后，按下方技能规则将当前项目关联到 ${target}。仅在今后的真实任务中记录决策、分工和下一步，保留审核要求，不上传对话原文。` : "本次接入不启用自动记忆，不要自动向团队共享内容。",
+  ] : [
+    "Connect yourself to Mirabase. Inspect this client's setup first. Configure only this client. Preserve other connections and project files. Stop and explain any server or identity conflict.",
+    choose ? `Replace HOST with the current client (${HOSTS.join(", ")}). Ask if uncertain. If unsupported or unable to run commands, give manual instructions. Never configure all clients.` : "",
+    oauth
+      ? "I chose to sign in with OAuth. Run the command below and open the browser so I can approve the Spaces and permissions."
+      : "Use my existing key via the dedicated MIRABASE_AGENT_AUTH variable. If unset, first guide me through hidden local terminal input and launching this client from that environment. Never ask for the key in chat, print it, persist its value or issue another key. Run this when the variable is available.",
+    key === undefined ? "" : `Before installing, check /v2/whoami locally on the deployment below with this key. After installing, check mira.whoami. Both must report key.id = ${key}. Stop if missing or different. Never use an old key instead.`,
+    command,
+    oauth
+      ? "If the installer only prints a Claude Code setup command, check it and run it at user scope. For sign-in use /mcp → mirabase → Authenticate in Claude Code or codex mcp login mirabase in Codex. Keep OAuth."
+      : claude ? "In Claude Code never run a command that expands the secret into its arguments. Add the user-scope connection only with the literal placeholder ${MIRABASE_AGENT_AUTH} in a single-quoted header. Stop if the client does not support variable expansion." : "",
+    includeSkill ? "For Codex and Claude Code only, verify the user-level skill for this client. Codex uses ~/.agents/skills/mirabase/SKILL.md and Claude Code uses ~/.claude/skills/mirabase/SKILL.md. If the installer omitted it and the directory is absent, install the Markdown at the end verbatim there. Never overwrite an existing skill or enable hooks or transcript uploads." : "",
+    `Verify read-only with mira.whoami and the Space directory, or mira_list_spaces on lean. ${target === undefined ? "Report visible access." : `Check target Space ID ${target}. Stop if unavailable. Never substitute another Space.`} Do not write samples, test files or memories. If a restart is needed, tell me first how to resume verification. Report skill installation, connection and actual permissions separately in my language. Say what remains unverified.`,
+    memory ? `I opt in to automatic project memory. After checking my identity and write access, associate only this project with ${target} as described in the skill. Keep decisions, owners and next steps from future real tasks, respecting review. Never share raw chat.` : "Do not enable automatic memory or automatic sharing during setup.",
+  ]
+  if (includeSkill) steps.push(`SKILL.md\n\n${skill.trim()}`)
+  return steps.filter(Boolean).join("\n\n")
 }

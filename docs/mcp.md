@@ -14,11 +14,15 @@ The quickest way for the tools on your computer is the installer. It asks which 
 npx @mirabase/mcp install
 ```
 
+The console’s **Connect agent** and **New API key** panels offer a setup prompt. Paste the prompt into your agent. It contains no credential. Approve access in your browser or enter the key in the local terminal when prompted. For an unlisted tool, choose **Other agents**. Checking access uses `mira.whoami` or `mira_list_spaces` and does not create files or memories.
+
+The prompt includes a [Mirabase skill](../integrations/mcp/skills/mirabase/SKILL.md) for Codex and Claude Code. Start a new session to load it. For shared project memory, each member uses their own connection and opts in for a project and Space. The agent can save a short summary of decisions, owners and next steps, subject to write access and review. Saving conversations requires separate consent.
+
 | Tool | Mirabase Cloud | Self-hosted engine | What it needs |
 |------|----------------|--------------------|---------------|
 | Claude (web and desktop) | Add a custom connector with `https://api.mirabase.io/mcp`; no key | The engine's public `https` address plus `/mcp/lean`, with the agent key | The free plan allows one custom connector; on Team or Enterprise an Owner adds it |
 | ChatGPT | A custom MCP server at [chatgpt.com/plugins](https://chatgpt.com/plugins) with `https://api.mirabase.io/mcp` and OAuth ([steps](#hosted-chat-apps)) | Not supported (it cannot send a key) | On Business, Enterprise and Edu an admin decides who may add one |
-| Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header "Authorization: Bearer $AGENT_KEY"`, after exporting the agent key as `AGENT_KEY` (see [Give the agent its own key](#give-the-agent-its-own-key)) | `--scope user`, or it exists only in the current project |
+| Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header 'Authorization: Bearer ${AGENT_KEY}'`, after exporting the agent key as `AGENT_KEY` (see [Give the agent its own key](#give-the-agent-its-own-key)) | `--scope user`, or it exists only in the current project |
 | Cursor (now Grok Build), VS Code | One-click: [Cursor](https://cursor.com/en/install-mcp?name=mirabase&config=eyJ1cmwiOiJodHRwczovL2FwaS5taXJhYmFzZS5pby9tY3AifQ==), [VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.mirabase.io%2Fmcp%22%7D) | An entry that names the key's variable: [Cursor](#cursor), [VS Code](#vs-code) | Keep your other servers when you edit the file by hand |
 | Codex | `codex mcp add mirabase --url https://api.mirabase.io/mcp`; Codex opens the sign-in page. With an agent key, add `--bearer-token-env-var AGENT_KEY` | `codex mcp add` with the agent key (not the root key) exported as `AGENT_KEY` | With a key, start Codex from a shell where `AGENT_KEY` is exported |
 | OpenCode | Add `https://api.mirabase.io/mcp` (or `/mcp/full` for `mira.*`) under `mcp.servers` in `opencode.jsonc`, then `opencode mcp auth mirabase` | An entry with `"oauth": false` and `Authorization: Bearer {env:AGENT_KEY}` ([OpenCode](#opencode)) | Start OpenCode from a shell where `AGENT_KEY` is exported |
@@ -296,11 +300,11 @@ The first two lines are the same as `/plugin marketplace add mirabase/skills` an
 
 The hooks send the text of user and assistant messages, with credentials masked before they leave the machine, to the address in `MIRABASE_API_URL` and nowhere else; the plugin's README lists exactly what is sent.
 
-**Tools only**, without the skills and the hooks. This stores the key in Claude Code's own config on your machine:
+**Tools only**, without the skills and the hooks. Keep the header in single quotes. Claude Code reads the exported variable when it connects. Start Claude Code from the shell where you exported it.
 
 ```bash
 claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
-  --header "Authorization: Bearer $AGENT_KEY"
+  --header 'Authorization: Bearer ${AGENT_KEY}'
 ```
 
 Without `--scope user`, the server is available only in the directory where you ran the command.

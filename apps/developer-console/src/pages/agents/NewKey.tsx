@@ -1,5 +1,5 @@
 /**
- * "New API key": the form, then the key once with its first call. Also replaces a key (`replace`), or starts from one
+ * "New API key": the form, then the key once with setup instructions. Also replaces a key (`replace`), or starts from one
  * that stays as it is (`from`): the form then begins with that key's settings, and the new key acts for the same
  * person or agent. The panel is a form in the inspector; closing it with something typed asks first.
  */
@@ -24,7 +24,7 @@ import { accessText, CopiedContext, CreatedMeta, KeyWarning, OpenDocs, Secret, u
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { NewKeyProps } from "./contract.ts"
 import { FirstCall } from "./FirstCall.tsx"
-import { capabilitiesOf, changed, dayOf, draftOf, toggled, type KeyAccess, type KeyDraft } from "./key-form.ts"
+import { capabilitiesOf, changed, dayOf, draftOf, offersProjectMemory, toggled, type KeyAccess, type KeyDraft } from "./key-form.ts"
 import { plainKeyName } from "../../principal-name.ts"
 
 /** The key the form starts from, as far as it could be read. */
@@ -104,16 +104,18 @@ export function NewKey(props: NewKeyProps) {
   )
 }
 
-/** The key, shown once, and its first call. */
-function Created({ api, session, spaceId, onClose, onOpenAgent, issued, box }: NewKeyProps & {
+/** The key and setup instructions for a Space within its scope. */
+function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProps & {
   readonly issued: IssuedKey; readonly box: (children: ReactNode) => ReactNode
 }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
   const { spaces } = useSpaces(api)
   const reached = issued.allowed_space_ids
-  const first = reached === undefined ? spaceId ?? spaces?.find((space) => space.is_default)?.id ?? spaces?.[0]?.id
-    : spaceId !== undefined && reached.includes(spaceId) ? spaceId : reached[0]
+  // Only a single-Space credential determines the target. Never guess from list order or the default Space.
+  const target = reached?.length === 1 ? reached[0] : undefined
+  const choices = reached === undefined ? spaces : spaces?.filter((space) => reached.includes(space.id))
+  const canRemember = !isAwaitingApproval(session) && issued.metadata_scope === undefined && offersProjectMemory(issued.capabilities)
   const key = useKeyShownOnce({ token: issued.token, again: issued.revealable, making: false })
   return (
     <CopiedContext value={key.copied}>
@@ -129,10 +131,9 @@ function Created({ api, session, spaceId, onClose, onOpenAgent, issued, box }: N
             {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
             {issued.token !== undefined && (
               <FirstCall
-                api={api} apiUrl={api.baseUrl} spaceId={first} keyId={issued.id} token={issued.token} onOpenAgent={(what) => { key.release(issued.token); onOpenAgent(what) }}
-                canRead={issued.capabilities.includes("knowledge:read")}
-                // A key with a labels scope may write only what carries its labels, which the first file does not.
-                canWrite={issued.capabilities.includes("knowledge:write") && issued.metadata_scope === undefined}
+                api={api} apiUrl={api.baseUrl} spaceId={target} spaces={choices} keyId={issued.id}
+                canWrite={canRemember}
+                onOpenAgent={(what) => { key.release(issued.token); onOpenAgent(what) }}
               />
             )}
           </>,

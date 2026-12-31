@@ -1,6 +1,7 @@
 // "New API key": what the form sends, the key shown once with its first call, a key that is replaced or started from,
 // and a person who may not create keys.
 import assert from "node:assert/strict"
+import { act } from "react"
 import { after, before, beforeEach, test } from "node:test"
 
 import { click, control, has, json, key as press, PAGE_PROPS, SPACE, startKit, text, type, until, type Kit } from "./pages/files/test-kit.ts"
@@ -59,32 +60,77 @@ test("the form asks for a name, sends the Space in view and 90 days, then shows 
   assert.equal(sent(), undefined)
   await type(nameField(), "docs-importer")
   await press(nameField(), "Enter", { metaKey: true })
-  await until("the key", () => text(host).includes(TOKEN))
+  await until("the key", () => has("Show key", host))
   const body = sent()
   assert.deepEqual(body?.["grant_capabilities"], ["knowledge:read", "knowledge:answer", "knowledge:write", "memory:candidate"])
   assert.deepEqual([body?.["name"], body?.["actor_id"], body?.["allowed_space_ids"], body?.["revealable"]], ["docs-importer", "prn_me", ["col_1"], undefined])
   assert.equal(Math.round((Date.parse(String(body?.["expires_at"])) - Date.now()) / 86_400_000) >= 90, true)
   assert.equal(calls.issued, 1)
   assert.match(text(host), /CreatedReads and writes DocsExpires /u)
-  assert.match(text(host), /Copy the key now\. It is shown once\./u)
+  assert.match(text(host), /Save this key before closing\. Keep it out of chats\./u)
   assert.equal(calls.closed, 0, "the panel stays: it has the key")
+  assert.match(text(host), /Remember project decisions automatically/u)
 
-  await click(control("Copy: API key", host))
+  assert.equal(host.innerHTML.includes(TOKEN), false, "the key stays out of the markup until revealed")
+  await click(control("Show key", host))
+  assert.equal(text(host).split(TOKEN).length - 1, 1, "the key appears only in its own box")
+  await click(control("Hide key", host))
+  assert.equal(host.innerHTML.includes(TOKEN), false)
+  assert.doesNotMatch(text(host), /Quokka|Tina|launch\.md|\/retrieval\/|files\.write/u)
+  const manual = host.querySelector<HTMLDetailsElement>("details.x-con-manual")
+  assert.ok(manual)
+  assert.equal(manual.hasAttribute("open"), false)
+  await click(manual.querySelector("summary") as Element)
   await click(control("Copy: Set the variable", host))
-  assert.deepEqual(copied, [TOKEN, `export MIRABASE_API_KEY='${TOKEN}'`])
-  const code = () => [...host.querySelectorAll('[data-step="2"] pre')].map((item) => item.textContent ?? "")
-  assert.equal(code().length, 2)
-  assert.ok(code().every((item) => item.includes("col_1") && !item.includes(TOKEN) && item.startsWith("curl")))
+  assert.deepEqual(copied, ["read -rs MIRABASE_API_KEY && export MIRABASE_API_KEY"])
+  await click(control("Copy: API key", host))
+  assert.deepEqual(copied.slice(1), [TOKEN])
+  const check = () => manual.querySelector('[data-step="2"] pre')?.textContent ?? ""
+  assert.match(check(), /^curl .*\/v2\/whoami/u)
+  await click(host.querySelector('[data-option="typescript"]') as Element)
+  assert.match(check(), /await mb\.whoami\(\)/u)
   await click(host.querySelector('[data-option="python"]') as Element)
-  assert.ok(code().every((item) => item.includes('space="col_1"') && item.includes("# reads MIRABASE_API_KEY")))
+  assert.match(check(), /print\(mb\.whoami\(\)\)/u)
+  assert.ok(!check().includes(TOKEN))
 
   log.rows = [{ created_at: new Date().toISOString(), client: "curl" }]
-  await until("the first request", () => /Connected\. First request/u.test(text(host)), 200)
+  await until("the first request", () => /Key used\. First request/u.test(text(host)), 200)
   await click(control("Open agent", host))
   assert.deepEqual(calls.opened, [{ keyId: "key_new" }])
   await click(control("Done", host))
   assert.equal(calls.closed, 1)
   assert.equal(`${location.href}${JSON.stringify({ ...localStorage })}${JSON.stringify({ ...sessionStorage })}${said.join("")}`.includes(TOKEN), false)
+})
+
+test("copying setup instructions leaves a one-time key protected until it is saved", async () => {
+  const { host, calls, engine, nameField } = await open()
+  await until("the form", () => nameField() !== null)
+  await type(nameField(), "editor")
+  await click(control("Create key", host))
+  await until("the prompt", () => has("Copy prompt for your agent", host))
+  await click(control("Copy prompt for your agent", host))
+  assert.equal(copied.length, 1)
+  assert.ok(copied[0]?.includes("Mirabase"))
+  assert.ok(copied[0]?.includes(SPACE.id))
+  assert.match(copied[0] ?? "", /key\.id = key_new/u)
+  assert.match(text(host), /next steps to Docs\./u)
+  assert.ok(!copied[0]?.includes(TOKEN))
+  assert.ok(!copied[0]?.includes("I opt in to automatic project memory"))
+  assert.equal(host.querySelector<HTMLInputElement>(".x-con-prompt input[type=checkbox]")?.checked, false)
+  assert.equal(host.innerHTML.includes(TOKEN), false)
+  assert.deepEqual(engine.requests.filter((request) => !request.startsWith("GET ")), ["POST /v2/api-keys"])
+  await click(control("Close", host))
+  await until("the warning", () => has("Keep editing", host))
+  assert.match(text(host), /If you leave now, the key is no longer shown\./u)
+  assert.equal(calls.closed, 0)
+  await click(control("Keep editing", host))
+  await click(control("Copy: API key", host))
+  assert.deepEqual(copied.slice(1), [TOKEN])
+  const closing = new Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(closing)
+  assert.equal(closing.defaultPrevented, false)
+  await click(control("Done", host))
+  assert.equal(calls.closed, 1)
 })
 
 test("replacing a key starts with its settings and leaves it alone", async () => {
@@ -94,12 +140,30 @@ test("replacing a key starts with its settings and leaves it alone", async () =>
   assert.match(text(host), /1 Space of that key could not be found here and is left out\./u)
   assert.match(text(host), /team/u)
   await click(control("Create key", host))
-  await until("the key", () => text(host).includes(TOKEN))
+  await until("the key", () => has("Show key", host))
   const body = sent()
   assert.deepEqual([body?.["actor_id"], body?.["allowed_space_ids"], body?.["grant_capabilities"], body?.["metadata_scope"]], ["prn_agent", ["col_2"], ["knowledge:read"], { team: ["eng"] }])
   assert.ok(Date.parse(String(body?.["expires_at"])) > Date.now(), "not the old date")
   assert.deepEqual(engine.requests.filter((request) => !request.startsWith("GET ")), ["POST /v2/api-keys"])
-  assert.equal(host.querySelectorAll('[data-step="2"] pre').length, 1, "a key that only reads gets no call that writes")
+  assert.match(host.querySelector('[data-step="2"] pre')?.textContent ?? "", /\/v2\/whoami/u)
+  assert.doesNotMatch(text(host), /-X PUT|\/files|\/retrieval\//u)
+  await click(control("Copy prompt for your agent", host))
+  assert.ok(copied[0]?.includes(OPS.id))
+  assert.ok(!copied[0]?.includes(SPACE.id), "use a Space in the new key’s scope instead of the one on screen")
+})
+
+test("read-only keys, keys lacking memory grants and keys that require labels do not offer automatic project notes", async () => {
+  for (const key of [
+    { ...OLD, metadata_scope: undefined },
+    { ...OLD, metadata_scope: undefined, capabilities: ["knowledge:read", "knowledge:write"] },
+    { ...OLD, capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"] },
+  ]) {
+    const { host, nameField } = await open({ replace: OLD.id }, { keys: [key] })
+    await until("the previous key", () => nameField()?.value === OLD.name)
+    await click(control("Create key", host))
+    await until("the prompt", () => has("Copy prompt for your agent", host))
+    assert.doesNotMatch(text(host), /Remember project decisions automatically/u)
+  }
 })
 
 test("starting from a key takes its settings; replacing one says how long the old one works; a key that is not there is said", async () => {
@@ -140,7 +204,7 @@ test("showing a key once is offered only where the deployment keeps copies", asy
   await click(box("Show this key only when it is issued"))
   await type(nameField(), "once")
   await click(control("Create key", host))
-  await until("the key", () => text(host).includes(TOKEN))
+  await until("the key", () => has("Show key", host))
   assert.equal(sent()?.["revealable"], false)
 })
 
@@ -169,4 +233,31 @@ test("a member is told who can create keys, and nothing is asked", async () => {
   assert.match(text(host), /An Owner or Admin can create API keys\./u)
   assert.equal(host.querySelector("form") === null, true)
   assert.deepEqual(engine.requests, [])
+})
+
+test("a key for multiple Spaces has no implicit memory destination and changing the target clears consent", async () => {
+  for (const allowed_space_ids of [undefined, [OPS.id, SPACE.id]]) {
+    const key = { ...OLD, metadata_scope: undefined, allowed_space_ids, capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"] }
+    const { host, nameField } = await open({ from: key.id }, { keys: [key] })
+    await until("the previous key", () => nameField()?.value === OLD.name)
+    await click(control("Create key", host))
+    await until("the prompt", () => has("Copy prompt for your agent", host))
+    const panel = host.querySelector(".x-con-prompt")!
+    const box = panel.querySelector<HTMLSelectElement>("select")!
+    const memory = () => panel.querySelector<HTMLInputElement>("input[type=checkbox]")
+    const pick = async (id: string) => {
+      await act(async () => { box.value = id; box.dispatchEvent(new Event("change", { bubbles: true })) })
+    }
+    assert.equal(box.value, "")
+    assert.equal(memory(), null)
+    assert.doesNotMatch(panel.querySelector("pre")!.textContent ?? "", /col_1|col_2/u)
+    await pick(OPS.id)
+    assert.equal(memory()?.checked, false)
+    await click(memory()!)
+    assert.match(text(panel), /I opt in.*col_2/u)
+    assert.match(text(panel), /next steps to Ops/u)
+    await pick(SPACE.id)
+    assert.equal(memory()?.checked, false)
+    assert.doesNotMatch(text(panel), /I opt in/u)
+  }
 })

@@ -67,10 +67,10 @@ test("before a client is chosen the panel waits for the first request too: the p
   assert.doesNotMatch(text(code.host), /Waiting for the first request/u, "a key of one's own is waited for once it is made")
 })
 
-test("every client has a tile, with My own code last; a tile writes the choice to the address", async () => {
+test("every client has a tile, with Other agents last; a tile writes the choice to the address", async () => {
   const { host, tile } = await open({ signIn: true })
   const names = [...host.querySelectorAll('.x-con-tiles [role="radio"]')].map((item) => item.textContent)
-  assert.deepEqual(names, ["Claude", "ChatGPT", "Claude Code", "Cursor", "VS Code", "Codex", "Devin Desktop (formerly Windsurf)", "Other MCP clients", "My own code"])
+  assert.deepEqual(names, ["Claude", "ChatGPT", "Claude Code", "Cursor", "VS Code", "Codex", "Devin Desktop (formerly Windsurf)", "Other MCP clients", "Other agents"])
   assert.equal(host.querySelector('.x-con-tiles [aria-checked="true"]') === null, true, "nothing is chosen yet")
   await click(tile("cursor"))
   assert.equal(new URLSearchParams(location.search).get("connect"), "cursor")
@@ -79,9 +79,16 @@ test("every client has a tile, with My own code last; a tile writes the choice t
 test("with sign-in every client gets the address alone, and the entry is not spelled out twice", async () => {
   for (const start of ["claude", "chatgpt", "claude-code", "cursor", "vscode", "codex", "windsurf", "other"]) {
     const { host, engine } = await open({ start, signIn: true })
+    const manual = host.querySelector<HTMLDetailsElement>("details.x-con-manual")
+    if (start === "claude" || start === "chatgpt") assert.equal(manual, null)
+    else {
+      assert.equal(manual?.open, false)
+      await click(manual!.querySelector("summary")!)
+      assert.equal(manual?.open, true)
+    }
     const page = text(host)
     assert.match(page, /https:\/\/api\.test\/mcp/u, start)
-    const code = [...host.querySelectorAll("pre")].map((item) => item.textContent).join("\n")
+    const code = [...host.querySelectorAll(".x-con-step pre")].map((item) => item.textContent).join("\n")
     // Every address in the code is the endpoint itself, not one that only holds it.
     const addresses = code.match(/https?:\/\/[^\s"'\\]+/gu) ?? []
     assert.deepEqual([...new Set(addresses)], ["https://api.test/mcp"], start)
@@ -98,15 +105,15 @@ test("with sign-in every client gets the address alone, and the entry is not spe
 test("a client that signs in may use a key instead, and go back; ChatGPT has no key", async () => {
   const { host } = await open({ start: "cursor", signIn: true })
   await click(control("Use an API key instead", host))
-  await until("the key step", () => has("Create key and copy", host))
+  await until("the key step", () => has("Create key", host))
   await click(control("Sign in instead", host))
-  assert.equal(has("Create key and copy", host), false)
+  assert.equal(has("Create key", host), false)
   const chatgpt = await open({ start: "chatgpt", signIn: true })
   assert.equal(has("Use an API key instead", chatgpt.host), false)
   const selfHosted = await open({ start: "chatgpt" })
   assert.match(text(selfHosted.host), /ChatGPT cannot connect to this engine/u)
   assert.equal(selfHosted.host.querySelector("section[data-step]"), null, "there are no steps")
-  assert.equal(has("Create key and copy", selfHosted.host), false)
+  assert.equal(has("Create key", selfHosted.host), false)
 })
 
 test("a key for one client: named after it, for the Space in view, reading unless more is chosen", async () => {
@@ -114,35 +121,78 @@ test("a key for one client: named after it, for the Space in view, reading unles
   const { host, asked, calls, log, engine } = await open({ start: "claude-code", keys: [`Agent: claude-code ${day}`] })
   await until("the names in use", () => host.querySelector("select") !== null && engine.requests.some((request) => request.includes("/v2/api-keys")))
   assert.doesNotMatch(text(host), /[Ss]ign in|OAuth/u)
-  await click(control("Create key and copy", host))
-  await until("the key", () => text(host).includes(TOKEN))
+  await click(control("Create key", host))
+  await until("the key", () => has("Show key", host))
   assert.deepEqual(asked, [{ name: `Agent: claude-code ${day} (2)`, space_ids: [SPACE.id], role: "viewer" }])
   assert.ok(text(host).includes(`Agent: claude-code ${day} (2)`))
   assert.equal(calls.issued, 1)
-  assert.match(copied[0] ?? "", /^claude mcp add .*'https:\/\/api\.test\/mcp\?toolsets=core,memory'/u)
-  assert.ok(copied[0]?.includes(TOKEN))
+  assert.deepEqual(copied, [])
+  assert.equal(host.innerHTML.includes(TOKEN), false)
+  assert.equal(has("Remember project decisions automatically", host), false)
+  await click(control("Copy prompt for your agent", host))
+  assert.match(copied[0] ?? "", /--auth key --host claude-code/u)
+  assert.equal(String(copied[0]).includes(TOKEN), false)
   assert.match(text(host), /CreatedReads Docs/u)
   assert.doesNotMatch(text(host), /Expires/u, "no date is claimed for a key that was made without one")
-  assert.equal((document.activeElement as unknown as Element | null)?.classList.contains("x-con-secret"), true)
   await until("the wait", () => engine.requests.some((request) => request.startsWith("GET /v2/request-logs?key_id=key_new")))
   assert.match(text(host), /Waiting for the first request …/u)
   log.rows = [{ created_at: new Date().toISOString(), client: "mcp" }]
-  await until("the first request", () => /Connected\. First request/u.test(text(host)), 200)
+  await until("the first request", () => /Key used\. First request/u.test(text(host)), 200)
   await click(control("Open agent", host))
   assert.deepEqual(calls.opened, [{ keyId: "key_new" }])
   assert.equal(`${location.href}${JSON.stringify({ ...localStorage })}${JSON.stringify({ ...sessionStorage })}`.includes(TOKEN), false)
 })
 
-test("without sign-in the one text carries a key made with the access in view", async () => {
+for (const start of ["claude-code", "codex", "cursor", "vscode", "windsurf", "other", "claude"]) {
+  test(`${start}: manual setup previews and copies a template independently of revealing the key`, async () => {
+    const { host } = await open({ start })
+    await until("the Spaces", () => host.querySelector("select") !== null)
+    await click(control("Create key", host))
+    await until("the key", () => has("Show key", host))
+    const manual = host.querySelector<HTMLDetailsElement>("details.x-con-manual")
+    assert.ok(manual)
+    await act(async () => {
+      manual.open = true
+      manual.dispatchEvent(new Event("toggle"))
+    })
+    await until("the manual setup", () => manual.querySelector("pre") !== null)
+    const snippet = manual.querySelector("pre")?.textContent ?? ""
+    assert.equal(host.innerHTML.includes(TOKEN), false)
+    assert.doesNotMatch(text(manual), /\.zshrc|\.bashrc/u)
+    if (start === "claude-code" || start === "codex") {
+      assert.match(snippet, /read -rs MIRABASE_KEY_/u)
+      assert.match(text(manual), /Bash or Zsh/u)
+    } else if (start === "claude") {
+      assert.match(snippet, /\/mcp\/lean$/u)
+    } else {
+      assert.equal(JSON.parse(snippet).mcpServers.mirabase.headers.Authorization, "Bearer YOUR_API_KEY")
+      assert.match(text(manual), /plain text/u)
+    }
+    await click(manual.querySelector(".x-con-named button") as Element)
+    assert.deepEqual(copied, [snippet])
+    await click(control("Show key", host))
+    assert.equal(host.innerHTML.split(TOKEN).length - 1, 1)
+    assert.equal(manual.innerHTML.includes(TOKEN), false)
+    await click(control("Hide key", host))
+    assert.equal(host.innerHTML.includes(TOKEN), false)
+  })
+}
+
+test("without sign-in, setup uses the selected Space and leaves the credential separate", async () => {
   const { host, asked } = await open({})
   await until("the Spaces", () => host.querySelector("select") !== null)
   await click(host.querySelector('[data-option="write"]') as Element)
   await select(host, "Writes", "editor_confirm")
-  await click(control("Create key and copy prompt", host))
-  await until("the key", () => text(host).includes(TOKEN))
+  await click(control("Create key", host))
+  await until("the key", () => has("Show key", host))
   assert.equal(asked[0]?.role, "editor_confirm")
-  assert.match(copied[0] ?? "", /^Connect yourself to Mirabase with the API key below\./u)
-  assert.ok(copied[0]?.includes(TOKEN))
+  assert.deepEqual(copied, [])
+  await click(host.querySelector('.x-con-prompt input[type="checkbox"]') as Element)
+  await click(control("Copy prompt for your agent", host))
+  assert.match(copied[0] ?? "", /I opt in.*col_1/u)
+  assert.equal(String(copied[0]).includes(TOKEN), false)
+  await click(control("Copy: API key", host))
+  assert.equal(copied[1], TOKEN)
   await click(control("Connect another agent", host))
   assert.equal(text(host).includes(TOKEN), false, "the key is gone")
 })
@@ -154,7 +204,7 @@ test("writes that wait for review are taken away where the engine cannot do it, 
   await click(host.querySelector('[data-option="write"]') as Element)
   const offered = () => [...host.querySelectorAll("option")].map((item) => item.getAttribute("value"))
   if (offered().includes("editor_review")) await select(host, "Writes", "editor_review")
-  await click(control("Create key and copy", host))
+  await click(control("Create key", host))
   await until("the reason", () => host.querySelector('[role="alert"]') !== null)
   assert.equal(offered().includes("editor_review"), false)
   assert.equal(calls.issued, 0)
@@ -165,8 +215,8 @@ test("a key of the person carries 90 days, and says so", async () => {
   const { host, engine } = await open({ start: "codex", own: true })
   engine.routes["POST /v2/api-keys"] = () => json({ id: "key_mine", name: "x", prefix: "mb", capabilities: ["knowledge:read"], created_at: "", token: TOKEN }, 201)
   await until("the Spaces", () => host.querySelector("select") !== null)
-  await click(control("Create key and copy", host))
-  await until("the key", () => text(host).includes(TOKEN))
+  await click(control("Create key", host))
+  await until("the key", () => has("Show key", host))
   const body = engine.bodies.find((item) => item.route === "POST /v2/api-keys")?.body as { expires_at: string; allowed_space_ids: string[] }
   assert.equal(Math.round((Date.parse(body.expires_at) - Date.now()) / 86_400_000), 90)
   assert.deepEqual(body.allowed_space_ids, [SPACE.id])
@@ -174,16 +224,17 @@ test("a key of the person carries 90 days, and says so", async () => {
   assert.match(text(host), /This key acts as you/u)
 })
 
-test("My own code: a key, then the variable, the first call and the wait", async () => {
+test("Other agents: a key, then the variable, the first call and the wait", async () => {
   const { host, engine } = await open({ start: "code", signIn: true })
-  engine.routes["POST /v2/api-keys"] = () => json({ id: "key_code", name: "My own code", prefix: "mb", capabilities: ["knowledge:read"], created_at: "", token: TOKEN }, 201)
+  engine.routes["POST /v2/api-keys"] = () => json({ id: "key_code", name: "Other agents", prefix: "mb", capabilities: ["knowledge:read"], created_at: "", token: TOKEN }, 201)
   await until("the Spaces", () => host.querySelector("select") !== null)
-  await click(control("Create key and copy", host))
-  await until("the key", () => text(host).includes(TOKEN))
-  assert.deepEqual(copied, [TOKEN])
-  assert.deepEqual([...host.querySelectorAll(".x-con-step h3")].map((item) => item.textContent), ["Set the variable", "Make the first call"])
+  await click(control("Create key", host))
+  await until("the key", () => has("Show key", host))
+  assert.equal(copied.length, 0)
+  assert.deepEqual([...host.querySelectorAll(".x-con-step h3")].map((item) => item.textContent), ["Set the variable", "See what the key may do"])
   assert.ok(host.querySelector('[data-testid="first-request"]') !== null)
-  assert.match(text(host), /v2\/spaces\/col_1\/files/u)
+  assert.match(text(host), /v2\/whoami/u)
+  assert.doesNotMatch(text(host), /Quokka|launch\.md/u)
 })
 
 test("a person who may not create keys: sign-in still works; without it they are told who can", async () => {
@@ -228,7 +279,7 @@ test("a hidden tab does not ask whether the first request arrived", async (t) =>
 test("no Space, and Spaces that could not be read, are said; nothing can be created", async () => {
   const empty = await open({ start: "cursor", spaces: [] })
   await until("the reason", () => text(empty.host).includes("Create a Space first."))
-  await click(control("Create key and copy", empty.host))
+  await click(control("Create key", empty.host))
   assert.deepEqual(empty.asked, [])
   const failed = await open({ start: "cursor", spacesFail: true })
   await until("the reason", () => /The Spaces could not be read/u.test(text(failed.host)))
@@ -240,7 +291,25 @@ test("no Space, and Spaces that could not be read, are said; nothing can be crea
 test("Chinese and Spanish have their own words", async () => {
   const zh = await open({ start: "codex", language: "zh" })
   await until("the Spaces", () => zh.host.querySelector("select") !== null)
-  assert.ok(has("创建 Key 并复制", zh.host))
+  assert.ok(has("创建 Key", zh.host))
+  assert.equal(zh.tile("code").textContent, "其他 Agent")
   const es = await open({ start: "cursor", signIn: true, language: "es" })
   assert.match(text(es.host), /Elige un cliente/u)
+  assert.equal(es.tile("code").textContent, "Otros agentes")
+})
+
+test("when the clipboard is unavailable the complete prompt opens for manual copying", async () => {
+  const { host } = await open({ start: "codex", signIn: true, language: "zh" })
+  const clipboard = navigator.clipboard
+  try {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })
+    await click(control("复制给 Agent", host))
+    const preview = host.querySelector<HTMLDetailsElement>(".x-con-prompt details")
+    assert.equal(preview?.open, true)
+    assert.ok(preview?.textContent?.includes("--auth oauth --host codex "))
+    assert.doesNotMatch(preview?.textContent ?? "", /mb_live_|MIRABASE_AGENT_AUTH/u)
+    assert.equal(copied.length, 0)
+  } finally {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard })
+  }
 })

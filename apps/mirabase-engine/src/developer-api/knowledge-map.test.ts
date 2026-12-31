@@ -380,6 +380,37 @@ describe("no leakage", () => {
 })
 
 describe("cost", () => {
+  test("knowledge groups use bulk pairing before paging and count only sources inside the read root", async () => {
+    const at = await open()
+    await seed(at)
+    await write(at, "/other/same.md", CACHE)
+    await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: "/design" }))
+    const reader = await at.fixture.seedKey({ principalId: "principal-carol", capabilities: ["knowledge:read"] })
+    const page = async (query: string) => ok<{ data: FactItem[]; next_cursor?: string }>(
+      await send(at, "GET", `${ITEMS}?${query}`, undefined, reader.token),
+    )
+    const whole = await page("limit=50")
+    expect(whole.data).toHaveLength(2)
+    expect(whole.data.map((item) => item.sources.files)).toEqual([2, 2])
+    const recorder = recordRoundTrips()
+    try {
+      const { result: first, trips } = await recorder.during(() => page("limit=1"))
+      expect(first.next_cursor).toBeDefined()
+      const last = await page(`limit=1&cursor=${encodeURIComponent(first.next_cursor ?? "")}`)
+      expect([...first.data, ...last.data]).toEqual(whole.data)
+      expect(last.next_cursor).toBeUndefined()
+
+      const groups = requestStatementsOf(trips).filter((sql) => sql.includes("/* knowledge-facts */"))
+      expect(groups).toHaveLength(1)
+      const plan = (await at.fixture.admin.query<{ readonly "QUERY PLAN": string }>(`EXPLAIN (GENERIC_PLAN) ${groups[0] ?? ""}`))
+        .rows.map((row) => row["QUERY PLAN"]).join("\n")
+      expect(plan.match(/Full Join/gu)?.length ?? 0, plan).toBeGreaterThanOrEqual(2)
+      expect(groups[0]).not.toMatch(/FROM (claims|memory_relations) /u)
+    } finally {
+      recorder.stop()
+    }
+  })
+
   test("zero writes: no read writes a row, checked with statement-level triggers on every table but the access log", async () => {
     const at = await open()
     const ids = await seed(at)

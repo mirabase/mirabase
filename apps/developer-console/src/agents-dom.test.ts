@@ -436,12 +436,15 @@ const clipboard = (works = true) => {
 const question = () => document.querySelector('[data-testid="leave-question"]')
 /** Opens the page and makes a key in one of the two panels. */
 async function made(panel: "new" | "connect", extra: Record<string, unknown> = {}) {
-  const create = panel === "new" ? "Create key" : "Create key and copy"
+  const create = "Create key"
   const opened = await open(panel === "new" ? "/agents?new=key" : "/agents?connect=code", { routes: making(extra) })
   await until("the panel", () => document.querySelector(".x-inspector") !== null && has(create, inspector()))
   if (panel === "new") await type(inspector().querySelector("input[maxlength]")!, "fresh")
   await click(control(create, inspector()))
-  await until("the key", () => text(inspector()).includes(NEW_TOKEN))
+  await until("the masked key", () => has("Show key", inspector()))
+  assert.equal(inspector().innerHTML.includes(NEW_TOKEN), false)
+  await click(control("Show key", inspector()))
+  assert.equal(text(inspector()).includes(NEW_TOKEN), true)
   return opened
 }
 
@@ -476,8 +479,9 @@ for (const panel of ["new", "connect"] as const) {
   test(`a copied key, a key that can be shown again, and Done ask nothing (${panel})`, async () => {
     const copied = clipboard()
     const { host } = await made(panel)
+    assert.deepEqual(copied, [], "issuing and showing the key leave the clipboard alone")
     await click(control("Copy: API key", inspector()))
-    assert.equal(copied.includes(NEW_TOKEN), true)
+    assert.deepEqual(copied, [NEW_TOKEN])
     await click(rowOf("ci", host).querySelector("a.x-row-link")!)
     await until("the row", () => /Not used yet/u.test(text(document.querySelector(".x-inspector") ?? undefined)))
     assert.equal(question(), null)
@@ -489,7 +493,7 @@ for (const panel of ["new", "connect"] as const) {
     assert.equal(question(), null)
 
     const again = await made(panel, { revealable: true })
-    assert.doesNotMatch(text(inspector()), /It is shown once\./u)
+    assert.doesNotMatch(text(inspector()), /Save this key before closing\./u)
     await click(rowOf("ci", again.host).querySelector("a.x-row-link")!)
     await until("the row", () => /Not used yet/u.test(text(document.querySelector(".x-inspector") ?? undefined)))
     assert.equal(question(), null)

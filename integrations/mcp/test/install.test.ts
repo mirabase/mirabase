@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -118,7 +118,7 @@ describe("install", () => {
     mkdirSync(file(".codex"));
     install(environment);
     const first = [readFileSync(file(".cursor", "mcp.json"), "utf8"), readFileSync(file(".codex", "config.toml"), "utf8")];
-    expect(install(environment).map((step) => step.status)).toEqual(["unchanged", "unchanged"]);
+    expect(install(environment).map((step) => step.status)).toEqual(["unchanged", "unchanged", "unchanged"]);
     expect([readFileSync(file(".cursor", "mcp.json"), "utf8"), readFileSync(file(".codex", "config.toml"), "utf8")]).toEqual(first);
     // A new file is private to the user, and no backup is made of a file that did not exist.
     expect(statSync(file(".cursor", "mcp.json")).mode & 0o777).toBe(0o600);
@@ -417,7 +417,7 @@ describe("install", () => {
     seed(file(".claude.json"), `{"numStartups":3}`);
     const [step] = install(environment);
     expect(step).toMatchObject({ host: "claude-code", status: "manual" });
-    expect(step?.snippet).toBe('claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp/lean --header "Authorization: Bearer $MIRABASE_API_KEY"');
+    expect(step?.snippet).toBe("claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp/lean --header 'Authorization: Bearer ${MIRABASE_API_KEY}'");
     expect(readFileSync(file(".claude.json"), "utf8")).toBe(`{"numStartups":3}`);
   });
 
@@ -432,6 +432,8 @@ describe("install", () => {
       ["vscode", "unchanged"],
       ["claude-desktop", "skipped"],
       ["deepseek-harness", "skipped"],
+      ["claude-code", "written"],
+      ["codex", "written"],
     ]);
     expect(json(join(cwd, ".mcp.json"))).toEqual({ mcpServers: { mirabase: VSCODE_ENTRY } });
     expect(existsSync(join(cwd, ".vscode"))).toBe(false);
@@ -467,7 +469,7 @@ describe("install", () => {
     expect(existsSync(join(cwd, ".vscode"))).toBe(false);
     // An entry that an earlier version wrote beside the shared one is taken out.
     seed(join(cwd, ".vscode", "mcp.json"), JSON.stringify({ servers: { mirabase: signIn } }));
-    expect(install(environment, { project: true, hosts: ["claude-code", "vscode"], auth: "oauth" }).map((step) => step.status)).toEqual(["unchanged", "unchanged", "written"]);
+    expect(install(environment, { project: true, hosts: ["claude-code", "vscode"], auth: "oauth" }).map((step) => step.status)).toEqual(["unchanged", "unchanged", "written", "written"]);
     expect(json(join(cwd, ".vscode", "mcp.json"))).toEqual({ servers: {} });
   });
 
@@ -711,6 +713,70 @@ describe("the command", () => {
     expect(done).toContain("MIRABASE_API_KEY is not set");
     expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase.url).toBe("https://api.mirabase.io/mcp/lean");
     expect(run(["install", "--yes"], { MIRABASE_API_KEY: "mb_live_x" })).toContain("Cursor: already set");
+  });
+
+  test("a host gets its bundled skill only after confirmation, even when Claude Code still needs a command", () => {
+    const args = ["install", "--hosts", "claude-code,codex", "--auth", "oauth"];
+    const codex = file(".agents", "skills", "mirabase", "SKILL.md");
+    const claude = file(".claude", "skills", "mirabase", "SKILL.md");
+    for (const flags of [[], ["--dry-run", "--yes"]]) {
+      const plan = run([...args, ...flags]);
+      expect(plan).toContain("Codex Mirabase skill: will update");
+      expect(plan).toContain("Claude Code Mirabase skill: will update");
+      expect(existsSync(file(".agents"))).toBe(false);
+      expect(existsSync(file(".claude"))).toBe(false);
+    }
+    const done = run([...args, "--yes"]);
+    expect(done).toContain("Still to do by hand, as shown above: Claude Code");
+    expect(done).toContain("Codex Mirabase skill: updated");
+    const source = readFileSync(new URL("../skills/mirabase/SKILL.md", import.meta.url), "utf8");
+    expect(source).toMatch(/^name: mirabase$/mu);
+    for (const path of [codex, claude]) expect(readFileSync(path, "utf8")).toBe(source);
+    expect(existsSync(file(".claude", "hooks"))).toBe(false);
+    const again = run([...args, "--yes"]);
+    expect(again).toContain("Codex Mirabase skill: already set");
+    expect(again).toContain("Claude Code Mirabase skill: already set");
+  });
+
+  test("--no-skills opts out and --project puts the selected client's skill in the repository only", () => {
+    const args = ["install", "--hosts", "codex", "--tools", "full", "--yes"];
+    expect(run([...args, "--no-skills"])).not.toContain("SKILL.md");
+    expect(existsSync(file(".codex", "config.toml"))).toBe(true);
+    const output = run([...args, "--project"]);
+    expect(output).toContain(join(realpathSync(cwd), ".agents", "skills", "mirabase", "SKILL.md"));
+    expect(existsSync(join(cwd, ".agents", "skills", "mirabase", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(cwd, ".claude"))).toBe(false);
+    expect(existsSync(file(".agents"))).toBe(false);
+  });
+
+  test("preserves another or edited skill and leaves unrelated clients alone", () => {
+    const path = file(".agents", "skills", "mirabase", "SKILL.md");
+    seed(path, "my local instructions");
+    const output = run(["install", "--hosts", "codex,cursor", "--yes"]);
+    expect(output).toContain("Codex Mirabase skill: skipped");
+    expect(readFileSync(path, "utf8")).toBe("my local instructions");
+    expect(existsSync(file(".cursor", "skills"))).toBe(false);
+    expect(existsSync(file(".claude"))).toBe(false);
+  });
+
+  test("--keep-existing can add a missing skill without replacing the server or installing for other hosts", () => {
+    const toml = '[mcp_servers.mirabase]\nurl = "https://my.example/mcp"\n';
+    seed(file(".codex", "config.toml"), toml);
+    seed(file(".claude.json"), "{}");
+    const output = run(["install", "--keep-existing", "--hosts", "codex", "--yes"]);
+    expect(output).toContain("Codex: skipped");
+    expect(output).toContain("Codex Mirabase skill: updated");
+    expect(readFileSync(file(".codex", "config.toml"), "utf8")).toBe(toml);
+    expect(existsSync(file(".agents", "skills", "mirabase", "SKILL.md"))).toBe(true);
+    expect(existsSync(file(".claude"))).toBe(false);
+    expect(output).not.toContain("not set in this shell");
+  });
+
+  test.skipIf(process.platform === "win32")("a project link cannot redirect the skill installation", () => {
+    symlinkSync(home, join(cwd, ".agents"), "dir");
+    const output = run(["install", "--hosts", "codex", "--project", "--yes"]);
+    expect(output).toContain("Codex Mirabase skill: skipped");
+    expect(existsSync(file("skills"))).toBe(false);
   });
 
   test("no host found says so, and an unknown option is an error", () => {

@@ -62,10 +62,25 @@ describe("receipts", () => {
     expect(JSON.parse(memory.content[0]?.text.split("\n").at(-1) ?? "")).toMatchObject({ space_id: TREE_SPACE, space_name: "Alice", own_space: true })
   })
 
-  test("a memory refused in a shared Space says to save it there as a note, so it does not end elsewhere", async () => {
+  test("a project summary preserves the chosen Space, member and assistant role without a user turn", async () => {
+    const editor = await fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] })
+    const saved = await call("/mcp/full", "mira.conversation.ingest", {
+      space_id: DESIGN, session_id: "design-review", redact_secrets: true,
+      messages: [{ role: "assistant", content: "The team approved the layout." }],
+    }, editor.token)
+    const receipt = JSON.parse(saved.content[0]?.text.split("\n").at(-1) ?? "") as { readonly entry_id: string }
+    expect(receipt).toMatchObject({ space_id: DESIGN, own_space: false, memory_status: "candidate" })
+    const captured = await fixture.admin.query(
+      "SELECT provenance FROM captures WHERE version_id = (SELECT latest_version_id FROM entries WHERE id = $1)", [receipt.entry_id])
+    expect(captured.rows).toMatchObject([{ provenance: {
+      conversationWriter: { principal_id: "principal-alice", key_id: editor.id, via: "mcp" }, conversationRoles: ["assistant"],
+    } }])
+  })
+
+  test("a refused memory never authorizes a note or a different Space", async () => {
     const refused = await call("/mcp/lean", "mira_save", { kind: "memory", content: "The button is blue.", space: DESIGN })
     expect(refused.isError).toBe(true)
-    expect(refused.content[0]?.text).toContain("if the text is private about a person, ask first. Otherwise save the same text there as a note, not in another Space")
+    expect(refused.content[0]?.text).toContain("Ask before saving a note there. Never switch Spaces automatically.")
     expect((await call("/mcp/lean", "mira_save", { kind: "note", content: "The button is blue.", space: DESIGN })).structuredContent).toMatchObject({ space_id: DESIGN })
   })
 
@@ -183,7 +198,7 @@ describe("the handshake", () => {
     expect(listed(text)).toEqual([
       `- "Alice" ${TREE_SPACE} own`, `- "Mirabase 设计" ${DESIGN} write`, `- "Research" ${RESEARCH} read`,
     ])
-    expect(text).toContain("else the user's own. Unsure, or private text about a person into a shared Space: ask.")
+    expect(text).toContain("else the user's own. Ask if unsure or before sharing private details.")
     expect(text).not.toContain("Secret plans")
     expect(text).not.toContain("Gone")
   })
@@ -193,13 +208,13 @@ describe("the handshake", () => {
     const text = await instructions("/mcp/lean", two.token)
     expect(listed(text)).toEqual([`- "Mirabase 设计" ${DESIGN} write`, `- "Research" ${RESEARCH} read`])
     // Bo's default Space is not Alice's own: with none of her own in reach the rule ends in a question.
-    expect(text).toContain("else ask: the user has none of their own here")
+    expect(text).toContain("else ask because the user has none of their own here")
     expect(text).not.toContain(TREE_SPACE)
     const one = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: [DESIGN] })
     for (const path of ["/mcp", "/mcp/lean"]) {
       const alone = await instructions(path, one.token)
       expect(alone).not.toContain("Which Space")
-      expect(alone).toContain("The only Space here, \"Mirabase 设计\", is shared: ask")
+      expect(alone).toContain(`The only Space here, "Mirabase 设计", is shared. Its ${path === "/mcp/lean" ? "space" : "space_id"} is ${DESIGN}.`)
       // Nothing to say about the user's own Space.
       const mine = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: [TREE_SPACE] })
       expect(await instructions(path, mine.token)).not.toContain("The only Space here")
@@ -218,7 +233,7 @@ describe("the handshake", () => {
     const reader = await fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read"] })
     const text = await instructions("/mcp", reader.token)
     expect(listed(text).map((line) => line.slice(line.lastIndexOf(" ") + 1))).toEqual(["read", "read", "read"])
-    expect(text).not.toContain("Save in:")
+    expect(text).not.toContain("Save files in")
   })
 
   test("more than twelve Spaces: twelve, and how many more", async () => {

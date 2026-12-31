@@ -1324,6 +1324,16 @@ export function visibleFactRowsSql(params: unknown[], auth: AuthContext, input: 
   return `SELECT ${OUTPUT_COLUMNS}, cell, statement_key FROM (${branch}) AS memory WHERE text IS NOT NULL`
 }
 
+/**
+ * Only the columns needed to group visible document facts across a Space. Use the memory list's bulk pairing
+ * and visibility predicate. Only the representatives on the returned page need their claim dates and quotes.
+ */
+export function visibleFactGroupRowsSql(params: unknown[], auth: AuthContext, spaceId: string): string {
+  const branch = factBranch(params, auth, { spaceId, grouping: true, withoutLookups: true })
+  return `SELECT id, entry_id, kind, status, text, cell, statement_key, ${utcTimestampText("created_at")} AS created_text
+            FROM (${branch}) AS memory WHERE text IS NOT NULL`
+}
+
 /** The memory-entry branch (memories written directly) of one Space, in the same output shape. */
 export function visibleEntryMemoryRowsSql(params: unknown[], auth: AuthContext, spaceId: string): string {
   const cte = correctedCte(params, auth.tenant_id)
