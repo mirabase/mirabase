@@ -885,6 +885,12 @@ To check, give the agent an issue that asks it to call `mira.whoami`; the result
 | `mira.branches`, `mira.branches.change` | List, inspect and diff branches; open, checkpoint, roll back, merge (with `idempotency_key`) and abandon them. The file tools take `branch`. |
 | `mira.proposals`, `mira.proposals.review` | List, read and diff proposals; approve, reject or withdraw one |
 
+A `confirmed` memory can outlast a file edit while extraction catches up. For example, Friday can still appear after
+the launch moves to Monday. When `mira.memory.list` or `mira.memory.get` returns a confirmed extracted fact on a
+current read, its `notice` reminds the agent to check the file. Read the latest authorized version with
+`mira.files.read` and check the exact sentence under the right heading. An archived Friday example cannot confirm
+the current launch date. If the source is unavailable or ambiguous, report the date as unverified and defer action.
+
 ### Toolsets
 
 Every tool definition is sent to the model with each tool listing, so list only what the agent uses: `/mcp?toolsets=core,history` lists the toolsets named.
