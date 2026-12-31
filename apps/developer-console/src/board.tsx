@@ -227,7 +227,8 @@ export function useBoard(api: Api, options: {
   // A failure remains unread until an explicit retry, including across view switches.
   const fetching = useRef<Partial<Record<MemoryList, number>>>({})
   useEffect(() => {
-    if (!history || !requested || loadedGeneration !== generation.current || loading || denied || error || spaceId === undefined) return
+    // A failed snapshot marks every list unread. A pagination error belongs only to the page that failed.
+    if (!history || !requested || loadedGeneration !== generation.current || loading || denied || spaceId === undefined) return
     const mine = generation.current
     for (const list of requested) {
       if (list === "memories" || snapshot[list] !== undefined || snapshot.unread?.includes(list) || fetching.current[list] === mine) continue
@@ -241,7 +242,7 @@ export function useBoard(api: Api, options: {
         setSnapshot((current) => withList(current, list, batch === undefined ? { failed: true } : { ...batch, failed: false }))
       })
     }
-  }, [api, spaceId, history, requested, snapshot, loadedGeneration, loading, denied, error, replaced])
+  }, [api, spaceId, history, requested, snapshot, loadedGeneration, loading, denied, replaced])
   // Keep what the page has now (polls, "load more") for the next page that opens this Space.
   useEffect(() => {
     if (spaceId !== undefined && !loading && !denied) keptBoards.set(keptKey(spaceId), { snapshot })

@@ -152,7 +152,7 @@ export function Memory(props: MemoryProps) {
   const unread = (snapshot.unread ?? []).filter((list) => needed.includes(list))
   const nextList = needed.find((list) => snapshot.more[list] !== undefined)
   // A history list is on its way only while it is neither held nor known to have failed.
-  const historyWaits = mine && board.error === "" && needed.some((list) => list !== "memories" && snapshot[list] === undefined && !unread.includes(list))
+  const historyWaits = mine && needed.some((list) => list !== "memories" && snapshot[list] === undefined && !unread.includes(list))
   const partial = found !== undefined ? found.cursor !== undefined : nextList !== undefined
   const loadMore = () => { if (found !== undefined) moreFound(); else if (nextList !== undefined) board.loadMore(nextList) }
   const loadingMore = found !== undefined ? found.busy : board.loadingMore !== undefined
