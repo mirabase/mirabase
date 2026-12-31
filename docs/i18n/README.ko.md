@@ -953,7 +953,7 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 
 <details><summary>기여를 검토하는 방식과 시작하는 방법</summary>
 
-승인된 풀 리퀘스트는 모두 `main`에 반영되며, 해당 커밋의 `Co-authored-by` 줄에 기여자가 기록되고 다음 버전의 릴리스 노트에도 실립니다. 그 뒤 풀 리퀘스트에는 `landed` 레이블이 붙고 해당 커밋 링크와 함께 닫힙니다([main에 반영되는 방식](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). [CONTRIBUTING.md](../../CONTRIBUTING.md)에서 [도움이 가장 필요한 곳](../../CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 설정 방법, 실행할 테스트, 변경 검토 방식을 확인하세요. [triage.md](../community/triage.md)에는 이슈와 풀 리퀘스트에 얼마나 빨리 답하는지 나와 있습니다. Claude Code나 Codex를 쓴다면 [AGENTS.md](../../AGENTS.md)를 읽습니다. 만들고 싶은 것을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
+승인된 풀 리퀘스트는 모두 메인테이너가 `main`에 스쿼시 병합합니다. 커밋 작성자는 기여자로 유지되며, 다음 버전의 릴리스 노트에도 이름이 실립니다([main에 반영되는 방식](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main)). [CONTRIBUTING.md](../../CONTRIBUTING.md)에서 [도움이 가장 필요한 곳](../../CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 설정 방법, 실행할 테스트, 변경 검토 방식을 확인하세요. [triage.md](../community/triage.md)에는 이슈와 풀 리퀘스트에 얼마나 빨리 답하는지 나와 있습니다. Claude Code나 Codex를 쓴다면 [AGENTS.md](../../AGENTS.md)를 읽습니다. 만들고 싶은 것을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
 
 </details>
 

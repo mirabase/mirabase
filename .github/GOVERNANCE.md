@@ -4,7 +4,7 @@ How decisions about Mirabase are made. Mirabase is maintained by the Mirabase te
 
 ## Roles
 
-- **Maintainers** review and land changes ([how approved pull requests reach `main`](../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)), triage issues, cut releases and enforce the [Code of Conduct](CODE_OF_CONDUCT.md). The current list is in [MAINTAINERS.md](MAINTAINERS.md); how issues and pull requests are triaged is in [docs/community/triage.md](../docs/community/triage.md).
+- **Maintainers** review and land changes ([how approved pull requests reach `main`](../CONTRIBUTING.md#how-approved-pull-requests-reach-main)), triage issues, cut releases and enforce the [Code of Conduct](CODE_OF_CONDUCT.md). The current list is in [MAINTAINERS.md](MAINTAINERS.md); how issues and pull requests are triaged is in [docs/community/triage.md](../docs/community/triage.md).
 - **Users and reporters** shape the roadmap through issues and discussions. Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Decisions

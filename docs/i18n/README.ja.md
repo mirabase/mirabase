@@ -955,7 +955,7 @@ Issue は事前の確認なしに誰でも作成できます: [バグを報告�
 
 <details><summary>コントリビューションのレビュー方法と始め方</summary>
 
-承認されたプルリクエストはすべて `main` に入り、そのコミットには `Co-authored-by` 行であなたの名前が記載され、次のバージョンのリリースノートにも掲載されます。その後、プルリクエストには `landed` ラベルが付き、そのコミットへのリンクとともにクローズされます（[main に入るまでの流れ](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)）。[CONTRIBUTING.md](../../CONTRIBUTING.md) では、[特に助けが必要な分野](../../CONTRIBUTING.md#where-help-is-most-wanted)、受け付けない変更、セットアップ、実行すべきテスト、変更のレビュー方法を説明しています。[triage.md](../community/triage.md) には、Issue とプルリクエストに返答するまでの目安があります。Claude Code や Codex を使う場合、これらは [AGENTS.md](../../AGENTS.md) を読みます。作りたいものを伝えれば、このリポジトリの構成、コマンド、ルールを踏まえて作業を始めます。
+承認されたプルリクエストは、すべてメンテナーが `main` にスカッシュマージします。コミットの作成者はあなたのままで、次のバージョンのリリースノートにもあなたの名前が掲載されます（[main に入るまでの流れ](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main)）。[CONTRIBUTING.md](../../CONTRIBUTING.md) では、[特に助けが必要な分野](../../CONTRIBUTING.md#where-help-is-most-wanted)、受け付けない変更、セットアップ、実行すべきテスト、変更のレビュー方法を説明しています。[triage.md](../community/triage.md) には、Issue とプルリクエストに返答するまでの目安があります。Claude Code や Codex を使う場合、これらは [AGENTS.md](../../AGENTS.md) を読みます。作りたいものを伝えれば、このリポジトリの構成、コマンド、ルールを踏まえて作業を始めます。
 
 </details>
 

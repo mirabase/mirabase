@@ -96,7 +96,7 @@ Maintainers label pull requests when they merge them: one `type/*` label (it dec
 
 A maintainer squash-merges the approved pull request on GitHub. It reaches `main` as one commit that keeps you as the author, and the release notes of the next version list you.
 
-For older pull requests, closed with the `landed` label means accepted.
+Some early pull requests were accepted but closed instead of merged: the change reached `main` in another commit, and a comment on the pull request says so.
 
 ### Commits
 

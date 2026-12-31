@@ -975,7 +975,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 <details><summary>贡献如何审核，以及从哪里开始</summary>
 
-每个审核通过的 Pull Request 都会进入 `main`，提交中以 `Co-authored-by` 署上你的名字，下一个版本的发布说明也会列出你；随后该 Pull Request 会标记 `landed` 并关闭，附上该提交的链接（[合入方式](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)）。[CONTRIBUTING.md](../../CONTRIBUTING.md) 说明了[优先征集贡献的方向](../../CONTRIBUTING.md#where-help-is-most-wanted)、不接受哪些改动、开发环境配置、测试运行方式及变更审阅流程。issue 和 Pull Request 多久能得到回复，见 [triage.md](../community/triage.md)。如果你使用 Claude Code 或 Codex，它会自动读取 [AGENTS.md](../../AGENTS.md)：直接说明你要实现的功能，它就会按照本仓库的目录结构、命令和规范开始工作。
+每个审核通过的 Pull Request 都由维护者以 squash 方式合并进 `main`，提交的作者仍然是你，下一个版本的发布说明也会列出你（[合入方式](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main)）。[CONTRIBUTING.md](../../CONTRIBUTING.md) 说明了[优先征集贡献的方向](../../CONTRIBUTING.md#where-help-is-most-wanted)、不接受哪些改动、开发环境配置、测试运行方式及变更审阅流程。issue 和 Pull Request 多久能得到回复，见 [triage.md](../community/triage.md)。如果你使用 Claude Code 或 Codex，它会自动读取 [AGENTS.md](../../AGENTS.md)：直接说明你要实现的功能，它就会按照本仓库的目录结构、命令和规范开始工作。
 
 </details>
 

@@ -113,7 +113,7 @@ A maintainer may use an AI tool to find duplicates, try a reproduction or draft 
 | What waits on its author with no reply is marked `stale`, then closed (14 + 7 days for issues, 30 + 14 for pull requests; never `priority/p0` or `type/security` issues) | [stale.yml](../../.github/workflows/stale.yml) |
 | Every commit of a pull request is signed off | [dco.yml](../../.github/workflows/dco.yml) |
 | A CI job that GitHub never gave a runner starts again, at most twice; a job that ran and failed does not, unless several jobs got no runner: then everything that failed starts again | [retry-lost-jobs.yml](../../.github/workflows/retry-lost-jobs.yml) |
-| The release notes credit everyone named in a `Co-authored-by` line since the previous version | [release-notes.yml](../../.github/workflows/release-notes.yml) |
+| The release notes credit the author of every commit since the previous version, and everyone in a `Co-authored-by` line | [release-notes.yml](../../.github/workflows/release-notes.yml) |
 | The labels on GitHub match [labels.yml](../../.github/labels.yml), here and in mirabase/skills | [sync-labels.sh](../../.github/sync-labels.sh), run by a maintainer (`--repo mirabase/skills` for the other repository); it never deletes, and `--prune` lists the labels that are not in the file, which the maintainer then deletes by hand |
 | Alerts for vulnerable dependencies (Security → Dependabot), and pull requests that fix them once security updates are on; until then a maintainer triages the alerts before each release | [dependabot.yml](../../.github/dependabot.yml), [releasing.md](../releasing.md#every-release) |
 
