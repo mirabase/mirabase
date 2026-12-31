@@ -23,7 +23,8 @@ define("dispatchEvent", (event: { readonly type: string }) => { for (const liste
 define("scrollTo", () => undefined)
 define("PopStateEvent", class { readonly type: string; constructor(type: string) { this.type = type } })
 
-const { adoptRecordSpace, followLink, hrefOf, KIND_ROUTES, OPEN_KINDS, readOpen, readRecord, RECORD_PARAMS, recordHref, setAddress, spaceHref, spaceParam, withFilters } = await import("./x/open.ts")
+const { adoptRecordSpace, followLink, hrefOf, KIND_ROUTES, OPEN_KINDS, readOpen, readRecord, RECORD_PARAMS, recordHref, setAddress, spaceHref, spaceParam, switchHref, switchSpace, withFilters } = await import("./x/open.ts")
+const { spaceState } = await import("./space-store.ts")
 const { answerLeave, guardLeave, leaveAsked, watchLeaveQuestion } = await import("./unsaved.ts")
 const { bindStore, recent } = await import("./shell/store.ts")
 
@@ -90,6 +91,37 @@ test("the Space is in the address of the pages of a Space only; an account page 
   assert.equal(spaceParam("/agents", new URLSearchParams("space=s1")), "s1", "an old link to a filtered list shows that Space")
   assert.equal(spaceParam("/activity", new URLSearchParams("space=s1")), undefined)
   assert.equal(spaceParam("/files", new URLSearchParams("")), undefined)
+})
+
+test("another Space keeps the page, the view, the filters and the question; what belongs to the old Space stays there", () => {
+  const to = (href: string): string => {
+    const url = new URL(href, "http://console.test")
+    return switchHref(url.pathname, "s2", { pathname: url.pathname, search: url.search })
+  }
+  assert.equal(to("/memory?space=s1&status=candidate&q=launch&view=list&open=memory:m1&do=correct"), "/memory?space=s2&status=candidate&q=launch&view=list")
+  assert.equal(to("/files?space=s1&path=/specs&type=pdf&sort=name&open=file:e1&tab=history"), "/files?space=s2&type=pdf&sort=name")
+  assert.equal(to("/knowledge?space=s1&topic=t1&entity=e1&group=topic&q=price"), "/knowledge?space=s2&group=topic&q=price")
+  assert.equal(to("/context?space=s1&q=What+is+due&budget=2000&run=trc_1&spaces=s1,s3"), "/context?space=s2&q=What+is+due&budget=2000")
+  assert.equal(to("/agents?scope=all&access=write&new=key"), "/agents?space=s2&access=write")
+})
+
+test("back in a Space what was open there is open again, unless the filters changed or it was a form", () => {
+  at("/memory?space=s1&status=candidate&open=memory:m1&do=correct")
+  switchSpace("/memory", "s2")
+  assert.equal(location.search, "?space=s2&status=candidate")
+  switchSpace("/memory", "s1")
+  assert.equal(location.search, "?space=s1&status=candidate&open=memory:m1")
+  switchSpace("/memory", "s2")
+  setAddress({ q: "launch" })
+  switchSpace("/memory", "s1")
+  assert.equal(location.search, "?space=s1&status=candidate&q=launch")
+})
+
+test("on a page of the account another Space changes nothing of the address", () => {
+  at("/activity?view=requests&q=trc")
+  switchSpace("/activity", "s2")
+  assert.equal(`${location.pathname}${location.search}`, "/activity?view=requests&q=trc")
+  assert.equal(spaceState().currentId, "s2")
 })
 
 test("a change of parameters is a history entry; replace rewrites the current one; no change does nothing", () => {

@@ -99,6 +99,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   Leaving unsaved text is asked about in one way everywhere, and the question names what is lost and where the move goes.
 - Console: a decision reads `Confirming` until the server has answered, then `Confirmed`. When a run of several stops
   part-way, the notice says how many were done.
+- Console: another Space keeps the page, the view, the filters and the question, also on the pages of the account. Back,
+  Forward and a return to a Space show the page where it was left.
+- Console: Select all ticks every row of the list, also those that were not loaded yet, and `To review` lists every
+  memory to review. After a run that stops part-way the rest stay ticked.
 - Console: long lists scroll with the mouse wheel and with a finger. The rows of the memory list below the first screen could
   only be reached with the keyboard.
 - Console: a file that somebody else changes while it is open no longer shows its earlier version as the current one.

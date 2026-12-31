@@ -7,6 +7,7 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "rea
 import type { Api, Space } from "../api.ts"
 import { announceNavigation, navigateTo } from "../nav.ts"
 import { placeHref, queryText, redirectOf, SPACE_ROUTES } from "../routes.ts"
+import { keepLeft, leftAt, restorePlace } from "../places.ts"
 import { pushRecent } from "../shell/store.ts"
 import { currentSpaceOf, setCurrentSpace, spaceState, useSpaces } from "../space-store.ts"
 import { leaveTo, mayLeave } from "../unsaved.ts"
@@ -138,6 +139,45 @@ export function withFilters(href: string, current: { readonly pathname: string; 
 export function spaceHref(route: string | undefined, spaceId: string): string {
   const page = route !== undefined && SPACE_ROUTES.has(route) ? route : "/"
   return `${page}${queryText(new URLSearchParams({ space: spaceId }))}`
+}
+
+/**
+ * What an address says of one Space only: the open record, a folder, a topic, a run. It does not go along to another
+ * Space; the page, the view, the filters and a typed question do.
+ */
+const SPACE_OWN: readonly string[] = [...RECORD_PARAMS, ...PANEL_PARAMS, "path", "topic", "entity", "run", "compare", "spaces", "scope"]
+/** Of those, the ones a return does not bring back: a form, a panel, and the choice to see every Space. */
+const NOT_BACK: readonly string[] = ["do", "diff", ...PANEL_PARAMS, "compare", "spaces", "scope", "space"]
+
+/** The address that shows this page in another Space, as it was left there when it is filtered in the same way. */
+export function switchHref(route: string | undefined, spaceId: string, at: { readonly pathname: string; readonly search: string }): string {
+  if (route === undefined || !SPACE_ROUTES.has(route) || at.pathname !== route) return spaceHref(route, spaceId)
+  const now = new URLSearchParams(at.search)
+  const carried = new URLSearchParams([...now].filter(([name]) => name !== "space" && !SPACE_OWN.includes(name)))
+  const back = leftAt(route, spaceId, carried.toString())
+  return `${route}${queryText(new URLSearchParams([["space", spaceId], ...carried, ...back.map(([name, value]) => [name, value] as [string, string])]))}`
+}
+
+/**
+ * Shows another Space on the page in view. A page of the account stays as it is: only the Space of the frame changes.
+ * Unsaved text is asked about first, with the name of the Space.
+ */
+export function switchSpace(route: string | undefined, spaceId: string): void {
+  if (route !== undefined && !SPACE_ROUTES.has(route)) {
+    const apply = () => { setCurrentSpace(spaceId) }
+    if (mayLeave(apply, { space: spaceId })) apply()
+    return
+  }
+  const href = switchHref(route, spaceId, location)
+  const now = new URLSearchParams(location.search)
+  const from = now.get("space") ?? spaceState().currentId
+  const own = [...now].filter(([name]) => SPACE_OWN.includes(name) && !NOT_BACK.includes(name))
+  const filters = new URLSearchParams([...now].filter(([name]) => name !== "space" && !SPACE_OWN.includes(name))).toString()
+  const apply = () => {
+    if (route !== undefined && from !== undefined) keepLeft(route, from, filters, own)
+    if (navigateTo(href)) restorePlace(href)
+  }
+  if (mayLeave(apply, { space: spaceId })) apply()
 }
 
 /** Whether the address asks for every Space, on a page that can show them (`ScopeSwitch.tsx`). */

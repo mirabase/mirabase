@@ -887,7 +887,7 @@ test("a filter that matches nothing says so and offers to clear it", async () =>
   history.replaceState(null, "", "/knowledge?q=zebra&kind=decision")
   const { api } = backend({ topics: TOPICS, facts: [fact("m1", "kt_a")] })
   const host = await mount(api)
-  await until("no match", () => /No facts match/u.test(text(host)))
+  await until("no match", () => /Nothing matches “zebra”/u.test(text(host)))
   assert.doesNotMatch(text(host), /Nothing learned yet/u)
   await click(button(host, "Clear filters"))
   await until("cards", () => cardIds(host).length === 1)

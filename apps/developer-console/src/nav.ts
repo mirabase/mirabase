@@ -1,3 +1,4 @@
+import { keepPlace, placeKey, restorePlace } from "./places.ts"
 import { leaveBlocked, leaveTo, mayLeave } from "./unsaved.ts"
 
 /**
@@ -47,6 +48,21 @@ export function acceptAddress(): void {
   accepted = { path: location.pathname, full: `${location.pathname}${location.search}`, index: indexOf(history.state) }
 }
 
+/** Another page, Space or filter is about to be shown: where this one is, is kept (`places.ts`). */
+function leavePage(to: string): boolean {
+  const from = `${accepted.path === "" ? `${location.pathname}${location.search}` : accepted.full}`
+  if (placeKey(new URL(to, location.href).href) === placeKey(from)) return false
+  keepPlace(from)
+  return true
+}
+
+/** The browser's own Back or Forward: the page it leads to is shown where it was left. */
+function turnTo(): void {
+  const now = `${location.pathname}${location.search}`
+  if (leavePage(now)) restorePlace(now)
+  acceptAddress()
+}
+
 /** Tells the console that the address changed: the router and the pages read it again. For the console's own moves only. */
 export function announceNavigation(): void {
   acceptAddress()
@@ -76,7 +92,7 @@ export function watchHistory(): () => void {
     }
     if (passing) {
       passing = false
-      acceptAddress()
+      turnTo()
       return
     }
     const here = indexOf(history.state)
@@ -94,7 +110,7 @@ export function watchHistory(): () => void {
       }
       return
     }
-    acceptAddress()
+    turnTo()
   }
   window.addEventListener("popstate", onPop, true)
   return () => { window.removeEventListener("popstate", onPop, true) }
@@ -110,6 +126,7 @@ export function navigateTo(href: string): boolean {
     // Text typed in an open record is asked about in the page (`mayLeave`); uploads still going by the browser.
     if (!mayLeave(() => { navigateTo(href) }, leaveTo(href, location.href)) || leaveBlocked()) return false
   }
+  leavePage(href)
   pushAddress(href)
   announceNavigation()
   return true

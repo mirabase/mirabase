@@ -282,7 +282,7 @@ test("the Space switcher: every Space with what needs a person there, a filter, 
   assert.ok(document.activeElement === button, "Esc gives the focus back")
 })
 
-test("choosing a Space: a Space page stays and changes Space; an account page opens the Space's Home", async () => {
+test("choosing a Space: a Space page stays and changes Space; an account page stays too", async () => {
   history.replaceState(null, "", "/files?space=spc_a&open=file:ent_9")
   let host = await mount(1440, { route: "/files" })
   await click(host.querySelector(".x-space-button"))
@@ -296,7 +296,8 @@ test("choosing a Space: a Space page stays and changes Space; an account page op
   const field = host.querySelector('input[role="combobox"]') as unknown as HTMLInputElement
   await key(field, "ArrowDown")
   await key(field, "Enter")
-  assert.equal(`${location.pathname}${location.search}`, "/?space=spc_b", "from an account page: that Space's Home")
+  assert.equal(`${location.pathname}${location.search}`, "/usage", "a page of the account does not change with the Space")
+  assert.equal(spaces.spaceState().currentId, "spc_b")
 })
 
 test("the Space switcher: New Space for those who manage the team, Manage Spaces where the page exists, Retry when unread", async () => {
