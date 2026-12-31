@@ -4,9 +4,9 @@
  * before npm does, so the prompt also carries the exact same Markdown for clients missing the skill.
  */
 import type { Language } from "./i18n.ts"
-import { keyVariable, readKeyCommand } from "./key-env.ts"
+import { DEFAULT_KEY_VARIABLE, keyVariable, readKeyCommand } from "./key-env.ts"
 import { mcpUrl, type McpToolChoice } from "./mcp-toolsets.ts"
-import { claudeKeyCommand, codexKeyCommand } from "./snippets.ts"
+import { claudeKeyCommand, codexKeyCommand, whoamiCommand } from "./snippets.ts"
 
 export const INSTALLER_VERSION = "0.12.0"
 export const INSTALL_COMMAND = `npx -y @mirabase/mcp@${INSTALLER_VERSION} install`
@@ -22,6 +22,8 @@ type Setup = {
   /** The name the sign-in page lists the Space under; the page does not show its ID. */
   readonly spaceName?: string | undefined
   readonly expectedKeyId?: string | undefined
+  /** The key this one replaces: the client's entry still names that key's variable. */
+  readonly replacedKeyId?: string | undefined
   readonly projectMemory?: boolean | undefined
   readonly skill: string
 }
@@ -89,8 +91,10 @@ type Facts = {
   readonly anyClient: boolean
   readonly variable: string
   readonly readKey: string
+  /** The whole command that asks who the key is, with the key out of its arguments. */
   readonly whoami: string
   readonly keyId: string | undefined
+  readonly replacedKeyId: string | undefined
   readonly lean: boolean
   readonly skillFile: string | undefined
   /** The Space as text for the person, and its bare ID. */
@@ -107,6 +111,8 @@ type Text = {
   /** How to send the key without an installer. */
   readonly keyHeader: (facts: Facts) => string
   readonly keyId: (facts: Facts) => string
+  /** What to do with an entry that already reads another key: the one change to make in it, once the person agrees. */
+  readonly otherKey: (facts: Facts) => string
   readonly oauthPrinted: string
   readonly claudeKey: string
   readonly reload: string
@@ -122,11 +128,12 @@ const TEXTS: Readonly<Record<Language, Text>> = {
     manual: ({ address }) => `使用当前客户端自带的 MCP 设置添加或复用 mirabase，选择 Streamable HTTP，地址为 ${address}。查当前客户端的配置格式，只合并这一项。`,
     existing: ({ endpoint }) => `先检查同一部署的已有连接。${endpoint} 和 ${endpoint}/full 均可提供完整工具，保留已配置的路径和授权，不因路径不同要求重配。不要覆盖其他部署、身份或权限范围。`,
     oauth: ({ manual }) => `我选择浏览器 OAuth。新建连接时不要手动设置 Authorization，也不要填空的 Bearer。已有连接的认证方式不同时，停下说明。${manual ? "从当前客户端的 MCP 服务启动授权。在 Antigravity 只检查 mirabase 一项。保留现有 url 或 serverUrl。缺少时用 serverUrl 新建，选 Automatic，再点 Authenticate。若只支持 stdio，可在我确认信任第三方工具后使用命令 npx，参数依次为 -y、mcp-remote@0.16.6、上方完整地址、--transport、http-only。该工具会在本机缓存授权，不要自行切换凭据。" : "如无可用的现有连接，运行下方命令。"}由我选择 Space 和权限。不要改用 API Key。`,
-    key: ({ variable, readKey }) => `使用我已有的 API Key，从环境变量 ${variable} 读取。先只检查变量是否已设置、是否以 mb_ 开头。不要在聊天中索取 Key，也不要显示、另存或新建 Key。如果变量未设置或开头不对，把下面这条命令发给我，由我在 Bash 或 Zsh 中运行，然后停下：\n\n${readKey}\n\n已经在运行的客户端读不到之后设置的变量。请让我退出当前客户端，从同一个终端重新启动，再粘贴一次本提示词。从程序坞或菜单打开的应用读不到这个变量。`,
-    keyHeader: ({ address, variable, anyClient }) => `${anyClient ? `如果你是 Claude Code，原样运行：\n\n${claudeKeyCommand(address, variable)}\n\n如果你是 Codex，运行：\n\n${codexKeyCommand(address, variable)}\n\n其他客户端通过` : "通过"}安全凭据设置，在 Authorization 请求头中以 Bearer 令牌引用这个变量。不要执行会把 Key 展开到参数的命令。如果客户端只支持 stdio，请停下，让我在控制台的“只支持本地命令（stdio）”中下载 mirabase-stdio.mjs 并告诉你文件路径。用 node 运行它，将 MIRABASE_MCP_URL 设为 ${address}，Key 只通过启动环境中的 MIRABASE_AGENT_AUTH 传递。`,
+    key: ({ variable, readKey }) => `使用我已有的 API Key，从环境变量 ${variable} 读取。先只检查变量是否已设置、是否以 mb_ 开头。不要在聊天中索取 Key，也不要显示、另存或新建 Key。如果变量未设置或开头不对，把下面这条命令发给我，然后停下。提醒我先在 Bash 或 Zsh 中运行命令，再复制并粘贴 Key：\n\n${readKey}\n\n这个变量只在该终端中有效，新开终端需要重新输入 Key。已经在运行的客户端读不到之后设置的变量。请让我退出当前客户端，从同一个终端重新启动，再粘贴一次本提示词。从程序坞或菜单打开的应用读不到这个变量。`,
+    keyHeader: ({ address, variable, anyClient }) => `${anyClient ? `仅在当前客户端还没有 mirabase 配置时添加。如果你是 Claude Code，原样运行：\n\n${claudeKeyCommand(address, variable)}\n\n如果你是 Codex，运行：\n\n${codexKeyCommand(address, variable)}\n\n其他客户端通过` : "通过"}安全凭据设置，在 Authorization 请求头中以 Bearer 令牌引用这个变量。不要执行会把 Key 展开到参数的命令。如果客户端只支持 stdio，请停下，让我在控制台的“只支持本地命令（stdio）”中下载 mirabase-stdio.mjs 并告诉你文件路径。用 node 运行它，将 MIRABASE_MCP_URL 设为 ${address}。${variable === DEFAULT_KEY_VARIABLE ? `它只从启动环境中的 ${variable} 读取 Key。` : `它只读取 ${DEFAULT_KEY_VARIABLE}，请在启动环境中让 ${DEFAULT_KEY_VARIABLE} 引用 ${variable} 的值，不要写入 Key 本身。`}`,
     keyId: ({ whoami, keyId, lean }) => lean
-      ? `先在本机用这个 Key 只读请求 ${whoami}，确认 key.id 为 ${keyId}，与控制台中 Key 下方的 ID 相同。连接后用 mira_list_spaces 核实范围。无法单独确认 MCP 使用的 Key ID 时请明确标为未验证，禁止写入。`
-      : `先在本机用这个 Key 只读请求 ${whoami}，连接后再用 mira.whoami 核对。两次都必须确认 key.id 为 ${keyId}，与控制台中 Key 下方的 ID 相同。无法确认或不一致就停下，不要沿用旧 Key。`,
+      ? `先在本机原样运行下面的只读命令。它不会把 Key 放进进程参数：\n\n${whoami}\n\n确认 key.id 为 ${keyId}，与控制台中 Key 下方的 ID 相同。连接后用 mira_list_spaces 核实范围。无法单独确认 MCP 使用的 Key ID 时请明确标为未验证，禁止写入。`
+      : `先在本机原样运行下面的只读命令。它不会把 Key 放进进程参数：\n\n${whoami}\n\n连接后再用 mira.whoami 核对。两次都必须确认 key.id 为 ${keyId}，与控制台中 Key 下方的 ID 相同。无法确认或不一致就停下，不要沿用旧 Key。`,
+    otherKey: ({ variable, replacedKeyId }) => `${replacedKeyId === undefined ? "" : `这个 Key 用来替换 ${replacedKeyId}。`}如果同一部署已有 mirabase 配置，但它从其他变量读取 Key，或直接保存了 Key，它仍会使用原来的 Key。请说明这一点，不要显示 Key，并等我同意。我同意后，只把这一处改为引用 ${variable}，地址、路径和其他设置都不变，也不要再添加一项。这是对已有配置唯一允许的改动。我不同意就停下。`,
     oauthPrinted: "如果安装器只打印了 Claude Code 的配置命令，核对后按用户范围执行。需要登录时在 Claude Code 用 /mcp → mirabase → Authenticate，Codex 用 codex mcp login mirabase。",
     claudeKey: "没有 mirabase 连接时，原样运行上面的命令并保留单引号。这样 Claude Code 保存的是变量名，不是 Key。不要执行会把 Key 展开到参数的命令。",
     reload: "刷新 MCP 服务或开启新会话，确认工具已经加载。仅写入配置、完成登录和实际可调用是三个不同状态。若连接失败，报告失败步骤和去除敏感内容的错误，不要仅因当前对话没工具就认定授权失败。",
@@ -140,11 +147,12 @@ const TEXTS: Readonly<Record<Language, Text>> = {
     manual: ({ address }) => `Add or reuse mirabase in this client's native MCP settings. Use Streamable HTTP at ${address}. Check the client's format and merge only this server.`,
     existing: ({ endpoint }) => `Check existing connections first. On the same deployment, ${endpoint} and ${endpoint}/full both support full tools. Keep the current path and authorization. Never change the deployment, identity or access scope silently.`,
     oauth: ({ manual }) => `I chose to sign in with OAuth in my browser. Do not set Authorization manually or add an empty Bearer. Let the client manage the header. Stop and explain if an existing connection uses a different sign-in method. ${manual ? "Start authorization from the client. In Antigravity check only mirabase. Keep any existing url or serverUrl. Use serverUrl for a new entry. Select Automatic, then Authenticate. For stdio only, ask before trusting the third-party mcp-remote bridge, which caches OAuth credentials locally. With approval use npx with separate arguments -y, mcp-remote@0.16.6, the exact endpoint above, --transport, http-only. Do not switch credentials." : "If no usable connection exists, run the command below."} Let me approve Spaces and access. Never switch to an API key.`,
-    key: ({ variable, readKey }) => `Use my existing API key from the environment variable ${variable}. First check only that it is set and starts with mb_. Never ask for the key in chat, print it, save its value or create another one. If it is not set or starts differently, give me this command to run in Bash or Zsh, then stop:\n\n${readKey}\n\nA client that is already running cannot read a variable set later. Ask me to quit this client, start it again from that same terminal and paste this prompt again. An app opened from the Dock or a menu cannot read the variable.`,
-    keyHeader: ({ address, variable, anyClient }) => `${anyClient ? `If you are Claude Code, run this exactly as written:\n\n${claudeKeyCommand(address, variable)}\n\nIf you are Codex, run:\n\n${codexKeyCommand(address, variable)}\n\nIn any other client, use` : "Use"} the secure credential setting to send an Authorization header with this variable as the bearer token. Never run a command that expands the key into its arguments. If the client only supports stdio, stop and ask me to download mirabase-stdio.mjs from “Local command (stdio)” in the console and tell you its path. Run it with node, set MIRABASE_MCP_URL to ${address}, and pass the key only as MIRABASE_AGENT_AUTH in the launcher's environment.`,
+    key: ({ variable, readKey }) => `Use my existing API key from the environment variable ${variable}. First check only that it is set and starts with mb_. Never ask for the key in chat, print it, save its value or create another one. If it is not set or starts differently, give me this command, then stop. Tell me to run it in Bash or Zsh first, and only then copy and paste the key:\n\n${readKey}\n\nThe variable lasts only in that terminal. A new terminal needs the key again. A client that is already running cannot read a variable set later. Ask me to quit this client, start it again from that same terminal and paste this prompt again. An app opened from the Dock or a menu cannot read the variable.`,
+    keyHeader: ({ address, variable, anyClient }) => `${anyClient ? `Add an entry only if this client has no mirabase entry yet. If you are Claude Code, run this exactly as written:\n\n${claudeKeyCommand(address, variable)}\n\nIf you are Codex, run:\n\n${codexKeyCommand(address, variable)}\n\nIn any other client, use` : "Use"} the secure credential setting to send an Authorization header with this variable as the bearer token. Never run a command that expands the key into its arguments. If the client only supports stdio, stop and ask me to download mirabase-stdio.mjs from “Local command (stdio)” in the console and tell you its path. Run it with node, and set MIRABASE_MCP_URL to ${address}. ${variable === DEFAULT_KEY_VARIABLE ? `It reads the key only from ${variable} in the launcher's environment.` : `It reads the key only from ${DEFAULT_KEY_VARIABLE}: in the launcher's environment, set ${DEFAULT_KEY_VARIABLE} by reference to the value of ${variable}. Do not write the key itself.`}`,
     keyId: ({ whoami, keyId, lean }) => lean
-      ? `First request ${whoami} locally with this key and check that key.id = ${keyId}, the ID the console shows below the key. After connecting, use mira_list_spaces to check access. Report the MCP key ID as unverified if unavailable and do not write.`
-      : `First request ${whoami} locally with this key. After connecting, check mira.whoami. Both must report key.id = ${keyId}, the ID the console shows below the key. Stop if missing or different. Never use an old key instead.`,
+      ? `First run this read-only command locally, exactly as written. It keeps the key out of the process arguments:\n\n${whoami}\n\nCheck that key.id = ${keyId}, the ID the console shows below the key. After connecting, use mira_list_spaces to check access. Report the MCP key ID as unverified if unavailable and do not write.`
+      : `First run this read-only command locally, exactly as written. It keeps the key out of the process arguments:\n\n${whoami}\n\nAfter connecting, check mira.whoami. Both must report key.id = ${keyId}, the ID the console shows below the key. Stop if missing or different. Never use an old key instead.`,
+    otherKey: ({ variable, replacedKeyId }) => `${replacedKeyId === undefined ? "" : `This key replaces ${replacedKeyId}. `}If this client already has a mirabase entry for this deployment, but it reads the key from another variable or holds a key itself, it still uses that other key. Tell me so without showing the key, and wait for my answer. If I agree, change only that part to refer to ${variable}. Keep the address, path and all other settings, and do not add a second entry. This is the only change allowed in an existing entry. If I do not agree, stop.`,
     oauthPrinted: "If the installer only prints a Claude Code setup command, check it and run it at user scope. For sign-in use /mcp → mirabase → Authenticate in Claude Code or codex mcp login mirabase in Codex.",
     claudeKey: "If there is no mirabase connection yet, run the command above exactly as written, with its single quotes. Claude Code then stores the variable's name, not the key. Never run a command that expands the key into its arguments.",
     reload: "Reload MCP or start a new session. Report configuration, authorization and working tools separately. A missing tool in the current chat does not prove authorization failed. Report the exact step and a sanitized error.",
@@ -158,11 +166,12 @@ const TEXTS: Readonly<Record<Language, Text>> = {
     manual: ({ address }) => `Añade o reutiliza mirabase en los ajustes MCP de este cliente. Usa Streamable HTTP con la dirección ${address}. Consulta el formato del cliente e incorpora solo este servidor.`,
     existing: ({ endpoint }) => `Comprueba primero las conexiones existentes. En la misma instalación, ${endpoint} y ${endpoint}/full ofrecen todas las herramientas. Conserva la ruta y la autorización actuales. No cambies la instalación, la identidad ni el alcance sin avisar.`,
     oauth: ({ manual }) => `He elegido iniciar sesión con OAuth en el navegador. No definas Authorization a mano ni añadas un Bearer vacío. Si una conexión existente usa otro método, detente y explícalo. ${manual ? "Inicia la autorización desde el cliente. En Antigravity revisa solo mirabase. Conserva url o serverUrl si ya existe. Usa serverUrl para una entrada nueva. Elige Automatic y luego Authenticate. Si el cliente solo admite stdio, pregúntame antes de confiar en el programa externo mcp-remote, que guarda la autorización en este equipo. Con mi aprobación, usa npx con los argumentos separados -y, mcp-remote@0.16.6, la dirección exacta de arriba, --transport, http-only. No cambies de credenciales." : "Si no hay una conexión utilizable, ejecuta el comando de abajo."} Yo elijo los Spaces y los permisos. No uses una clave de API en su lugar.`,
-    key: ({ variable, readKey }) => `Usa la clave de API que ya tengo, desde la variable de entorno ${variable}. Comprueba primero solo que esté definida y empiece por mb_. No pidas la clave en el chat, no la muestres, no guardes su valor ni crees otra. Si no está definida o empieza de otra forma, dame este comando para ejecutarlo en Bash o Zsh y detente:\n\n${readKey}\n\nUn cliente que ya está en marcha no puede leer una variable definida después. Pídeme que cierre este cliente, que lo inicie desde esa misma terminal y que vuelva a pegar este texto. Una aplicación abierta desde el Dock o un menú no puede leer la variable.`,
-    keyHeader: ({ address, variable, anyClient }) => `${anyClient ? `Si eres Claude Code, ejecuta esto tal como está:\n\n${claudeKeyCommand(address, variable)}\n\nSi eres Codex, ejecuta:\n\n${codexKeyCommand(address, variable)}\n\nEn cualquier otro cliente, usa` : "Usa"} el ajuste seguro de credenciales para enviar el encabezado Authorization con esta variable como token Bearer. No ejecutes ningún comando que ponga la clave en sus argumentos. Si el cliente solo admite stdio, detente y pídeme que descargue mirabase-stdio.mjs desde «Comando local (stdio)» en la consola y que te diga su ruta. Ejecútalo con node, define MIRABASE_MCP_URL como ${address} y pasa la clave solo como MIRABASE_AGENT_AUTH en el entorno del lanzador.`,
+    key: ({ variable, readKey }) => `Usa la clave de API que ya tengo, desde la variable de entorno ${variable}. Comprueba primero solo que esté definida y empiece por mb_. No pidas la clave en el chat, no la muestres, no guardes su valor ni crees otra. Si no está definida o empieza de otra forma, dame este comando y detente. Dime que lo ejecute primero en Bash o Zsh y que solo después copie y pegue la clave:\n\n${readKey}\n\nLa variable solo dura en esa terminal. En una terminal nueva hay que introducir la clave otra vez. Un cliente que ya está en marcha no puede leer una variable definida después. Pídeme que cierre este cliente, que lo inicie desde esa misma terminal y que vuelva a pegar este texto. Una aplicación abierta desde el Dock o un menú no puede leer la variable.`,
+    keyHeader: ({ address, variable, anyClient }) => `${anyClient ? `Añade una entrada solo si este cliente aún no tiene una entrada mirabase. Si eres Claude Code, ejecuta esto tal como está:\n\n${claudeKeyCommand(address, variable)}\n\nSi eres Codex, ejecuta:\n\n${codexKeyCommand(address, variable)}\n\nEn cualquier otro cliente, usa` : "Usa"} el ajuste seguro de credenciales para enviar el encabezado Authorization con esta variable como token Bearer. No ejecutes ningún comando que ponga la clave en sus argumentos. Si el cliente solo admite stdio, detente y pídeme que descargue mirabase-stdio.mjs desde «Comando local (stdio)» en la consola y que te diga su ruta. Ejecútalo con node y define MIRABASE_MCP_URL como ${address}. ${variable === DEFAULT_KEY_VARIABLE ? `Solo lee la clave de ${variable} en el entorno del lanzador.` : `Solo lee la clave de ${DEFAULT_KEY_VARIABLE}: en el entorno del lanzador, haz que ${DEFAULT_KEY_VARIABLE} tome por referencia el valor de ${variable}. No escribas la clave.`}`,
     keyId: ({ whoami, keyId, lean }) => lean
-      ? `Consulta primero ${whoami} en este equipo con esta clave y comprueba que key.id = ${keyId}, el ID que la consola muestra debajo de la clave. Después de conectar, usa mira_list_spaces para comprobar el acceso. Si no puedes confirmar el ID de la clave que usa MCP, indica que no está verificado y no escribas nada.`
-      : `Consulta primero ${whoami} en este equipo con esta clave. Después de conectar, comprueba mira.whoami. En ambos casos key.id = ${keyId}, el ID que la consola muestra debajo de la clave. Si falta o es distinto, detente. No uses una clave anterior.`,
+      ? `Ejecuta primero en este equipo este comando de solo lectura, tal como está. No pone la clave en los argumentos del proceso:\n\n${whoami}\n\nComprueba que key.id = ${keyId}, el ID que la consola muestra debajo de la clave. Después de conectar, usa mira_list_spaces para comprobar el acceso. Si no puedes confirmar el ID de la clave que usa MCP, indica que no está verificado y no escribas nada.`
+      : `Ejecuta primero en este equipo este comando de solo lectura, tal como está. No pone la clave en los argumentos del proceso:\n\n${whoami}\n\nDespués de conectar, comprueba mira.whoami. En ambos casos key.id = ${keyId}, el ID que la consola muestra debajo de la clave. Si falta o es distinto, detente. No uses una clave anterior.`,
+    otherKey: ({ variable, replacedKeyId }) => `${replacedKeyId === undefined ? "" : `Esta clave sustituye a ${replacedKeyId}. `}Si este cliente ya tiene una entrada mirabase para esta instalación, pero lee la clave de otra variable o contiene una clave, sigue usando esa otra clave. Dímelo sin mostrar la clave y espera mi respuesta. Si acepto, cambia solo esa parte para que haga referencia a ${variable}. Conserva la dirección, la ruta y los demás ajustes, y no añadas otra entrada. Es el único cambio permitido en una entrada existente. Si no acepto, detente.`,
     oauthPrinted: "Si el instalador solo muestra un comando para Claude Code, revísalo y ejecútalo con alcance de usuario. Para iniciar sesión usa /mcp → mirabase → Authenticate en Claude Code o codex mcp login mirabase en Codex.",
     claudeKey: "Si aún no hay una conexión mirabase, ejecuta el comando de arriba tal como está, con sus comillas simples. Así Claude Code guarda el nombre de la variable, no la clave. No ejecutes ningún comando que ponga la clave en sus argumentos.",
     reload: "Recarga MCP o inicia una sesión nueva. Informa por separado de la configuración, la autorización y las herramientas que funcionan. Que falte una herramienta en este chat no demuestra que la autorización haya fallado. Indica el paso exacto y el error sin datos sensibles.",
@@ -194,7 +203,7 @@ export function agentPrompt(method: Method, input: Setup): string {
   const space = spaceId === undefined ? undefined : spaceLabel(language, spaceId, input.spaceName)
   const facts: Facts = {
     address: mcpUrl(base, choice), endpoint: `${base}/mcp`, manual, anyClient: client === undefined,
-    variable, readKey: readKeyCommand(variable), whoami: `${base}/v2/whoami`, keyId, lean: choice === "minimal",
+    variable, readKey: readKeyCommand(variable), whoami: whoamiCommand(base, variable), keyId, replacedKeyId: plainId(input.replacedKeyId), lean: choice === "minimal",
     skillFile, space, spaceId,
   }
   const text = TEXTS[language]
@@ -204,6 +213,7 @@ export function agentPrompt(method: Method, input: Setup): string {
     text.existing(facts),
     oauth ? text.oauth(facts) : text.key(facts),
     keyId === undefined ? "" : text.keyId(facts),
+    oauth ? "" : text.otherKey(facts),
     oauth && memory && space !== undefined ? memoryApproval(language, space) : "",
     manual && !oauth ? text.keyHeader(facts) : "",
     command ?? "",

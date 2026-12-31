@@ -16,6 +16,7 @@ type Props = {
   readonly spaceId: string | undefined
   readonly spaces?: readonly Pick<Space, "id" | "name">[] | undefined
   readonly expectedKeyId?: string | undefined
+  readonly replacedKeyId?: string | undefined
   readonly client?: string | undefined
   readonly tools?: McpToolChoice | undefined
   readonly method?: "key" | "oauth"
@@ -23,7 +24,7 @@ type Props = {
 }
 
 /** No token prop. Copying setup instructions cannot dismiss the one-time key warning, and brings it back after the key was copied. */
-export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client, tools, method = "key", canWrite = false }: Props) {
+export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, replacedKeyId, client, tools, method = "key", canWrite = false }: Props) {
   const { language } = useI18n()
   const s = useStrings(CONNECT_STRINGS)
   const copiedText = useContext(CopiedContext)
@@ -37,7 +38,7 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, client,
   const label = spaces?.find((space) => space.id === target)?.name || target
   const mayRemember = supported && canWrite && target !== undefined
   const projectMemory = mayRemember && optIn === target
-  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, spaceName: label, expectedKeyId, client, tools, skill, projectMemory })
+  const prompt = agentPrompt(method, { apiUrl, language, spaceId: target, spaceName: label, expectedKeyId, replacedKeyId, client, tools, skill, projectMemory })
   const copied = result?.text === prompt ? result.ok : undefined
   return (
     <section className="x-con-prompt">

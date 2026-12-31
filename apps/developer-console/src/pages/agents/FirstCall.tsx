@@ -19,19 +19,19 @@ const PROMPT_CLIENTS = ["claude-code", "codex", "cursor", "vscode", "windsurf", 
 const MANUAL: StringTables<"summary" | "input"> = {
   en: {
     summary: "Test the API key with code",
-    input: "Run this in Bash or Zsh, then paste the key and press Enter. The key stays hidden. The check below won’t write to your Space.",
+    input: "Run this in Bash or Zsh first. Then copy the key above, paste it and press Enter. The key stays hidden. The check below won’t write to your Space.",
   },
   zh: {
     summary: "用代码验证 API Key",
-    input: "在 Bash 或 Zsh 中运行这条命令，再粘贴 Key 并按回车。输入时不会显示 Key。下面的验证不会写入 Space。",
+    input: "先在 Bash 或 Zsh 中运行这条命令，再复制上方的 Key，粘贴并按回车。输入时不会显示 Key。下面的验证不会写入 Space。",
   },
   es: {
     summary: "Probar la clave de API con código",
-    input: "Ejecuta este comando en Bash o Zsh, pega la clave y pulsa Intro. La clave quedará oculta. La comprobación no escribirá en tu Space.",
+    input: "Ejecuta primero este comando en Bash o Zsh. Después copia la clave de arriba, pégala y pulsa Intro. La clave quedará oculta. La comprobación no escribirá en tu Space.",
   },
 }
 
-export function FirstCall({ api, apiUrl, spaceId, spaces, keyId, canWrite = false, onOpenAgent }: FirstCallProps) {
+export function FirstCall({ api, apiUrl, spaceId, spaces, keyId, replacedKeyId, canWrite = false, onOpenAgent }: FirstCallProps) {
   const s = useStrings(CONNECT_STRINGS)
   const manual = useStrings(MANUAL)
   const [language, setLanguage] = useState<Language>("curl")
@@ -51,7 +51,7 @@ export function FirstCall({ api, apiUrl, spaceId, spaces, keyId, canWrite = fals
           {PROMPT_CLIENTS.map((item) => <option key={item} value={item}>{localText(connectClient(item).name, spoken)}</option>)}
         </select>
       </div>
-      <CopyAgentSetup client={client === "" ? undefined : client} apiUrl={apiUrl} spaceId={spaceId} spaces={spaces} expectedKeyId={keyId} canWrite={canWrite} />
+      <CopyAgentSetup client={client === "" ? undefined : client} apiUrl={apiUrl} spaceId={spaceId} spaces={spaces} expectedKeyId={keyId} replacedKeyId={replacedKeyId} canWrite={canWrite} />
       <details className="x-con-manual">
         <summary>{manual("summary")}</summary>
         <Step n={1} title={s("call.variable")} copy={readKey}>

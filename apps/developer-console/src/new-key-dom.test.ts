@@ -87,7 +87,7 @@ test("the form asks for a name, sends the Space in view and 90 days, then shows 
   await click(control("Copy: API key", host))
   assert.deepEqual(copied.slice(1), [TOKEN])
   const check = () => manual.querySelector('[data-step="2"] pre')?.textContent ?? ""
-  assert.match(check(), /^curl .*\/v2\/whoami/u)
+  assert.match(check(), /curl .*\/v2\/whoami/u)
   assert.match(check(), /\$MIRABASE_AUTH_NEW/u, "the same variable as the command above")
   await click(host.querySelector('[data-option="typescript"]') as Element)
   assert.match(check(), /await mb\.whoami\(\)/u)
@@ -188,6 +188,20 @@ test("replacing a key starts with its settings and leaves it alone", async () =>
   await click(control("Copy prompt for your agent", host))
   assert.ok(copied[0]?.includes(OPS.id))
   assert.ok(!copied[0]?.includes(SPACE.id), "use a Space in the new key’s scope instead of the one on screen")
+  assert.match(copied[0] ?? "", /This key replaces key_1\. If this client already has a mirabase entry.*If I agree, change only that part to refer to MIRABASE_AUTH_NEW\./u)
+  assert.match(text(host), /first\. Then copy the key, paste it and press Enter\..*A new terminal needs the key again\./u)
+})
+
+test("a key that only starts from another, or from one that was not found, replaces nothing in the prompt", async () => {
+  for (const [change, name] of [[{ from: "key_1" }, "ci-docs-sync"], [{ replace: "key_9" }, ""]] as const) {
+    const { host, nameField } = await open(change)
+    await until("the form", () => nameField()?.value === name)
+    if (name === "") await type(nameField(), "reader")
+    await click(control("Create key", host))
+    await until("the prompt", () => has("Copy prompt for your agent", host))
+    await click(control("Copy prompt for your agent", host))
+    assert.doesNotMatch(copied.at(-1) ?? "", /This key replaces/u)
+  }
 })
 
 test("read-only keys, keys lacking memory grants and keys that require labels do not offer automatic project notes", async () => {

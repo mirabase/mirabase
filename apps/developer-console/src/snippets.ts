@@ -61,7 +61,7 @@ export function firstRunSnippets({ apiUrl, tools = "full", auth = "key", variabl
   const base = JSON.stringify(apiUrl)
   return {
     call: {
-      curl: `curl ${quoted(`${apiUrl}/v2/whoami`)} \\\n  -H "Authorization: Bearer $${variable ?? "MIRABASE_API_KEY"}"`,
+      curl: whoamiCommand(apiUrl, variable ?? "MIRABASE_API_KEY"),
       typescript: `import { Mirabase } from "@mirabase/sdk/developer"\n\n${variable === undefined
         ? `const mb = new Mirabase({ baseUrl: ${base} }) // reads MIRABASE_API_KEY`
         : `const mb = new Mirabase({ baseUrl: ${base}, apiKey: process.env.${variable} })`}\nconsole.log(await mb.whoami())`,
@@ -96,6 +96,14 @@ export function claudeKeyCommand(url: string, variable: string): string {
 /** The command that adds the server to Codex, which stores the variable's name. */
 export function codexKeyCommand(url: string, variable: string): string {
   return `codex mcp add mirabase --url ${shellWord(url)} \\\n  --bearer-token-env-var ${variable}`
+}
+
+/**
+ * Asks who a key is. `printf` is part of the shell and curl reads the header from its input, so the key is in no
+ * process's arguments, where other programs on the machine could read it.
+ */
+export function whoamiCommand(apiUrl: string, variable: string): string {
+  return `printf 'header = "Authorization: Bearer %s"\\n' "$${variable}" | \\\n  curl -sS --config - ${quoted(`${apiUrl}/v2/whoami`)}`
 }
 
 /** Keep the entire command in a single shell expression so read waits for the user, not the next pasted line. */

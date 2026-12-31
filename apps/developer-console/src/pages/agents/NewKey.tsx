@@ -69,11 +69,11 @@ export function NewKey(props: NewKeyProps) {
 
   if (!allowed) return <Inspector icon="key" title={s("newKey.title")}>{box(<p className="x-con-text">{s("keysDenied")}</p>)}</Inspector>
 
+  const key = base.state === "found" ? base.key : undefined
   if (issued !== undefined) return (
-    <Created {...props} issued={issued} box={box} />
+    <Created {...props} issued={issued} replacedKeyId={replace === undefined ? undefined : key?.id} box={box} />
   )
 
-  const key = base.state === "found" ? base.key : undefined
   return (
     <Inspector
       icon="key" title={s("newKey.title")}
@@ -112,8 +112,8 @@ export function NewKey(props: NewKeyProps) {
 }
 
 /** The key and setup instructions for a Space within its scope. */
-function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProps & {
-  readonly issued: IssuedKey; readonly box: (children: ReactNode) => ReactNode
+function Created({ api, session, onClose, onOpenAgent, issued, replacedKeyId, box }: NewKeyProps & {
+  readonly issued: IssuedKey; readonly replacedKeyId: string | undefined; readonly box: (children: ReactNode) => ReactNode
 }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
@@ -138,7 +138,7 @@ function Created({ api, session, onClose, onOpenAgent, issued, box }: NewKeyProp
             {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
             {issued.token !== undefined && (
               <FirstCall
-                api={api} apiUrl={api.baseUrl} spaceId={target} spaces={choices} keyId={issued.id}
+                api={api} apiUrl={api.baseUrl} spaceId={target} spaces={choices} keyId={issued.id} replacedKeyId={replacedKeyId}
                 canWrite={canRemember}
                 onOpenAgent={(what) => { key.release(issued.token); onOpenAgent(what) }}
               />

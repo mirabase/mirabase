@@ -70,9 +70,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Console: setting an agent up with an API key now works as the prompt describes.
   - The panel and the prompt give a hidden-input command that keeps the key only if it starts with `mb_`. They say to
-    start the agent again from that terminal, because a running client cannot read a variable set later.
-  - Each key has its own variable, `MIRABASE_AUTH_` and the key's ID, in every command, prompt and code sample of its
-    panel. Before, a second agent's key replaced the first one's.
+    start the agent again from that terminal, because a running client cannot read a variable set later, and that a new
+    terminal needs the key again.
+  - The panel of a new key names one variable for it, `MIRABASE_AUTH_` and the key's ID, in its prompt, terminal
+    commands and code samples. Before, a second agent's key replaced the first one's. The local stdio adapter still reads
+    only `MIRABASE_AGENT_AUTH`, and the prompt says how to pass the key on to it.
+  - With **Replace key**, or when the agent was set up with an older prompt, the agent's entry names another variable. The
+    prompt has the agent say so and, once you agree, change only that reference.
+  - The prompt and the curl sample check the key without putting it in a process's arguments.
   - Claude Code with a key gets a `claude mcp add` command that stores the variable's name. The pinned installer prints
     a command that would write the key itself into the arguments and the configuration.
   - The panel shows the key's ID, which the prompt asks to compare, and lets you choose the client, so the prompt holds
@@ -83,6 +88,7 @@ Template for each release. Keep the headings in this order and leave out the emp
     first and an API key is the fallback.
 - Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
   key's name beside it.
+- Console: when a change needs a recent sign-in, the message no longer speaks only of showing a key.
 - Console: several connections of one client by the same person are one line on the Agents page. The line opens to each
   connection, with its own access, last use and end, and each can be revoked alone.
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time

@@ -29,7 +29,7 @@ test("all first API calls check permissions without writing to a Space or copyin
   const snippets = firstRunSnippets(INPUT)
   assert.deepEqual(Object.keys(snippets).sort(), ["agent", "call"])
   const { call } = snippets
-  assert.match(call.curl, /^curl 'https:\/\/api\.mirabase\.io\/v2\/whoami'/u)
+  assert.match(call.curl, /curl -sS --config - 'https:\/\/api\.mirabase\.io\/v2\/whoami'$/u)
   assert.match(call.typescript, /console\.log\(await mb\.whoami\(\)\)/u)
   assert.match(call.python, /print\(mb\.whoami\(\)\)/u)
   for (const language of LANGUAGES) {
@@ -84,7 +84,7 @@ test("a client's key lives in the variable it is given, so a second agent does n
 
 test("the permission check reads the variable the panel names", () => {
   const { call } = firstRunSnippets({ ...INPUT, variable: "MIRABASE_AUTH_0A1B" })
-  assert.match(call.curl, /Bearer \$MIRABASE_AUTH_0A1B"/u)
+  assert.match(call.curl, /^printf .*Bearer %s.* "\$MIRABASE_AUTH_0A1B" \| /u)
   assert.match(call.typescript, /apiKey: process\.env\.MIRABASE_AUTH_0A1B/u)
   assert.match(call.python, /api_key=os\.environ\["MIRABASE_AUTH_0A1B"\]/u)
   for (const language of LANGUAGES) assert.doesNotMatch(call[language], /MIRABASE_API_KEY/u, language)

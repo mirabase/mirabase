@@ -149,6 +149,8 @@ export type FirstCallProps = {
   readonly apiUrl: string
   readonly spaceId: string | undefined
   readonly keyId: string
+  /** The key this one replaces, for the setup prompt. */
+  readonly replacedKeyId?: string | undefined
   /** Offer opt-in project notes only with both write access and a memory grant. */
   readonly canWrite?: boolean
   readonly onOpenAgent: PanelProps["onOpenAgent"]

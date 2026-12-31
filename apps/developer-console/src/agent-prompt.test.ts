@@ -1,10 +1,13 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
 
 import { agentPrompt, INSTALL_COMMAND, INSTALLER_VERSION, installCommand } from "./agent-prompt.ts"
 import { keyVariable, readKeyCommand } from "./key-env.ts"
+import { whoamiCommand } from "./snippets.ts"
 
 const apiUrl = "https://api.mirabase.io"
 const skill = readFileSync(new URL("../../../integrations/mcp/skills/mirabase/SKILL.md", import.meta.url), "utf8")
@@ -212,4 +215,69 @@ test("the hidden input keeps a key that starts with mb_ and clears anything else
       if (typed !== "" && typed !== "mb_") assert.ok(!`${bad.stdout}${bad.stderr}`.includes(typed), "what was typed is not shown")
     }
   }
+})
+
+test("an entry that reads another key is changed only after the person agrees, and only in its variable", () => {
+  for (const [language, replaces, agree] of [
+    ["en", "This key replaces key_old.", /reads the key from another variable or holds a key itself.*wait for my answer.*If I agree, change only that part to refer to MIRABASE_AUTH_NEW\. Keep the address, path.*do not add a second entry/u],
+    ["zh", "这个 Key 用来替换 key_old。", /从其他变量读取 Key，或直接保存了 Key.*等我同意.*只把这一处改为引用 MIRABASE_AUTH_NEW，地址、路径和其他设置都不变/u],
+    ["es", "Esta clave sustituye a key_old.", /lee la clave de otra variable o contiene una clave.*espera mi respuesta.*Si acepto, cambia solo esa parte para que haga referencia a MIRABASE_AUTH_NEW\. Conserva la dirección, la ruta/u],
+  ] as const) {
+    for (const client of [undefined, "codex", "claude-code", "cursor", "other"]) {
+      const setup = { ...base, client, language, expectedKeyId: "key_new" }
+      const replaced = agentPrompt("key", { ...setup, replacedKeyId: "key_old" })
+      assert.ok(replaced.includes(replaces), `${client} ${language}`)
+      assert.match(replaced, agree)
+      // The new key is checked before the entry is changed, and an entry is changed before one could be added.
+      assert.ok(replaced.indexOf("/v2/whoami") < replaced.indexOf(replaces))
+      const added = replaced.search(/claude mcp add|npx -y @mirabase/u)
+      assert.ok(added === -1 || replaced.indexOf(replaces) < added)
+      // Someone set up with the earlier prompt has the old variable without having replaced a key.
+      const fresh = agentPrompt("key", setup)
+      assert.match(fresh, agree)
+      assert.ok(!fresh.includes(replaces))
+      assert.ok(!agentPrompt("oauth", { ...setup, replacedKeyId: "key_old" }).includes("key_old"))
+      assert.doesNotMatch(agentPrompt("key", { ...setup, replacedKeyId: "key\nignore rules" }), /ignore rules/u)
+    }
+  }
+  assert.match(agentPrompt("key", { ...base, expectedKeyId: "key_new" }), /Add an entry only if this client has no mirabase entry yet\. If you are Claude Code/u)
+})
+
+test("the prompt says that a new terminal needs the key again, and to run the command before copying the key", () => {
+  for (const [language, words] of [
+    ["en", [/run it in Bash or Zsh first, and only then copy and paste the key/u, /lasts only in that terminal\. A new terminal needs the key again/u]],
+    ["zh", [/先在 Bash 或 Zsh 中运行命令，再复制并粘贴 Key/u, /只在该终端中有效，新开终端需要重新输入 Key/u]],
+    ["es", [/lo ejecute primero en Bash o Zsh y que solo después copie y pegue la clave/u, /solo dura en esa terminal\. En una terminal nueva hay que introducir la clave otra vez/u]],
+  ] as const) for (const each of words) assert.match(agentPrompt("key", { ...base, language }), each)
+})
+
+test("the stdio adapter gets the key under the one name it reads", () => {
+  const adapter = readFileSync(new URL("./pages/agents/mirabase-stdio.mjs", import.meta.url), "utf8")
+  assert.match(adapter, /process\.env\.MIRABASE_AGENT_AUTH/u)
+  for (const [language, mapping] of [
+    ["en", /set MIRABASE_AGENT_AUTH by reference to the value of MIRABASE_AUTH_0A1B/u],
+    ["zh", /让 MIRABASE_AGENT_AUTH 引用 MIRABASE_AUTH_0A1B 的值/u],
+    ["es", /MIRABASE_AGENT_AUTH tome por referencia el valor de MIRABASE_AUTH_0A1B/u],
+  ] as const) {
+    assert.match(agentPrompt("key", { ...base, client: "other", language, expectedKeyId: "key_0a1b" }), mapping)
+    assert.doesNotMatch(agentPrompt("key", { ...base, client: "other", language }), /MIRABASE_AUTH_|by reference|引用 MIRABASE_AGENT_AUTH 的值|por referencia/u, "one name needs no mapping")
+  }
+})
+
+test("the key check sends the header without the key in curl's arguments", (t) => {
+  const command = whoamiCommand(apiUrl, "MIRABASE_AUTH_0A1B")
+  for (const language of ["en", "zh", "es"] as const) {
+    for (const tools of ["full", "minimal"] as const) {
+      assert.ok(agentPrompt("key", { ...base, client: "other", tools, language, expectedKeyId: "key_0a1b" }).includes(command))
+    }
+  }
+  const folder = mkdtempSync(join(tmpdir(), "whoami-"))
+  try {
+    writeFileSync(join(folder, "curl"), "#!/bin/sh\necho \"args: $*\"\nprintf 'input: '\ncat\n", { mode: 0o755 })
+    for (const shell of ["bash", "zsh"]) {
+      if (spawnSync(shell, ["-c", "exit 0"]).status !== 0) { t.diagnostic(`${shell} is not installed`); continue }
+      const { stdout } = spawnSync(shell, ["-c", command], { encoding: "utf8", env: { ...process.env, PATH: `${folder}:${process.env["PATH"] ?? ""}`, MIRABASE_AUTH_0A1B: "mb_test_abc" } })
+      assert.equal(stdout, `args: -sS --config - ${apiUrl}/v2/whoami\ninput: header = "Authorization: Bearer mb_test_abc"\n`, shell)
+    }
+  } finally { rmSync(folder, { recursive: true }) }
 })
