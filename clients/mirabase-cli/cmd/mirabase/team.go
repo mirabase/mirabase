@@ -82,9 +82,57 @@ func cmdTeam(ctx context.Context, args []string) error {
 	return teamAdd(ctx, c, m, *out)
 }
 
+// agentSpace is a Space an agent gets, and what it may do there.
+type agentSpace struct {
+	space  *api.Space
+	access api.SetSpaceMemberRequest
+}
+
+// agentSpec is an agent to make, with one key.
+type agentSpec struct {
+	name, keyName, expires string
+	capabilities           []string
+	spaces                 []agentSpace
+	// onlySpaces limits the key to Spaces by their ids; without it the key reaches every Space the agent is added to.
+	onlySpaces []string
+}
+
+// makeAgent makes an agent, adds it to its Spaces and hands its new key to store. When a step fails, store included,
+// the agent is removed again, and its key with it.
+func makeAgent(ctx context.Context, c *api.Client, spec agentSpec, store func(key *api.APIKey, token string) error) (agent string, key *api.APIKey, err error) {
+	principal, err := c.CreatePrincipal(ctx, api.CreatePrincipalRequest{Kind: "agent", DisplayName: spec.name, GrantCapabilities: spec.capabilities}, "mb-team-"+workspace.NewInstance())
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Also after Ctrl-C, when ctx is already over.
+		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if failed := c.RemovePrincipal(undo, principal.ID); failed != nil {
+			err = fmt.Errorf("%w; the agent %s was made and could not be removed: %v", err, principal.ID, failed)
+		}
+	}()
+	for _, s := range spec.spaces {
+		if _, err := c.SetMember(ctx, s.space.ID, principal.ID, s.access); err != nil {
+			return "", nil, fmt.Errorf("Space %s: %w", spaceAddress(s.space), err)
+		}
+	}
+	key, token, err := c.CreateKey(ctx, api.CreateAPIKeyRequest{ActorID: principal.ID, Name: spec.keyName, GrantCapabilities: spec.capabilities, AllowedSpaceIds: spec.onlySpaces, ExpiresAt: spec.expires})
+	if err != nil {
+		return "", nil, err
+	}
+	if token == "" {
+		return "", nil, errors.New("the server returned no key")
+	}
+	return principal.ID, key, store(key, token)
+}
+
 // teamAdd makes the member and writes the key file. The file is created first, so that a key is never issued that
 // cannot be stored; when a later step fails, the agent is removed again and the file deleted.
-func teamAdd(ctx context.Context, c *api.Client, m teamMember, out string) (err error) {
+func teamAdd(ctx context.Context, c *api.Client, m teamMember, out string) error {
 	resolved := make([]*api.Space, 0, len(m.spaces))
 	for _, ref := range m.spaces {
 		space, err := c.GetSpace(ctx, ref)
@@ -101,21 +149,10 @@ func teamAdd(ctx context.Context, c *api.Client, m teamMember, out string) (err 
 		return err
 	}
 	done := false
-	agent := ""
 	defer func() {
 		file.Close()
-		if done {
-			return
-		}
-		os.Remove(out)
-		if agent == "" {
-			return
-		}
-		// Also after Ctrl-C, when ctx is already over.
-		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		if failed := c.RemovePrincipal(undo, agent); failed != nil {
-			err = fmt.Errorf("%w; the agent %s was made and could not be removed: %v", err, agent, failed)
+		if !done {
+			os.Remove(out)
 		}
 	}()
 
@@ -123,33 +160,22 @@ func teamAdd(ctx context.Context, c *api.Client, m teamMember, out string) (err 
 	if m.role == "viewer" {
 		capabilities = readerCapabilities
 	}
-	principal, err := c.CreatePrincipal(ctx, api.CreatePrincipalRequest{Kind: "agent", DisplayName: m.name, GrantCapabilities: capabilities}, "mb-team-"+workspace.NewInstance())
-	if err != nil {
-		return err
-	}
-	agent = principal.ID
+	spec := agentSpec{name: m.name, keyName: m.name, capabilities: capabilities, expires: m.expires}
 	for i, space := range resolved {
 		folder := ""
 		if i == 0 {
 			folder = m.folder
 		}
-		if _, err := c.SetMember(ctx, space.ID, agent, memberAccess(m.role, m.write, folder)); err != nil {
-			return fmt.Errorf("Space %s: %w", spaceAddress(space), err)
+		spec.spaces = append(spec.spaces, agentSpace{space, memberAccess(m.role, m.write, folder)})
+	}
+	agent, key, err := makeAgent(ctx, c, spec, func(_ *api.APIKey, token string) error {
+		content := fmt.Sprintf("MIRABASE_API_KEY=%s\nMIRABASE_API_URL=%s\nMIRABASE_SPACE=%s\n", token, c.BaseURL, spaceAddress(resolved[0]))
+		if _, err := file.WriteString(content); err != nil {
+			return err
 		}
-	}
-	key, token, err := c.CreateKey(ctx, api.CreateAPIKeyRequest{ActorID: agent, Name: m.name, GrantCapabilities: capabilities, ExpiresAt: m.expires})
+		return file.Sync()
+	})
 	if err != nil {
-		return err
-	}
-	if token == "" {
-		return errors.New("the server returned no key")
-	}
-	// The own Space comes last: a Space is not taken back when a step after it fails.
-	content := fmt.Sprintf("MIRABASE_API_KEY=%s\nMIRABASE_API_URL=%s\nMIRABASE_SPACE=%s\n", token, c.BaseURL, spaceAddress(resolved[0]))
-	if _, err := file.WriteString(content); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
 		return err
 	}
 	done = true
@@ -170,6 +196,7 @@ func teamAdd(ctx context.Context, c *api.Client, m teamMember, out string) (err 
 		fmt.Printf("They have no Space of their own. To give them one, which you can read too:\n  mirabase space create \"%s (own notes)\"\n  mirabase space access <that Space> %s editor\n", cell(m.name), cell(agent))
 		return nil
 	}
+	// This Space comes last: a Space is not taken back when a step after it fails.
 	private, err := c.CreateSpace(ctx, api.CreateSpaceRequest{Name: m.name + " (own notes)"}, "mb-own-"+agent)
 	if err == nil {
 		_, err = c.SetMember(ctx, private.ID, agent, memberAccess("editor", "direct", ""))

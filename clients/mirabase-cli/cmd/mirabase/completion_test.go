@@ -25,7 +25,7 @@ func TestCompletionTableMatchesUsage(t *testing.T) {
 		}
 		fromUsage = append(fromUsage, fields[1])
 		switch fields[1] {
-		case "branch", "git", "completion", "space", "key", "team":
+		case "branch", "git", "completion", "space", "key", "team", "group":
 			subs[fields[1]] = strings.Split(fields[2], "|")
 		}
 	}

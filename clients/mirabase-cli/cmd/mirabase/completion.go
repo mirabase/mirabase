@@ -35,6 +35,7 @@ var commands = []command{
 	{name: "space", about: "list, create, rename and delete Spaces, and set who can use them", sub: []string{"list", "create", "rename", "delete", "access"}},
 	{name: "key", about: "list, narrow and revoke access keys", sub: []string{"list", "narrow", "revoke"}},
 	{name: "team", about: "give a team member an access key for a set of Spaces", sub: []string{"add"}},
+	{name: "group", about: "set up agents that share one Space, each with its own key", sub: []string{"create", "add", "list", "remove", "revoke", "run"}},
 	{name: "completion", about: "print a shell completion script", sub: []string{"bash", "zsh", "fish"}},
 	{name: "version", about: "print the version"},
 	{name: "help", about: "print the usage"},

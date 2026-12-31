@@ -20,6 +20,7 @@ func TestUnknownSubcommandIsNamed(t *testing.T) {
 		{"space", spaceUsage, cmdSpace},
 		{"key", keyUsage, cmdKey},
 		{"team", teamUsage, cmdTeam},
+		{"group", groupUsage, func(ctx context.Context, args []string) error { _, err := cmdGroup(ctx, args); return err }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := c.run(context.Background(), []string{"lst"})

@@ -101,6 +101,8 @@ On the starter and the one-machine Compose stack, one command does everything th
 
 Leave out `--starter` for the one-machine stack. The steps below are the same by hand, for any deployment.
 
+For several agents that share one Space, `mirabase group create` makes the Space and one key per agent ([Groups of agents](access-and-reviews.md#groups-of-agents)).
+
 Run this with the root key loaded; it needs `curl` and `jq`. Only a principal with `tenant_admin` can create principals or issue keys. Creating a principal needs a key of that principal that is not limited to Spaces or to a metadata scope. Issuing keys for another principal needs a key that is not narrowed in any way (Spaces, metadata scope, or fewer capabilities than its principal): the root key, or an unrestricted key of a `tenant_admin` principal. A narrowed key of a `tenant_admin` principal can issue keys only for its own principal, no wider than itself, and gets `403` for any other principal; a key limited to Spaces also gets `403` when it creates a principal; a key with a metadata scope cannot issue keys. For the starter:
 
 ```bash

@@ -25,6 +25,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- CLI: `mirabase group` sets up agents that share one Space, each with its own key that opens only that Space and ends
+  after 90 days. It shows its plan first, keeps the keys in files only you can read, and can add or remove one agent or
+  end the whole group's access without deleting content ([guide](docs/access-and-reviews.md#groups-of-agents)).
 - Connect agent now offers Streamable HTTP setup for unlisted clients, local stdio options and a separate
   API key form. The installer supports Antigravity browser sign-in and can print manual setup without editing files.
   A missing target Space requires a new selection before the console issues a key.
