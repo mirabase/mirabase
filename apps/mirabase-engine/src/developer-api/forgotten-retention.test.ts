@@ -28,8 +28,11 @@ let admin: SeededApiKey
 
 const distiller: FactExtractor = {
   configured: true,
-  extractFacts: (prompt: string): Promise<ExtractionResult> =>
-    Promise.resolve({ kind: "generated", json: distillationReply(prompt.replace(/"text":"[^"\\]*\\n/u, "\"text\":\"")) }),
+  extractFacts: (prompt: string): Promise<ExtractionResult> => {
+    const json = distillationReply(prompt.replace(/"text":"[^"\\]*\\n/u, "\"text\":\""))
+    // A sentence about the budget always gets the same id, as a model does when a value changes.
+    return Promise.resolve({ kind: "generated", json: json.replace(/fact_a_预算[^"]*/gu, "budget") })
+  },
 }
 
 beforeEach(async () => {
@@ -292,3 +295,28 @@ test("only what the forget recorded goes: its memory, restored since and in the 
   expect((await fixture.admin.query("SELECT deletion_mode FROM entries WHERE id = $1 AND tenant = $2", [id, TREE_TENANT])).rows)
     .toEqual([{ deletion_mode: "delete" }])
 })
+
+test("a new candidate that an edit stored under the id of a forgotten one is neither erased nor suppressed", async () => {
+  const writer = await fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] })
+  const put = async (path: string, text: string): Promise<string> => {
+    const response = await fixture.appWithEnv(ENV).request(`/v2/spaces/${TREE_SPACE}/files?path=${encodeURIComponent(path)}`, {
+      method: "PUT", headers: { ...keyHeaders(writer.token), "content-type": "text/plain" }, body: text,
+    })
+    expect(response.status, await response.clone().text()).toBeLessThan(300)
+    await idle()
+    return (await response.json() as { entry: { id: string } }).entry.id
+  }
+  const first = await put("/a.md", "预算是五百万。第一篇的第二句。")
+  const second = await put("/b.md", "预算是五百万。第二篇的第二句。")
+  await forget(`distill:${first}:budget`)
+  await purge(first)
+  await idle()
+  await put("/b.md", "预算是六百万。第二篇的第二句。")
+  await expire()
+
+  expect(await sweep()).toBe(0)
+  expect((await fixture.admin.query("SELECT statement, review_state FROM facts WHERE id = $1", [`distill:${second}:budget`])).rows)
+    .toEqual([{ statement: "做过：预算是六百万", review_state: "pending" }])
+  expect((await fixture.admin.query("SELECT 1 FROM fact_suppressions")).rows).toEqual([])
+  expect(await overdue()).toMatchObject({ count: 1 })
+}, 120_000)

@@ -34,7 +34,7 @@ import { retryWhileRowBusy, spaceWriteTransaction } from "./space-write-transact
  * Only what the forget recorded is erased, with the wordings folded into it, by the same steps as `eraseMemory`:
  * suppressed under the entries they rest on, then deleted with everything derived from them. A recorded memory that is
  * in effect again is refused: erasing it would remove something the user can see, and closing the record would say its
- * text is gone.
+ * text is gone. So is a recorded candidate whose id an edit has since given to another statement.
  *
  * `closed`: nothing is left and the record is dropped. `purging`: an entry is still being purged, so its text may still be
  * stored; the record stays until the purge has completed. A purge that failed therefore stays overdue.
@@ -141,7 +141,24 @@ async function refuseInEffect(tx: Transaction, tenant: string, remains: Remains,
   if (remains.facts.some((fact) => fact.status !== "deleted") || remains.members.some((id) => entries.get(id)?.deleted === false)) {
     throw new EngineError("conflict", 409, "a memory this forget hid is in effect again", "memory_id")
   }
+  if (await writtenAgain(tx, tenant, remains.facts.map((fact) => fact.id))) {
+    throw new EngineError("conflict", 409, "a memory this forget hid was written again with another statement", "memory_id")
+  }
   for (const fact of remains.facts) if (fact.kind === "directive") await refuseForgetRequestWithRetiredMemories(tx, tenant, fact.id)
+}
+
+/**
+ * Whether distillation wrote one of these facts again since the forget. The model reuses ids, and the id of a forgotten
+ * candidate is not held back (`withdrawnFactIds` in `entry-distillation.ts`): an edit can store a new candidate under it.
+ * That row is `deleted` like a hidden one, but only the forget's own provenance rows are `retired`; the new one is not.
+ */
+async function writtenAgain(tx: Transaction, tenant: string, factIds: readonly string[]): Promise<boolean> {
+  const rows = await tx.query(
+    `SELECT 1 FROM memory_provenance
+      WHERE tenant = $1 AND memory_kind = 'fact' AND memory_id = ANY($2::text[]) AND state <> 'retired' LIMIT 1`,
+    [tenant, factIds],
+  )
+  return rows.rows.length > 0
 }
 
 async function eraseHiddenFacts(
