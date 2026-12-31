@@ -8,7 +8,7 @@ Object.defineProperty(globalThis, "sessionStorage", {
     setItem: (key: string, value: string) => { data.set(key, value) }, removeItem: (key: string) => { data.delete(key) },
   }, configurable: true,
 })
-const { loseSession } = await import("./session-lost.ts")
+const { loseSession, sessionKept } = await import("./session-lost.ts")
 const { guardLeave } = await import("./unsaved.ts")
 const { bindDrafts, clearDrafts, dropDraft, writeDraft } = await import("./drafts.ts")
 const { currentNotice, dismissNotice } = await import("./shell/notice-store.ts")
@@ -55,5 +55,20 @@ test("a correction on its way when the session ended holds the page by its draft
   assert.equal(started, 0)
   dropDraft("correct", "s1", "m1")
   loseSession(() => { started += 1 }, words)
+  assert.equal(started, 1)
+})
+
+test("a session that came back in place ends the notice, and saving the text no longer starts the console over", () => {
+  let started = 0
+  const free = guardLeave(() => true)
+  loseSession(() => { started += 1 }, words)
+  sessionKept()
+  assert.equal(currentNotice(), undefined)
+  free()
+  assert.equal(started, 0)
+  const again = guardLeave(() => true)
+  loseSession(() => { started += 1 }, words)
+  assert.ok(currentNotice()?.action, "a later loss is said again")
+  again()
   assert.equal(started, 1)
 })

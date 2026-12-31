@@ -28,3 +28,10 @@ export function loseSession(start: () => void, words: () => LostWords): void {
   const { text, again } = words()
   notify({ id: NOTICE, tone: "bad", text, action: { label: again, run: go } })
 }
+
+/** An edition that gets the session back in place, without starting over, says so: the notice and the wait end. */
+export function sessionKept(): void {
+  stop?.()
+  stop = undefined
+  dismissNotice(NOTICE)
+}
