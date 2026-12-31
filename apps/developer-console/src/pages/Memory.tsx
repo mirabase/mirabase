@@ -150,7 +150,7 @@ export function Memory(props: MemoryProps) {
   const view = viewOf(params)
   const everyState = view === "timeline" && status === undefined
   const needed = useMemo(() => everyState ? MEMORY_LISTS : listsOf(status), [everyState, status])
-  const board = useBoard(api, { history: true, historyLists: needed, keys: false, filesApart: true })
+  const board = useBoard(api, { history: true, historyLists: needed, keys: false, filesApart: true, spaceId: space?.id })
   // The board follows the Space of the address a moment later: until then its rows are another Space's.
   const mine = space !== undefined && board.space?.id === space.id
   const snapshot = mine ? board.snapshot : EMPTY_SNAPSHOT

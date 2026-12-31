@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, beforeEach, test } from "node:test"
 
+import type { Space } from "./api.ts"
 import { many, memoryKit, row, type Call, type Kit } from "./memory-dom-kit.ts"
 
 // Deciding on memories on the Memory page: real keys and clicks, real requests to a fake engine. Confirm, Reject and
@@ -125,6 +126,18 @@ test("a batch that fails halfway is read again: what was decided is decided, the
 
 const selectAll = (host: HTMLElement) => host.querySelector('thead input[type="checkbox"]') as unknown as Element
 const selectedNow = (host: HTMLElement) => host.querySelector(".x-selection-count")?.textContent ?? ""
+
+test("the page of another Space reads that Space, although the store still names the last one", async () => {
+  const all = [{ id: "spc_1", name: "Docs", is_default: true }, { id: "spc_2", name: "Notes", is_default: false }].map((space) => ({ ...space, access_role: "owner", created_at: "2026-11-01T00:00:00Z" }))
+  const backend = kit.engine(ROWS, { spaces: all })
+  const store = await kit.server.ssrLoadModule("/src/space-store.ts") as typeof import("./space-store.ts")
+  await store.loadSpaces(backend.api)
+  assert.equal(store.currentSpaceOf(store.spaceState().spaces, store.spaceState().currentId)?.id, "spc_1")
+  // As the shell draws it on a switch or on Back: the address is there first, the store follows.
+  const host = await kit.mount(backend.api, "/memory?space=spc_2&status=candidate", { space: all[1] as unknown as Space })
+  await kit.until("the rows", () => kit.rows(host).length === 3)
+  assert.equal(backend.calls.filter((call) => call.path === "/v2/memories" && call.search.includes("space_id=spc_1")).length, 0)
+})
 
 test("Select all is every memory to review, also those no page of the default list has shown", async () => {
   // 150 to review, older than 100 confirmed ones: the first page of the default list holds none of them.

@@ -82,7 +82,7 @@ export async function memoryKit(name: string) {
     assert.fail(`timed out waiting for ${what}`)
   }
 
-  function engine(rows: readonly Row[], options: { readonly capabilities?: readonly string[]; readonly entries?: readonly unknown[] } = {}): Engine {
+  function engine(rows: readonly Row[], options: { readonly capabilities?: readonly string[]; readonly entries?: readonly unknown[]; readonly spaces?: readonly unknown[] } = {}): Engine {
     const calls: Call[] = []
     const memories = [...rows]
     const failing = new Set<string>()
@@ -98,7 +98,7 @@ export async function memoryKit(name: string) {
       // A test holds an answer back to order two reads as it needs them.
       await gate.wait?.(call)
       if (route === "GET /v2/spaces" && failing.has("spaces")) return json({ error: { code: "deadline_exceeded", message: "deadline" } }, 504)
-      if (route === "GET /v2/spaces") return json({ data: [SPACE] })
+      if (route === "GET /v2/spaces") return json({ data: options.spaces ?? [SPACE] })
       if (route === "GET /v2/api-keys" || route === "GET /v2/audit/events" || route === "GET /v2/forget-requests") return json({ data: [] })
       if (route === "GET /v2/whoami") return json({ tenant_id: "t", principal: { id: "prn_me" }, effective_capabilities: options.capabilities ?? ["knowledge:read", "knowledge:write", "memory:confirm"] })
       if (route === `GET /v2/spaces/${SPACE.id}/tree`) return json({ data: [] })
