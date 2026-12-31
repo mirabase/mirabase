@@ -114,6 +114,26 @@ async function decisionReader(at: Opened) {
 }
 
 describe("knowledge items in the context pack", () => {
+  test.each(["both", "different heading", "partial heading"])("a first match stays unverified after a progress edit (%s)", async (source) => {
+    const at = await open(ON)
+    const path = "/decisions/plan.md"
+    const quote = "Releases ship on 2026-10-03"
+    const approved = `Approved:\n${quote}\n`
+    const archived = `Archived:\n${quote}\n`
+    const original = source === "both" ? archived + approved : approved
+    const remaining = source === "partial heading" ? "Not " + approved : archived
+    const entry = await write(at, path, original)
+    const client = fileClient(at.app, () => at.admin.token)
+    await client.write(path, "Progress.\n" + remaining)
+    await processUntilIdle(at.fixture.engine)
+    const copy = await client.write(path, "Progress.\n" + remaining + approved)
+    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+    const { rows } = await at.fixture.admin.query(
+      "SELECT version_id, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+    )
+    expect(rows).toEqual([{ version_id: copy.version_id, span_method: "first_match" }])
+  })
+
   test.each([
     ["Approved plan", "first"], ["Approved plan", "last"],
     ["Archived plan", "first"], ["Archived plan", "last"],
@@ -131,6 +151,9 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first after adding a copy"], ["Archived plan", "first after adding a copy"],
     ["Approved plan", "last after adding a copy"], ["Archived plan", "last after adding a copy"],
     ["Approved plan", "last with preface after adding a copy"], ["Archived plan", "last with preface after adding a copy"],
+    ["Approved plan", "first with progress before adding a copy"], ["Archived plan", "first with progress before adding a copy"],
+    ["Approved plan", "last with progress and preface before adding a copy"],
+    ["Archived plan", "last with progress and preface before adding a copy"],
     ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
     ["Approved plan", "first after shortening to one prompt"], ["Archived plan", "first after shortening to one prompt"],
     ["Archived plan", "last with reflow"],
@@ -162,14 +185,16 @@ describe("knowledge items in the context pack", () => {
     // Normally each copy starts in its own extraction window. A short initial file can instead
     // have just one occurrence until an edit adds a second, identical sentence.
     const addCopy = order.endsWith("adding a copy")
-    const wrap = order.endsWith("with preface after adding a copy")
+    const wrap = addCopy && order.includes("preface")
+    const progress = order.includes("with progress") ? "Progress 🛰️.\n\n" : ""
+    const intro = (wrap ? "前言 🪐.\n\n" : "") + progress
     const shorten = order.includes("after shortening")
     const shorter = addCopy || order.endsWith("one prompt") ? 21 : 80
     const plan = (archive: string, release: string, lines = 118) => {
       const background = Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
       const a = `# Archived plan 📝\n\n${archive}`
       const b = `# Approved plan ✅\n\n${release}` + (shorten ? "\n\nRelease owner signs off." : "")
-      return (wrap ? "前言 🪐.\n\n" : "") + (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
+      return (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
     }
     const path = "/decisions/release.md"
     // If the old file ends at the quote, a new archive can have the same suffix.
@@ -194,7 +219,17 @@ describe("knowledge items in the context pack", () => {
     const gap = order.endsWith("after both changed")
     if (shorten || addCopy) {
       // The approval stays in an unchanged prefix or suffix. The next prompt sees both copies.
-      const text = plan(old, old, shorter)
+      if (progress) {
+        // The quote is still unique. An unrelated edit separates its current and written versions.
+        await client.write(path, progress + original)
+        await processUntilIdle(at.fixture.engine)
+        expect(extractions).toBe(2)
+        const prior = await at.fixture.admin.query(
+          "SELECT version_id <> written_version_id AS moved, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+        )
+        expect(prior.rows).toEqual([{ moved: true, span_method: "first_match" }])
+      }
+      const text = intro + plan(old, old, shorter)
       const shortened = await client.write(path, text)
       const position = async () => (await at.fixture.admin.query(
         "SELECT version_id, byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
@@ -268,7 +303,7 @@ describe("knowledge items in the context pack", () => {
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data).toEqual([])
     }
-    const edit = await client.write(path, preface + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note))
+    const edit = await client.write(path, preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note))
     const check = async (stage: "published" | "distilled") => {
       const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
       expect(ledger.rows).toEqual([{ version_id: stage === "published" ? (interim ?? edit).previous_version_id : edit.version_id }])

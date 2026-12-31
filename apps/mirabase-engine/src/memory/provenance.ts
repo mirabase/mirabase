@@ -400,6 +400,24 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 // always refer to the exact bytes of each document.
 const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
 
+// A first match can outlive its original version. Before following it past a new duplicate,
+// check the written version too. A previously ambiguous quote can become unique merely by
+// losing the cited copy. Require one document with one hit and all the text that introduced
+// it on a line boundary before the prior hit. A matching newline after the quote proves nothing.
+const matchesWrittenSource = `EXISTS (
+  SELECT 1 FROM (
+    SELECT convert_to(o.content, 'UTF8') AS body, count(*) OVER () AS documents_found
+      FROM documents o JOIN versions v ON v.id = o.version_id
+     WHERE v.id = l.written_version_id AND v.entry_id = $2
+  ) original
+  CROSS JOIN LATERAL (SELECT NULLIF(position(l.quote IN original.body), 0) AS hit OFFSET 0) at_quote
+  WHERE original.documents_found = 1 AND hit > 1 AND l.byte_start >= hit - 1
+    AND position(l.quote IN substr(original.body, hit + 1)) = 0
+    AND convert_from(substr(original.body, 1, hit - 1), 'UTF8') ~ '[^[:space:]]'
+    AND (l.byte_start = hit - 1 OR substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 1, 1) = convert_to(chr(10), 'UTF8'))
+    AND substr(original.body, 1, hit - 1) = substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 2, hit - 1)
+)`
+
 // A second edit can break the common suffix (or prefix) around the remaining copy. Look from either
 // end for a single replaced line at the cited position followed by the same unique separator line.
 // Don't infer displacement from the distance between two matches or from the wording of a heading.
@@ -497,8 +515,9 @@ export async function reanchorEntryProvenance(
      ), sources AS (
        SELECT p.memory_id, p.quote_hash, p.version_id, p.document_hash, p.byte_start, p.byte_end, p.state,
               p.origin = 'source' AND p.span_method = 'window' AS anchored,
+              p.written_version_id,
               p.origin = 'source' AND p.state = 'live' AND p.span_method = 'first_match'
-                AND p.version_id = p.written_version_id AS initial_match,
+                AND p.written_version_id IS NOT NULL AS first_match,
               convert_to(NULLIF(COALESCE(q.quote, o.quote), ''), 'UTF8') AS quote
          FROM memory_provenance p
          LEFT JOIN quoted q ON q.memory_id = p.memory_id AND q.quote_hash = p.quote_hash
@@ -524,7 +543,7 @@ export async function reanchorEntryProvenance(
                     ))) THEN 'displaced'
                    -- A short file may end at the quote. A new copy at EOF can then match the
                    -- entire suffix even when the original file survives intact elsewhere.
-                   WHEN l.initial_match AND wrapped.pad >= 0 THEN
+                   WHEN l.first_match AND wrapped.pad >= 0 THEN
                      CASE WHEN position(prev.body IN substr(doc.body, wrapped.pad + 2)) = 0 THEN 'wrapped' END
                    -- Both edges match different copies and the whole file did not survive.
                    WHEN NOT l.anchored AND edges.same_prefix AND edges.same_suffix THEN NULL
@@ -547,12 +566,13 @@ export async function reanchorEntryProvenance(
              FROM documents d
             WHERE d.version_id = l.version_id
               -- A short file has no extraction windows. Its first match is conclusive only
-              -- if the quote occurred exactly once in the original version. Look one byte
+              -- if the quote occurred exactly once in the previous version. Look one byte
               -- past its start for overlapping matches. Only pay for this when a copy appears.
-              AND (l.anchored OR (l.initial_match AND l.pos IS NOT NULL
+              AND (l.anchored OR (l.first_match AND l.pos IS NOT NULL
                    AND position(l.quote IN substr(doc.body, l.pos + 2)) > 0
                    AND position(l.quote IN convert_to(d.content, 'UTF8')) = l.byte_start + 1
-                   AND position(l.quote IN substr(convert_to(d.content, 'UTF8'), l.byte_start + 2)) = 0))
+                   AND position(l.quote IN substr(convert_to(d.content, 'UTF8'), l.byte_start + 2)) = 0
+                   AND (l.version_id = l.written_version_id OR ${matchesWrittenSource})))
               AND ${documentHashSql("d")} = l.document_hash
               AND l.byte_end = l.byte_start + l.width
               AND substr(convert_to(d.content, 'UTF8'), l.byte_start + 1, l.width) = l.quote
