@@ -283,9 +283,10 @@ for (const [what, change] of [
     assert.equal(document.querySelector<HTMLTextAreaElement>(".editor-text")?.value, "Typed here.")
     const actions = document.querySelector(".editor-actions") as unknown as HTMLElement
     await click(control("Close", actions))
-    // The confirming button takes no click that was meant for the one before it.
-    await act(async () => { await pause(600) })
-    await click(control("Discard changes", actions))
+    // The one question about unsaved text, in the foot of the inspector.
+    const question = document.querySelector('[data-testid="leave-question"]') as unknown as HTMLElement
+    assert.match(text(question), /Discard the changes to this file\?/u)
+    await click(control("Discard", question))
     await until("the editor to close", () => document.querySelector(".editor-text") === null)
   })
 }

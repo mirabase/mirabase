@@ -9,7 +9,7 @@ import { announceNavigation, navigateTo } from "../nav.ts"
 import { placeHref, queryText, redirectOf, SPACE_ROUTES } from "../routes.ts"
 import { pushRecent } from "../shell/store.ts"
 import { currentSpaceOf, setCurrentSpace, spaceState, useSpaces } from "../space-store.ts"
-import { mayLeave } from "../unsaved.ts"
+import { leaveTo, mayLeave } from "../unsaved.ts"
 
 export const OPEN_KINDS = ["file", "fact", "table", "memory", "agent", "key", "request", "space", "person", "profile"] as const
 export type OpenKind = (typeof OPEN_KINDS)[number]
@@ -172,12 +172,12 @@ export function setAddress(patch: Readonly<Record<string, string | undefined>>, 
   const now = new URLSearchParams(location.search)
   const next = patched(now, patch)
   if (next.toString() === now.toString()) return
+  const href = `${location.pathname}${queryText(next)}${location.hash}`
   const apply = () => {
-    const href = `${location.pathname}${queryText(next)}${location.hash}`
     if (opt.replace === true) replaceAddress(href)
     else navigateTo(href)
   }
-  if (GUARDED.some((name) => next.get(name) !== now.get(name)) && !mayLeave(apply)) return
+  if (GUARDED.some((name) => next.get(name) !== now.get(name)) && !mayLeave(apply, leaveTo(href, location.href))) return
   apply()
 }
 
@@ -197,7 +197,7 @@ export function followLink(href: string): void {
     if (leaves) scrollTo(0, 0)
   }
   const guarded = leaves || GUARDED.some((name) => url.searchParams.get(name) !== now.get(name))
-  if (guarded && !mayLeave(apply)) return
+  if (guarded && !mayLeave(apply, leaveTo(url.href, location.href))) return
   apply()
 }
 

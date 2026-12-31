@@ -23,7 +23,9 @@ import type { Entry } from "../../space-data.ts"
 import { useSpaces } from "../../space-store.ts"
 import { saveText } from "../../text-edit.ts"
 import { useErrorText } from "../../ui.tsx"
-import { useMayLeave } from "../../unsaved.ts"
+import { readDraft } from "../../drafts.ts"
+import { useMayLeave, useUnsavedWork } from "../../unsaved.ts"
+import { useDraft } from "../../use-draft.ts"
 import { isExists } from "../../upload.ts"
 import { isComposing } from "../../x/composing.ts"
 import { LeaveQuestion } from "../../x/LeaveQuestion.tsx"
@@ -186,7 +188,8 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
   }, [known, count])
 
   // ---- Step 1: the three ways to add content ----
-  const [way, setWay] = useState<Way>("upload")
+  const [draft] = useState(() => readDraft("note", spaceId))
+  const [way, setWay] = useState<Way>(draft === undefined ? "upload" : "note")
   const picker = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
   const askField = useRef<HTMLInputElement>(null)
@@ -199,10 +202,12 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
   }, [spaceId, folder])
   const drop = useDropZone(mayAdd, folder, (dropped, _folder, folders) => { add(dropped, folders) }, () => { setDropNote("refused") })
 
-  const [note, setNote] = useState("")
+  const [note, setNote] = useState(draft?.text ?? "")
   const [saving, setSaving] = useState(false)
   const [noteError, setNoteError] = useState<string | undefined>(undefined)
-  useMayLeave(() => note.trim() !== "")
+  const dropDraft = useDraft("note", spaceId, "", note.trim() === "" ? undefined : { text: note })
+  useMayLeave(() => note.trim() !== "", "note", dropDraft)
+  useUnsavedWork(note.trim() !== "")
   const saveNote = async () => {
     if (spaceId === undefined || saving || note.trim() === "") return
     setSaving(true)

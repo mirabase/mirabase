@@ -1,4 +1,4 @@
-import { leaveBlocked, mayLeave } from "./unsaved.ts"
+import { leaveBlocked, leaveTo, mayLeave } from "./unsaved.ts"
 
 /**
  * 窄屏上导航是横着滑的一行。当前页那一项要看得见：算出把它放到正中时这一行该滑到哪里。
@@ -83,7 +83,7 @@ export function watchHistory(): () => void {
     const moved = accepted.index !== undefined && here !== undefined ? here - accepted.index : 0
     // Text typed in an open record (`useMayLeave`) is asked about in the page; on Discard the same step is taken again.
     const again = moved === 0 ? undefined : () => { passing = true; history.go(moved) }
-    if ((location.pathname !== accepted.path && leaveBlocked()) || (`${location.pathname}${location.search}` !== accepted.full && !mayLeave(again))) {
+    if ((location.pathname !== accepted.path && leaveBlocked()) || (`${location.pathname}${location.search}` !== accepted.full && !mayLeave(again, leaveTo(`${location.pathname}${location.search}`, accepted.full)))) {
       event.stopImmediatePropagation()
       // Step back over exactly the entries the browser moved, so Back and Forward still point where they did.
       if (moved !== 0) {
@@ -108,7 +108,7 @@ export function watchHistory(): () => void {
 export function navigateTo(href: string): boolean {
   if (new URL(href, location.href).pathname !== location.pathname) {
     // Text typed in an open record is asked about in the page (`mayLeave`); uploads still going by the browser.
-    if (!mayLeave(() => { navigateTo(href) }) || leaveBlocked()) return false
+    if (!mayLeave(() => { navigateTo(href) }, leaveTo(href, location.href)) || leaveBlocked()) return false
   }
   pushAddress(href)
   announceNavigation()

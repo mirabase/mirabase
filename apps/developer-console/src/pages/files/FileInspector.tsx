@@ -11,6 +11,7 @@
  * pressed: what is read per file is kept under the file's id (`useOf`) instead of being reset by a remount. Every
  * write goes to the Space of the file itself, which may not be the Space of the address.
  */
+import { LeaveQuestion } from "../../x/LeaveQuestion.tsx"
 import { edition } from "#edition"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
@@ -487,6 +488,7 @@ export function NewFile({ api, spaceId, folder, onSaved, onClose }: {
           transport={{ baseUrl: api.baseUrl, fetch: api.fetch }} spaceId={spaceId} target={{ kind: "new", folder }}
           onSaved={(receipt, path) => { notify({ text: s("f.saved", { path }) }); onSaved(receipt.proposal ? undefined : receipt.entryId) }} onClose={onClose}
         />
+        <LeaveQuestion />
       </div>
     </section>
   )

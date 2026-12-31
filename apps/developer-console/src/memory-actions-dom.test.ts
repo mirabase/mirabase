@@ -74,7 +74,7 @@ test("Y holds a confirmation: nothing is sent, the row stays readable, the focus
   await kit.press("y", first)
   await kit.until("the settled row", () => first.dataset["mark"] === "confirmed")
   assert.equal(reviews(calls).length, 0, "the call is held, not sent")
-  assert.match(first.textContent ?? "", /Confirmed/u)
+  assert.match(first.textContent ?? "", /Confirming/u)
   assert.match(first.textContent ?? "", /Undo/u)
   await kit.until("the focus on the next row", () => document.activeElement === (kit.rows(host)[1] as unknown as Element))
   await kit.held.flushHeld()
@@ -98,7 +98,7 @@ test("a row whose decision was made offers no further one, by key or by tick, un
   await focusRow(host, 0)
   await kit.press("n", kit.rows(host)[0] as unknown as Element)
   await kit.pause(150)
-  assert.match(kit.rows(host)[0]?.textContent ?? "", /Confirmed/u)
+  assert.match(kit.rows(host)[0]?.textContent ?? "", /Confirming/u)
   const tick = kit.rows(host)[0]?.querySelector('input[type="checkbox"]') as unknown as Element
   await kit.click(tick)
   assert.equal(host.querySelector(".x-selectionbar"), null, "a decided row is not one the verbs act on")
@@ -120,7 +120,7 @@ test("a batch that fails halfway is read again: what was decided is decided, the
   assert.deepEqual(reviews(calls).map((call) => call.path), ["/v2/memories/distill%3Aent_a%3Aone/review", "/v2/memories/distill%3Aent_a%3Atwo/review"])
   assert.equal(kit.rows(host).some((line) => line.dataset["mark"] !== undefined), false)
   assert.ok(listReads(calls) > before, "the lists were read again")
-  assert.match(kit.notices.currentNotice()?.text ?? "", /^Could not confirm\. /iu)
+  assert.match(kit.notices.currentNotice()?.text ?? "", /^1 of 3 confirmed\. The rest were not\. /u)
 })
 
 test("a run of decisions is one reading again, when the last of them is sent", async () => {
@@ -145,7 +145,7 @@ test("Undo in the row takes the decision back before it is sent", async () => {
   const first = await focusRow(host, 0)
   await kit.press("n", first)
   await kit.until("the settled row", () => first.dataset["mark"] === "settled")
-  assert.match(first.textContent ?? "", /Rejected/u)
+  assert.match(first.textContent ?? "", /Rejecting/u)
   await kit.click(kit.button(first, "Undo"))
   await kit.until("the row as before", () => kit.rows(host)[0]?.dataset["mark"] === undefined)
   await kit.held.flushHeld()
@@ -344,7 +344,7 @@ test("Correct holds the new text; Cancel with typed text asks first; a sent corr
   await kit.click(host.querySelector('.x-mem-form-foot button[data-primary="true"]') as unknown as Element)
   await kit.until("the form gone", () => field() === null)
   assert.equal(calls.some((call) => call.path.endsWith("/correct")), false, "held, not sent")
-  assert.match(kit.rows(host)[1]?.textContent ?? "", /Corrected/u)
+  assert.match(kit.rows(host)[1]?.textContent ?? "", /Saving correction/u)
   const panel = host.querySelector('[data-testid="inspector"]') as unknown as HTMLElement
   // While it can be undone the row and the inspector show the new sentence: a typing mistake is seen in time.
   assert.equal(kit.texts(host)[1], "The launch is on Saturday")
@@ -372,18 +372,68 @@ test("Undo of a held correction shows the sentence as it was, and nothing is sen
   assert.equal(calls.some((call) => call.path.endsWith("/correct")), false)
 })
 
-test("a correction that is refused says so, and the memory is shown as it still is", async () => {
-  const { host, failing } = await listed("/memory?view=list&open=memory:distill:ent_a:kept&do=correct")
+test("a correction that is refused opens its form again with the typed text, and Save again sends it", async () => {
+  const { host, calls, failing } = await listed("/memory?view=list&open=memory:distill:ent_a:kept&do=correct")
+  const field = () => host.querySelector("#x-mem-correct") as unknown as HTMLTextAreaElement | null
+  const save = () => host.querySelector('.x-mem-form-foot button[data-primary="true"]') as unknown as HTMLButtonElement
+  failing.add("correct")
+  await kit.until("the form", () => field() !== null)
+  await kit.type(field() as unknown as Element, "The budget is 50,000")
+  await kit.click(save())
+  await kit.held.flushHeld()
+  await kit.until("the form again", () => field() !== null)
+  assert.equal(field()?.value, "The budget is 50,000")
+  assert.match(host.querySelector('.x-mem-form [role="alert"]')?.textContent ?? "", /^Not saved\. Your text is still here\. /u)
+  assert.deepEqual(kit.texts(host), ["The budget is 40,000"], "the row says what the server has")
+  assert.equal(kit.rows(host)[0]?.dataset["mark"], undefined)
+  assert.equal(save().textContent, "Save again")
+  failing.delete("correct")
+  await kit.click(save())
+  await kit.held.flushHeld()
+  await kit.until("both requests", () => calls.filter((call) => call.path.endsWith("/correct")).length === 2)
+  await kit.until("no draft left", () => Object.keys(sessionStorage).every((key) => !key.startsWith("mirabase-console-draft")))
+})
+
+test("a correction refused after the person moved on is said in a notice that leads back to it", async () => {
+  const { host, failing } = await listed("/memory?space=spc_1&status=candidate&open=memory:distill:ent_a:two&do=correct")
   failing.add("correct")
   await kit.until("the form", () => host.querySelector("#x-mem-correct") !== null)
-  await kit.type(host.querySelector("#x-mem-correct") as unknown as Element, "The budget is 50,000")
+  await kit.type(host.querySelector("#x-mem-correct") as unknown as Element, "The launch is on Monday")
   await kit.click(host.querySelector('.x-mem-form-foot button[data-primary="true"]') as unknown as Element)
+  await kit.go("/memory?space=spc_1&status=candidate")
   await kit.held.flushHeld()
-  await kit.until("the notice", () => /^Could not correct\. /iu.test(kit.notices.currentNotice()?.text ?? ""))
-  const panel = host.querySelector('[data-testid="inspector"]') as unknown as HTMLElement
-  await kit.until("the memory as before", () => panel.querySelector(".x-mem-text")?.textContent === "The budget is 40,000" && panel.querySelector(".x-mem-text")?.getAttribute("data-mark") === null)
-  assert.deepEqual(kit.texts(host), ["The budget is 40,000"])
-  assert.equal(kit.rows(host)[0]?.dataset["mark"], undefined)
+  await kit.until("the notice", () => /^Not saved\. Your text is still here\. /u.test(kit.notices.currentNotice()?.text ?? ""))
+  kit.notices.currentNotice()?.action?.run()
+  await kit.until("the form with the text", () => (host.querySelector("#x-mem-correct") as unknown as HTMLTextAreaElement | null)?.value === "The launch is on Monday")
+})
+
+test("a correction typed and not saved is there after the tab was loaded again, for this principal only", async () => {
+  const first = await listed("/memory?space=spc_1&open=memory:distill:ent_a:kept&do=correct")
+  await kit.until("the form", () => first.host.querySelector("#x-mem-correct") !== null)
+  await kit.type(first.host.querySelector("#x-mem-correct") as unknown as Element, "The budget is 45,000")
+  kit.unmount()
+  const again = await listed("/memory?space=spc_1&open=memory:distill:ent_a:kept&do=correct")
+  await kit.until("the text", () => (again.host.querySelector("#x-mem-correct") as unknown as HTMLTextAreaElement | null)?.value === "The budget is 45,000")
+  kit.drafts.bindDrafts("tenant:somebody-else")
+  assert.equal(Object.keys(sessionStorage).some((key) => key.startsWith("mirabase-console-draft")), false, "another person signed in: the text is gone")
+})
+
+test("the leave question names what is thrown away, takes the focus, keeps Tab, and Escape keeps the text", async () => {
+  const { host } = await listed("/memory?space=spc_1&open=memory:distill:ent_a:kept&do=correct")
+  await kit.until("the form", () => host.querySelector("#x-mem-correct") !== null)
+  await kit.type(host.querySelector("#x-mem-correct") as unknown as Element, "The budget is 45,000")
+  await kit.click(kit.button(host.querySelector(".x-mem-form-foot") as unknown as HTMLElement, "Cancel"))
+  const question = () => host.querySelector('[data-testid="leave-question"]') as unknown as HTMLElement | null
+  assert.equal(question()?.getAttribute("role"), "alertdialog")
+  assert.match(question()?.textContent ?? "", /^Discard this correction\?/u)
+  assert.equal(document.activeElement?.textContent, "Keep editing")
+  await kit.press("Tab", document.activeElement as unknown as Element)
+  assert.equal(document.activeElement?.textContent, "Discard")
+  await kit.press("Tab", document.activeElement as unknown as Element)
+  assert.equal(document.activeElement?.textContent, "Keep editing")
+  await kit.press("Escape", document.activeElement as unknown as Element)
+  assert.equal(question(), null)
+  assert.equal((host.querySelector("#x-mem-correct") as unknown as HTMLTextAreaElement).value, "The budget is 45,000")
 })
 
 test("a session that may not decide is offered no decision and cannot add", async () => {

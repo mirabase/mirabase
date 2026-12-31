@@ -278,6 +278,8 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
 .x-inspector-foot { display: flex; flex: none; align-items: center; min-height: 44px; padding: 0 8px 0 16px; border-top: 1px dashed var(--line-strong); }
 .x-inspector-foot:empty { display: none; }
 .x-verbs, .x-leave { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
+.x-leave { flex-wrap: wrap; }
+.x-leave-text { flex: 1 1 100%; margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .x-verb { display: inline-flex; flex: none; align-items: center; gap: 6px; min-width: 0; }
 /* The foot's buttons are the same in every language: where three long labels do not fit one line, the last wraps. */
 .x-verbs[data-list="foot"] { flex-wrap: wrap; padding: 8px 0; }
