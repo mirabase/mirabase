@@ -241,14 +241,21 @@ type FactGroupRow = {
  */
 async function readFactGroups(tx: Queryable, auth: AuthContext, spaceId: string, filter: Pick<ItemsQuery, "q" | "excludeEnded">): Promise<readonly FactGroupRow[]> {
   const params: unknown[] = []
-  const visible = visibleFactRowsSql(params, auth, { spaceId, excludeEnded: filter.excludeEnded === true })
+  const visible = visibleFactRowsSql(params, auth, { spaceId })
   const clauses = [
     "vis.cell = 'project'", `vis.status = ANY($${params.push([...FACT_STATUSES])}::text[])`,
     `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
     ...(filter.q === undefined ? [] : [`strpos(lower(vis.text), lower($${params.push(filter.q)})) > 0`]),
   ]
+  // Check the latest claim of each visible fact in bulk. An older, closed claim must not hide a newer one.
+  const latest = filter.excludeEnded ? `, latest AS (
+       SELECT DISTINCT ON (vis.id) vis.id, c.valid_to
+         FROM vis JOIN claims c ON c.tenant = $${params.push(auth.tenant_id)} AND c.source_fact_id = vis.id
+        ORDER BY vis.id, c.recorded_from DESC
+     )` : ""
+  if (filter.excludeEnded) clauses.push("NOT EXISTS (SELECT 1 FROM latest WHERE latest.id = vis.id AND latest.valid_to <= statement_timestamp())")
   return (await tx.query<FactGroupRow>(
-    `/* knowledge-facts */ WITH vis AS MATERIALIZED (${visible})
+    `/* knowledge-facts */ WITH vis AS MATERIALIZED (${visible})${latest}
      SELECT vis.statement_key, min(vis.id) AS id,
             (array_agg(vis.text ORDER BY vis.id))[1] AS text, (array_agg(vis.kind ORDER BY vis.id))[1] AS kind,
             (array_agg(vis.status ORDER BY vis.id))[1] AS status,

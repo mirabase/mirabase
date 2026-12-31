@@ -205,6 +205,15 @@ describe("reads", () => {
     expect(await lists()).toMatchObject([{ id: first.id, status: "confirmed", sources: first.sources }])
 
     await end(first, "2019-10-04T00:00:00Z")
+    const recorder = recordRoundTrips()
+    try {
+      const { trips } = await recorder.during(() => send(at, "GET", ITEMS))
+      const groups = requestStatementsOf(trips).filter((sql) => sql.includes("/* knowledge-facts */"))
+      expect(groups).toHaveLength(1)
+      expect(groups[0]?.match(/FROM vis JOIN claims c ON c\.tenant = \$\d+ AND c\.source_fact_id = vis\.id/gu)).toHaveLength(1)
+    } finally {
+      recorder.stop()
+    }
     const second = factByText(await lists(), text)
     expect(second.memory_id).not.toBe(first.memory_id)
     expect(second.evidence_ref).not.toBe(first.evidence_ref)
