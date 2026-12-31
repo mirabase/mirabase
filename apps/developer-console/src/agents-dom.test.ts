@@ -29,9 +29,9 @@ const KEYS: readonly AccessKey[] = [
   key("key_old", "prn_me", { name: "old", revoked_at: "2026-12-10T00:00:00Z" }),
 ]
 const MEMBERS: Readonly<Record<string, readonly SpaceMember[]>> = {
-  s1: [{ principal_id: "prn_bot", role: "editor", write_mode: "proposal", write_root: "/eng" }],
-  s3: [{ principal_id: "prn_dana", role: "viewer", write_mode: "direct" }],
-  s2: [{ principal_id: "prn_bot", role: "viewer", write_mode: "proposal" }],
+  s1: [{ principal_id: "prn_me", role: "owner", write_mode: "direct" }, { principal_id: "prn_bot", role: "editor", write_mode: "proposal", write_root: "/eng" }],
+  s3: [{ principal_id: "prn_me", role: "owner", write_mode: "direct" }, { principal_id: "prn_dana", role: "viewer", write_mode: "direct" }],
+  s2: [{ principal_id: "prn_me", role: "owner", write_mode: "direct" }, { principal_id: "prn_bot", role: "viewer", write_mode: "proposal" }],
 }
 const LOG = [
   { id: "req_2", created_at: "2026-12-22T10:02:00Z", method: "POST", route: "POST /v2/entries", status: 201, duration_ms: 40 },
@@ -58,10 +58,10 @@ function engineOf(change: Routes = {}) {
     },
   })
 }
-async function open(url: string, options: { readonly routes?: Routes; readonly role?: string; readonly language?: Language } = {}) {
+async function open(url: string, options: { readonly routes?: Routes; readonly role?: string; readonly language?: Language; readonly space?: number } = {}) {
   kit.reset(url)
   const engine = engineOf(options.routes)
-  const host = await kit.mount(options.language ?? "en", Agents, { api: engine.api, session: { ...SESSION, role: options.role ?? "owner" }, space: SPACES[0], spaces: "ready", features: undefined })
+  const host = await kit.mount(options.language ?? "en", Agents, { api: engine.api, session: { ...SESSION, role: options.role ?? "owner" }, space: SPACES[options.space ?? 0], spaces: "ready", features: undefined })
   await until("the list", () => host.querySelector("tr[data-row]") !== null || host.querySelector(".x-list-state") !== null && !/Loading/u.test(text(host)))
   return { host, engine }
 }
@@ -81,7 +81,7 @@ const confirm = async (label: string) => {
 const nameCell = (name: string) => text(rowOf(name).querySelector(".x-cell-name") ?? undefined)
 
 test("one row per agent and per key, in groups, with the person, the access in words and the days left; no total and no tokens", async () => {
-  const { host } = await open("/agents")
+  const { host } = await open("/agents?scope=all")
   assert.deepEqual(rowNames(host), ["Agents", "Release notes", "API keys", "ci", "laptop"])
   assert.match(nameCell("laptop"), /laptop, Dana/u)
   assert.match(nameCell("ci"), /ci, You/u)
@@ -96,7 +96,7 @@ test("one row per agent and per key, in groups, with the person, the access in w
 })
 
 test("the field finds a person; nothing found offers to clear; Expiring keeps what ends within a week", async () => {
-  const { host } = await open("/agents?q=dana")
+  const { host } = await open("/agents?q=dana&scope=all")
   assert.deepEqual(rowNames(host), ["API keys", "laptop"])
   await type(host.querySelector("input[type=search], .x-filterbar input")!, "zzz")
   await until("no rows", () => rowNames(host).length === 0)
@@ -110,7 +110,7 @@ test("the field finds a person; nothing found offers to clear; Expiring keeps wh
 
 test("several connections of one client are one line; it opens to each, and one is revoked alone", async () => {
   const two = [key("key_work", "prn_me", { name: "Work laptop", last_used_at: "2026-12-22T10:02:00Z" }), key("key_home", "prn_me", { name: "Home laptop", last_used_at: "2026-12-20T10:02:00Z", capabilities: ["knowledge:read"] }), ...KEYS]
-  const { host, engine } = await open("/agents", { routes: {
+  const { host, engine } = await open("/agents?scope=all", { routes: {
     "GET /v2/api-keys": () => json({ data: two }), "DELETE /v2/api-keys/key_home": () => json(two[1]),
     "GET /v2/request-logs": (url) => {
       const mine = ["key_work", "key_home"].includes(url.searchParams.get("key_id") ?? "")
@@ -124,7 +124,7 @@ test("several connections of one client are one line; it opens to each, and one 
   assert.match(text(rowOf("Claude Code")), /Varies by connection/u)
   assert.equal(rowOf("Claude Code").getAttribute("aria-expanded"), "false")
   await click(rowOf("Claude Code").querySelector("a.x-row-link")!)
-  assert.equal(location.pathname + location.search, "/agents")
+  assert.equal(location.pathname + location.search, "/agents?scope=all")
   assert.deepEqual(rowNames(host).slice(rowNames(host).indexOf("Claude Code")).slice(0, 3).toSorted(), ["Claude Code", "Home laptop", "Work laptop"])
   await click(rowOf("Home laptop").querySelector("input[type=checkbox]")!)
   await until("the bar", () => host.querySelector(".x-selectionbar") !== null)
@@ -135,17 +135,17 @@ test("several connections of one client are one line; it opens to each, and one 
 })
 
 test("ended keys are apart, by the address, and cannot be ticked", async () => {
-  const { host } = await open("/agents?view=revoked")
+  const { host } = await open("/agents?view=revoked&scope=all")
   assert.deepEqual(rowNames(host), ["API keys", "old"])
   assert.match(text(rowOf("old")), /Revoked/u)
   assert.equal(has("Show active"), true)
 })
 
 test("a group closes and opens from its name without leaving the page", async () => {
-  const { host } = await open("/agents")
+  const { host } = await open("/agents?scope=all")
   await click(rowOf("API keys").querySelector("a.x-row-link")!)
   assert.deepEqual(rowNames(host), ["Agents", "Release notes", "API keys"])
-  assert.equal(location.pathname + location.search, "/agents")
+  assert.equal(location.pathname + location.search, "/agents?scope=all")
   await click(rowOf("API keys").querySelector("a.x-row-link")!)
   assert.equal(rowNames(host).length, 5)
 })
@@ -191,7 +191,7 @@ test("revoking asks with the name, then ends every key and membership of the age
   const { engine } = await open("/agents?open=agent:prn_bot", { routes: { "DELETE /v2/api-keys/key_bot": () => json(KEYS[0]), "DELETE /v2/spaces/s1/members/prn_bot": () => new Response(null, { status: 204 }), "DELETE /v2/spaces/s2/members/prn_bot": () => new Response(null, { status: 204 }) } })
   await until("the verbs", () => has("Revoke access", inspector()))
   await click(control("Revoke access", inspector()))
-  assert.match(text(inspector()), /Release notes loses access at once\./u)
+  assert.match(text(inspector()), /Release notes loses access to every Space at once\./u)
   assert.deepEqual(sent(engine), [])
   await confirm("Revoke access")
   await until("the notice", () => kit.notice() !== undefined)
@@ -200,7 +200,7 @@ test("revoking asks with the name, then ends every key and membership of the age
 })
 
 test("ticked rows are revoked together after one question; what failed is counted", async () => {
-  const { host, engine } = await open("/agents", { routes: { "DELETE /v2/api-keys/key_ci": () => json(KEYS[1]), "DELETE /v2/api-keys/key_dana": 500 } })
+  const { host, engine } = await open("/agents?scope=all", { routes: { "DELETE /v2/api-keys/key_ci": () => json(KEYS[1]), "DELETE /v2/api-keys/key_dana": 500 } })
   for (const name of ["ci", "laptop"]) await click(rowOf(name).querySelector("input[type=checkbox]")!)
   await until("the bar", () => host.querySelector(".x-selectionbar") !== null)
   await click(control("Revoke access", host.querySelector(".x-selectionbar")!))
@@ -272,7 +272,7 @@ test("an Admin's list waits for the team, and offers nothing on the Owner's key"
 
 test("on a phone the rows keep name, access and end; a row is a link to its record", async () => {
   view.width = 390
-  const { host } = await open("/agents")
+  const { host } = await open("/agents?scope=all")
   assert.deepEqual(rowNames(host), ["Agents", "Release notes", "API keys", "ci", "laptop"])
   assert.match(text(rowOf("ci")), /days/u)
   assert.equal(rowOf("ci").querySelector("a.x-row-link")?.getAttribute("href")?.includes("open=key"), true)
@@ -352,22 +352,22 @@ test("a key that may not be shown now: the refusal is said in words, and no secr
 })
 
 test("a part that was not read is named with Retry, and an empty rest is not called empty", async () => {
-  const { host } = await open("/agents", { routes: { "GET /v2/api-keys": 500 } })
+  const { host } = await open("/agents?scope=all", { routes: { "GET /v2/api-keys": 500 } })
   await until("the notice", () => host.querySelector(".x-agt-unread, [role=alert]") !== null)
   assert.equal(has("Retry"), true)
   assert.doesNotMatch(text(host), /No agents or keys yet/u)
-  const members = await open("/agents", { routes: { "GET /v2/spaces/s2/members": 500 } })
+  const members = await open("/agents?scope=all", { routes: { "GET /v2/spaces/s2/members": 500 } })
   assert.match(text(members.host.querySelector(".x-agt-unread") ?? undefined), /Research/u)
 })
 
 test("nothing at all is said as such, and only when everything was read", async () => {
-  const { host } = await open("/agents", { routes: { "GET /v2/api-keys": () => json({ data: [] }), "GET /v2/principals": () => json({ data: [PRINCIPALS[0]] }) } })
+  const { host } = await open("/agents?scope=all", { routes: { "GET /v2/api-keys": () => json({ data: [] }), "GET /v2/principals": () => json({ data: [PRINCIPALS[0]] }) } })
   assert.match(text(host), /No agents or keys yet\./u)
   assert.equal(host.querySelector(".x-agt-unread"), null)
 })
 
 test("a member: no key is asked for, no New API key, no log", async () => {
-  const { host, engine } = await open("/agents", { role: "member" })
+  const { host, engine } = await open("/agents?scope=all", { role: "member" })
   assert.equal(has("New API key"), false)
   assert.equal(has("Connect agent"), true)
   assert.equal(engine.requests.some((request) => /api-keys|request-logs|principals|oauth/u.test(request)), false)
@@ -531,7 +531,7 @@ for (const panel of ["new", "connect"] as const) {
 
 test("leaving while a key is being rotated is asked about, and so is leaving its new secret", async () => {
   let answer: (() => void) | undefined
-  const { host } = await open("/agents?open=key:key_ci&tab=credential&do=rotate", {
+  const { host } = await open("/agents?scope=all&open=key:key_ci&tab=credential&do=rotate", {
     routes: { "POST /v2/api-keys/key_ci/rotate": () => new Promise<Response>((resolve) => { answer = () => { resolve(json({ ...key("key_ci2", "prn_me", { name: "ci" }), token: "mb_test_new_secret" })) } }) as unknown as Response },
   })
   await until("the question", () => /The current key stops working at once\./u.test(text(inspector())))
@@ -565,7 +565,7 @@ test("an agent with eleven keys reads the log of ten and says so", async () => {
 })
 
 test("a key pasted into the filter is not written into the address", async () => {
-  const { host } = await open("/agents")
+  const { host } = await open("/agents?scope=all")
   await type(host.querySelector("input[type=search], .x-filterbar input")!, "mb_live_a1b2c3d4e5f6")
   await until("the address", () => location.search.includes("mb_live_a1b2"))
   assert.equal(location.href.includes("c3d4"), false)
@@ -576,9 +576,82 @@ test("what an agent may do with others' files: the choice that stands is the one
   const stands = (option: string) => inspector().querySelector(`[data-option="${option}"]`)?.getAttribute("aria-checked")
   await until("the choice", () => stands("review") === "true")
   assert.equal(stands("direct"), "false")
-  await open("/agents?open=agent:prn_bot&tab=access", { routes: { "GET /v2/spaces/s1/members": () => json({ data: [{ ...MEMBERS["s1"]![0], write_mode: "direct" }] }), "GET /v2/spaces/s2/members": () => json({ data: [{ principal_id: "prn_bot", role: "editor", write_mode: "direct" }] }) } })
+  await open("/agents?open=agent:prn_bot&tab=access", { routes: { "GET /v2/spaces/s1/members": () => json({ data: [{ ...MEMBERS["s1"]![1], write_mode: "direct" }] }), "GET /v2/spaces/s2/members": () => json({ data: [{ principal_id: "prn_bot", role: "editor", write_mode: "direct" }] }) } })
   await until("the other choice", () => stands("direct") === "true")
   assert.equal(stands("review"), "false")
+})
+
+// ---- The Space in view ----
+
+const scopeOf = (host: HTMLElement) => [...host.querySelectorAll('[aria-label="Spaces shown"] [role=radio]')].map((item) => `${item.textContent ?? ""} ${item.getAttribute("aria-checked") ?? ""}`)
+
+test("the list is of the Space in view, with what each may do there; its counts are of the same rows", async () => {
+  const first = await open("/agents?space=s1")
+  assert.deepEqual(rowNames(first.host), ["Agents", "Release notes", "API keys", "ci"], "Dana is no member of Product")
+  assert.match(text(rowOf("Release notes")), /Reads all files, writes only \/eng after review/u)
+  assert.doesNotMatch(text(rowOf("Release notes")), /2 Spaces|Product/u, "the page has named the Space")
+  assert.deepEqual(scopeOf(first.host), ["Product true", "All Spaces false"])
+  assert.match(text(first.host.querySelector(".x-filterbar") ?? undefined), /Expiring 1/u)
+  const second = await open("/agents?space=s2", { space: 1 })
+  assert.deepEqual(rowNames(second.host), ["Agents", "Release notes", "API keys", "ci"])
+  assert.match(text(rowOf("Release notes")), /Read-only/u, "a viewer there")
+  const third = await open("/agents?space=s3", { space: 2 })
+  assert.deepEqual(rowNames(third.host), ["API keys", "ci", "laptop"])
+  assert.match(text(rowOf("laptop")), /Read-only/u, "its key writes, Dana may only read Wiki")
+})
+
+test("every Space is a choice of the page and of the address; the access then names the Spaces", async () => {
+  const { host } = await open("/agents?space=s1")
+  await click(control("All Spaces"))
+  assert.equal(location.search, "?space=s1&scope=all")
+  assert.deepEqual(rowNames(host), ["Agents", "Release notes", "API keys", "ci", "laptop"])
+  assert.match(text(rowOf("Release notes")), /2 Spaces/u)
+  await click(control("Product"))
+  assert.equal(location.search, "?space=s1")
+  assert.equal(rowNames(host).includes("laptop"), false)
+})
+
+test("a Space that nothing reaches says how many the account has; one step shows them, those without a Space among them", async () => {
+  const only = [key("key_dana", "prn_dana", { name: "laptop", allowed_space_ids: ["s3"] }), key("key_lost", "prn_gone", { name: "lost" }), key("key_end", "prn_dana", { name: "ended", allowed_space_ids: ["s3"], revoked_at: "2026-12-10T00:00:00Z" })]
+  const { host } = await open("/agents?space=s1", { routes: { "GET /v2/api-keys": () => json({ data: only }), "GET /v2/principals": () => json({ data: PRINCIPALS.slice(0, 2) }) } })
+  assert.match(text(host.querySelector(".x-list-state") ?? undefined), /No agent or key reaches Product\. The account has 2\./u)
+  assert.equal(has("Revoked or expired"), false, "what ended never reached this Space")
+  await click(control("See all Spaces"))
+  assert.deepEqual(rowNames(host).toSorted(), ["API keys", "laptop", "lost"])
+  assert.match(text(host.querySelector(".x-filterbar-right") ?? undefined), /Revoked or expired 1/u)
+})
+
+test("what a filter does not find here but in another Space is one step away", async () => {
+  const { host } = await open("/agents?space=s1&q=dana")
+  assert.match(text(host.querySelector(".x-list-state") ?? undefined), /No agent or key matches\./u)
+  await click(control("See all Spaces"))
+  assert.deepEqual(rowNames(host), ["API keys", "laptop"])
+  await open("/agents?space=s1&q=zzz")
+  assert.equal(has("See all Spaces"), false)
+})
+
+test("the address of a record outside the Space in view opens it, says so, and names the Spaces it reaches", async () => {
+  const { host } = await open("/agents?space=s1&open=key:key_dana")
+  assert.equal(rowNames(host).includes("laptop"), false)
+  assert.match(text(inspector()), /laptop/u)
+  assert.match(text(inspector()), /Does not reach Product\./u)
+  assert.match(text(inspector()), /Wiki/u)
+  await open("/agents?space=s1&open=agent:prn_bot")
+  assert.doesNotMatch(text(inspector()), /Does not reach/u)
+})
+
+test("a new key starts on the Space in view", async () => {
+  await open("/agents?space=s2&new=key", { space: 1 })
+  const chosen = () => [...document.querySelectorAll(".x-split input[type=checkbox], .x-split input[type=radio], .x-split [aria-checked=true]")]
+    .filter((item) => item.getAttribute("aria-checked") === "true" || (item as unknown as HTMLInputElement).checked).map((item) => text((item.closest("label") ?? item) as unknown as HTMLElement))
+  await until("the Space", () => chosen().some((label) => /Research/u.test(label)))
+  assert.equal(chosen().some((label) => /Product/u.test(label)), false)
+})
+
+test("an account with one Space that everything reaches has no switch", async () => {
+  const { host } = await open("/agents?space=s1", { routes: { "GET /v2/spaces": () => json({ data: SPACES.slice(0, 1) }), "GET /v2/api-keys": () => json({ data: [KEYS[1]] }), "GET /v2/principals": () => json({ data: PRINCIPALS.slice(0, 1) }) } })
+  assert.deepEqual(rowNames(host), ["API keys", "ci"])
+  assert.deepEqual(scopeOf(host), [])
 })
 
 // ---- Lanes ----
@@ -613,8 +686,7 @@ test("with room, a lane per folder says what each agent may do, where it wrote l
     assert.deepEqual([laneOf("Release notes", "eng")?.dataset["join"], laneOf("Contracts", "eng")?.dataset["join"]].toSorted(), ["end", "start"])
     assert.equal(host.querySelectorAll(".x-agt-at").length, 2)
     assert.match(text(rowOf("Release notes")), /Changed plan\.md/u)
-    assert.match(text(rowOf("laptop")), /Wiki/u, "a key that does not reach this Space says its access in words")
-    assert.equal(rowOf("laptop").querySelector("[data-lane]"), null)
+    assert.equal(rowNames(host).includes("laptop"), false, "a key that does not reach this Space is not in its list")
   })
 })
 

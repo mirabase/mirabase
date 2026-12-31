@@ -6,9 +6,9 @@ On a self-hosted engine, open the console with `mirabase web` ([the console](sdk
 
 | Page | Where | What it does |
 |---|---|---|
-| Members | Self-hosted console, under Manage | Lists the people and agents of the engine, adds a person, changes capabilities, removes access |
+| Members | Self-hosted console, under Account | Lists the people and agents of the engine, adds a person, changes capabilities, removes access |
 | Manage access | Spaces page, both editions | Sets each member's role, write mode and folders in one Space |
-| Reviews | Self-hosted console, under Manage | Lists the file changes that wait for a decision, shows each as a diff, approves or rejects |
+| Reviews | Self-hosted console, under Space | Lists the file changes in the Space that wait for a decision, shows each as a diff, approves or rejects |
 
 ## The model in four terms
 
@@ -103,11 +103,11 @@ When a membership says `proposal`, an agent that edits another member's file sen
 
 Only a change to an existing file of someone else waits for review. A new file, and a later change to a file the agent created, is written directly: over REST, on `/mcp` and with `mira_save` on `/mcp/lean`. The same holds when the agent merges a [branch](architecture.md#an-agent-on-a-branch): it can merge its new files itself. To review new files as well, give the agent a write folder such as `/docs/drafts` and move what you accept out of it, or create the file yourself first, so that the agent's text for it becomes a proposal.
 
-Open **Reviews** in the self-hosted console to see what is waiting. The sidebar shows the number of open proposals once it has been read. Each row is one proposed change: the file, the Space, the agent that proposed it and when. **View changes** opens the proposal with its difference from the version it was made against.
+Open **Reviews** in the self-hosted console to see what is waiting in the Space chosen in the sidebar; **All Spaces** lists the proposals of every Space. The sidebar shows the number of open proposals in the chosen Space once it has been read. Each row is one proposed change: the file, the agent that proposed it and when, and the Space when every Space is listed. **View changes** opens the proposal with its difference from the version it was made against.
 
 | Action | What the console sends | Result |
 |---|---|---|
-| List | `GET /v2/spaces/{space_id}/proposals?status=open&limit=100` | Oldest first. Other statuses: `approved`, `rejected`, `withdrawn`. The console reads the first 20 Spaces and the oldest 100 proposals of each, and says when either is cut. |
+| List | `GET /v2/spaces/{space_id}/proposals?status=open&limit=100` | Oldest first. Other statuses: `approved`, `rejected`, `withdrawn`. The console reads the oldest 100 proposals of the Space, or under **All Spaces** of 20 Spaces, and says when either is cut. |
 | View changes | `GET /v2/proposals/{id}` and `GET /v2/proposals/{id}/diff` | The proposal and a unified diff |
 | Approve change | `POST /v2/proposals/{id}/approve` | The proposed content becomes a new version of the file |
 | Reject change | `POST /v2/proposals/{id}/reject` | The file stays as it is |

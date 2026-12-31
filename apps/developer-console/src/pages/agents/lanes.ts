@@ -10,7 +10,7 @@ import type { Space, SpaceActivity, SpaceChange } from "../../api.ts"
 import { isLive } from "../../key-owners.ts"
 import type { RequestLog } from "../../observe/types.ts"
 import type { TreeItem } from "../../space-data.ts"
-import type { AgentSource, AgentSourcesRead } from "./contract.ts"
+import type { AccessPhrase, AccessSpace, AgentSource, AgentSourcesRead } from "./contract.ts"
 import { logKeyIds, rowOfKey } from "./sources.ts"
 
 /** So many folders have a lane of their own; the others share the last one. */
@@ -85,6 +85,39 @@ export function reachIn(
     ...(readRoot === undefined ? {} : { readRoot }),
     ...(writeRoot === undefined ? {} : { writeRoot }),
   }
+}
+
+/**
+ * The rows of one Space, each with what it may do there (`here`). What no longer works belongs to the Spaces it reached.
+ * A row that may reach the Space, where that could not be read, is kept and marked `unread`: nothing with access is
+ * left out in silence. An agent found on this computer is an offer to connect it; one that is connected already, but
+ * has no row of its own, reaches nobody knows which Space.
+ */
+export function rowsIn<T extends AgentSource>(
+  rows: readonly T[], read: AgentSourcesRead["read"], spaceId: string, viewer?: Parameters<typeof reachIn>[3],
+): readonly (T & { readonly here: AccessPhrase })[] {
+  return rows.flatMap((row) => {
+    if (row.found !== undefined) return row.found.status === "connected" ? [] : [{ ...row, here: row.access }]
+    const { spaces } = row.access
+    const named = spaces === "all" ? undefined : spaces.find((space) => space.id === spaceId)
+    const space = named ?? { id: spaceId }
+    if (row.status !== "active") {
+      const reached = spaces === "all" || named !== undefined || row.keys.some((key) => key.allowed_space_ids?.includes(spaceId) === true)
+      return reached ? [{ ...row, here: { level: "none", spaces: [space] } }] : []
+    }
+    const reach = reachIn(row, read, spaceId, viewer)
+    if (reach !== undefined) {
+      const rootOf = (root: string | undefined) => (root === undefined || root === "/" ? undefined : root)
+      const [readRoot, writeRoot] = [rootOf(reach.readRoot), rootOf(reach.writeRoot)]
+      const at: AccessSpace = {
+        id: spaceId, ...(named?.name === undefined ? {} : { name: named.name }),
+        ...(readRoot === undefined ? {} : { readRoot }), ...(writeRoot === undefined ? {} : { writeRoot }),
+      }
+      return [{ ...row, here: { level: reach.level, spaces: [at] } }]
+    }
+    const unread = row.access.unread === true && row.access.level !== "none" && named === undefined && read?.members.has(spaceId) !== true
+    return unread ? [{ ...row, here: { level: row.access.level, spaces: [space], unread: true } }] : []
+  })
 }
 
 const touches = (folder: string, root: string | undefined): boolean =>

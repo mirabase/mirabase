@@ -62,7 +62,7 @@ test("days left: calendar days as on Home, red within a week, none for what ende
   assert.equal(expiresSoon(row("a", { status: "expired", expiresAt: "2026-12-01T00:00:00Z" }), NOW), false)
 })
 
-test("filters: text finds people and key prefixes, a Space keeps what reaches every Space, ended rows are apart", () => {
+test("filters: text finds people and key prefixes, a list of one Space is filtered by the access there, ended rows are apart", () => {
   const rows = [
     row("ci", { keys: [key("abc")] }),
     row("laptop", { person: "Dana", personId: "prn_dana", access: { level: "write", spaces: [{ id: "s1" }] } }),
@@ -73,11 +73,12 @@ test("filters: text finds people and key prefixes, a Space keeps what reaches ev
   assert.deepEqual(ids(""), ["ci", "laptop", "cursor"])
   assert.deepEqual(ids("q=dana"), ["laptop"])
   assert.deepEqual(ids("q=mb_abc"), ["ci"])
-  assert.deepEqual(ids("space=s1"), ["ci", "laptop"])
-  assert.deepEqual(ids("space=s2"), ["ci"])
   assert.deepEqual(ids("access=write"), ["laptop"])
   assert.deepEqual(ids("view=revoked"), ["old"])
   assert.deepEqual(ids("", true), [])
+  const here = [{ ...row("viewer", { access: { level: "write", spaces: [{ id: "s1" }, { id: "s2" }] } }), here: { level: "read" as const, spaces: [{ id: "s1" }] } }]
+  const at = (query: string) => filterRows(here, readAgentFilters(new URLSearchParams(query)), { expiring: false, language: "en", self: "prn_me", you: "you", now: NOW }).length
+  assert.deepEqual([at("access=read"), at("access=write")], [1, 0])
 })
 
 test("rights: a member ends their own sign-in only; an Admin does not touch the Owner's key", () => {

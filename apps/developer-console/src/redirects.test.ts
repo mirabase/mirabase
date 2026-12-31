@@ -93,8 +93,9 @@ test("a row is switched on only when its page reads the new address; the rows to
   for (const kept of ["/spaces", "/team", "/usage", "/billing"]) assert.equal(redirectOf(at(kept)), undefined, kept)
 })
 
-test("the five Space pages lead the list; a page that moved is no page any more, the others keep their address", () => {
-  assert.deepEqual(ROUTES.slice(0, 5).map((route) => route.path), ["/", "/files", "/knowledge", "/memory", "/context"])
+test("the pages of a Space lead the list; a page that moved is no page any more, the others keep their address", () => {
+  assert.deepEqual(ROUTES.filter((route) => route.group === "nav.data").map((route) => route.path), ["/", "/files", "/knowledge", "/memory", "/context", "/agents", "/reviews"])
+  assert.deepEqual(ROUTES.slice(0, SPACE_ROUTES.size).map((route) => route.path), [...SPACE_ROUTES], "the group of the Space holds its pages and no page of the account")
   for (const path of ["/agents", "/activity", "/reviews", "/spaces", "/team", "/usage", "/billing"]) assert.equal(knownRoute(path), path, path)
   for (const old of ["/quickstart", "/keys", "/connections", "/logs", "/processing"]) assert.equal(knownRoute(old), undefined, old)
   assert.equal(knownRoute("/playground"), "/context")
@@ -102,7 +103,7 @@ test("the five Space pages lead the list; a page that moved is no page any more,
   assert.equal(knownRoute("/files/x"), undefined)
   assert.equal(sectionOf("/settings/usage"), "usage")
   assert.equal(sectionOf("/settings"), undefined)
-  for (const path of ["/", "/files", "/knowledge", "/memory", "/context"]) assert.ok(SPACE_ROUTES.has(path), path)
+  for (const path of ["/activity", "/spaces", "/team", "/usage", "/billing"]) assert.equal(SPACE_ROUTES.has(path), false, path)
 })
 
 test("places: where Agents, Activity and the pages about the account are", () => {

@@ -1,18 +1,19 @@
 /**
  * The address of the Agents page:
  *
- *   /agents?q=&kind=agent|key&space=<id>&access=write|review|read&expiring=1&view=revoked
+ *   /agents?space=<id>&scope=all&q=&kind=agent|key&access=write|review|read&expiring=1&view=revoked
  *          &open=agent:<id>|key:<id>&tab=overview|requests|writes|credential
  *          &connect=1|code|<client>
  *          &new=key[&replace=<key id> | &from=key:<key id>]
  *
  * `open`, `connect` and `new` fill one place, so an address carries one of them; every function here that writes one
- * removes the others. `space` is a filter of the list on this page, not the Space in view.
+ * removes the others. `space` is the Space in view, as on every page of a Space: the list is what reaches it.
+ * `scope=all` lists every connection of the account.
  */
 import { AGENT_CLIENT_IDS, parseConnectClient, type ConnectClientId } from "../../connect-clients.ts"
 import { queryText } from "../../routes.ts"
 import { cutKeys } from "../../x/key-text.ts"
-import { hrefOf, PANEL_PARAMS, readOpen, readRecord, RECORD_PARAMS, type OpenRef } from "../../x/open.ts"
+import { asksAll, hrefOf, PANEL_PARAMS, readOpen, readRecord, RECORD_PARAMS, type OpenRef } from "../../x/open.ts"
 
 export const AGENTS_PATH = "/agents"
 export const AGENT_TABS = ["overview", "requests", "writes", "credential"] as const
@@ -73,7 +74,8 @@ export const agentHref = (ref: { readonly kind: "agent" | "key"; readonly id: st
 export type AgentFilters = {
   readonly q: string
   readonly kind?: "agent" | "key"
-  readonly space?: string
+  /** Every connection of the account, not only those that reach the Space in view. */
+  readonly all: boolean
   readonly access?: "write" | "review" | "read"
   /** Only what no longer works; the list leaves it out otherwise. */
   readonly revoked: boolean
@@ -86,9 +88,8 @@ const oneOf = <T extends string>(list: readonly T[], value: string | null): T | 
 export function readAgentFilters(params: URLSearchParams): AgentFilters {
   const kind = oneOf(["agent", "key"], params.get("kind"))
   const access = oneOf(["write", "review", "read"], params.get("access"))
-  const space = params.get("space") ?? ""
   return {
-    q: cutKeys(params.get("q") ?? ""), revoked: params.get("view") === "revoked", expiring: params.get("expiring") === "1",
-    ...(kind === undefined ? {} : { kind }), ...(access === undefined ? {} : { access }), ...(space === "" ? {} : { space }),
+    q: cutKeys(params.get("q") ?? ""), revoked: params.get("view") === "revoked", expiring: params.get("expiring") === "1", all: asksAll(params),
+    ...(kind === undefined ? {} : { kind }), ...(access === undefined ? {} : { access }),
   }
 }

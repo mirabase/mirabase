@@ -7,7 +7,7 @@ import type { AccessKey, SpaceMember } from "./access-api.ts"
 import type { Space, SpaceActivity, SpaceChange } from "./api.ts"
 import type { RequestLog } from "./observe/types.ts"
 import type { AgentSource, AgentSourcesRead } from "./pages/agents/contract.ts"
-import { changesOf, follow, foldersOf, laneLevel, laneOfPath, lastOf, meetingOf, reachIn, REST, topFolder, type Change, type Folders } from "./pages/agents/lanes.ts"
+import { changesOf, follow, foldersOf, laneLevel, laneOfPath, lastOf, meetingOf, reachIn, REST, rowsIn, topFolder, type Change, type Folders } from "./pages/agents/lanes.ts"
 
 const NOW = Date.parse("2026-12-24T12:00:00Z")
 const at = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString()
@@ -54,6 +54,26 @@ test("who does not reach the Space has no lanes", () => {
     agent("bot", {}, { spaces: [{ id: "s1", issue: "no_role" }] }),
   ]) assert.equal(reachIn(row, undefined, "s1"), undefined)
   assert.equal(laneLevel(undefined, FOLDERS, "eng"), undefined)
+})
+
+test("the rows of a Space: what reaches it with its access there; what is not known is kept and marked, what ended stays with its Spaces", () => {
+  const rows = [
+    agent("bot"), agent("everywhere", { access: { level: "write", spaces: "all" } }), agent("other", { access: { level: "write", spaces: [{ id: "s2" }] } }),
+    agent("nowhere", { access: { level: "none", spaces: [] } }),
+    agent("ended", { status: "revoked", access: { level: "none", spaces: [{ id: "s1" }] } }), agent("endedOther", { status: "expired", access: { level: "none", spaces: [{ id: "s2" }] } }),
+    agent("endedKey", { status: "revoked", access: { level: "none", spaces: [] }, keys: [key("endedKey", { allowed_space_ids: ["s1"] })] }),
+    agent("maybe", { access: { level: "write", spaces: [{ id: "s2" }], unread: true } }),
+    agent("offer", { found: { host: "cursor", name: "Cursor", status: "pending" } }), agent("connected", { found: { host: "codex", name: "Codex", status: "connected" } }),
+  ]
+  const read = membersOf([
+    { principal_id: "prn_bot", role: "editor", write_mode: "direct", read_root: "/", write_root: "/eng" }, { principal_id: "prn_everywhere", role: "viewer", write_mode: "direct" },
+  ] as SpaceMember[])
+  const listed = rowsIn(rows, read, "s1")
+  assert.deepEqual(listed.map((row) => row.name), ["bot", "everywhere", "ended", "endedKey", "offer"])
+  assert.deepEqual(listed[0]?.here, { level: "write", spaces: [{ id: "s1", name: "Docs", writeRoot: "/eng" }] })
+  assert.equal(listed[1]?.here.level, "read")
+  assert.equal(listed[1]?.access.spaces, "all", "the whole access stays as it is")
+  assert.equal(rowsIn(rows, undefined, "s1").find((row) => row.name === "maybe")?.here.unread, true)
 })
 
 test("a person's agent reaches no more than the person does now", () => {

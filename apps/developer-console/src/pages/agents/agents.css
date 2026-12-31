@@ -15,7 +15,8 @@
 .x-agt-who { flex: none; max-width: 50%; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .x-agt-unread { display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 6px var(--x-pad); border-bottom: 1px dashed var(--x-hair); color: var(--danger); font-size: 12.5px; }
 .x-agt-unread > span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.x-agt-unread > .x-link { flex: none; }
+.x-agt-unread > .x-link, .x-agt-unread > .x-button { flex: none; }
+.x-agt-none { color: var(--muted); }
 /* Under the last row, not at the foot of the page: the line belongs to the list. */
 .x-agt-list:has(+ .x-agt-scope) { flex: 0 1 auto !important; }
 .x-agt-scope { padding: 12px var(--x-pad); }

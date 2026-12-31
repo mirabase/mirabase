@@ -58,6 +58,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- Console: Agents and Reviews follow the Space chosen in the sidebar. Agents lists what reaches that Space, with its
+  access there; the counts, filters and folder map use the same rows, and a new key or connection starts on that Space.
+  **All Spaces** on either page (`scope=all` in the address) shows the whole account, including keys without a Space.
+  Links such as `/agents?space=<id>` keep working. Two browser tabs can stay on different Spaces.
 - MCP: `mira.memory.list` leaves out `group_id` and `sources` of a distilled memory that is alone in its group, where both
   only repeated its `id` and `entry_id`. A memory that shares its group keeps them, and `GET /v2/memories` is unchanged.
 - Console: new API keys are read-only and limited to the current Space unless you choose otherwise. This applies to **New API key**, **Connect agent** (including keys for your own code) and a member's first key. Before, New API key started with read and write access, and a member's key reached every Space the member could see. The **Read** choice now grants `knowledge:read` only; cited answers (`knowledge:answer`) come with **Read and write** or a custom choice. Existing keys are unchanged.
@@ -70,6 +74,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: the counts beside Agents, Reviews, Files and Memory in the sidebar, and what Home asks for, are of the
+  current Space. A Space with few failed files or memories to review no longer shows a partial count because other
+  Spaces fill the first page of the account's list.
 - MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
   where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
 - MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and

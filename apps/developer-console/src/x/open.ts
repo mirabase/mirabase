@@ -106,7 +106,7 @@ export const KIND_ROUTES: Readonly<Record<OpenKind, string>> = {
   space: placeHref("settings.spaces"), person: placeHref("settings.team"),
 }
 
-/** Records of the account, not of a Space: on their pages `space=` is a filter of the list, so a link to one names none. */
+/** Records of the account, not of one Space: a link to one names no Space, and its page opens on the Space in view. */
 const ACCOUNT_KINDS: ReadonlySet<OpenKind> = new Set(["agent", "key", "request"])
 
 /** The address of a record on its own page, in a Space. */
@@ -118,7 +118,7 @@ export function recordHref(ref: OpenRef, spaceId: string | undefined): string {
 /**
  * A verb's address with the filters of the list it was started from: a form opened on the page in view (`do=correct`)
  * keeps the status, the text and the view, so the list beside it is still the one the person was working through.
- * An address on another page, or in another Space, is returned as it is.
+ * An address on another page, or in another Space, is returned as it is; one that names no Space stays in this one.
  */
 export function withFilters(href: string, current: { readonly pathname: string; readonly search: string }): string {
   const at = href.indexOf("#")
@@ -128,7 +128,7 @@ export function withFilters(href: string, current: { readonly pathname: string; 
   if (route !== current.pathname) return href
   const next = new URLSearchParams(mark < 0 ? "" : address.slice(mark + 1))
   const now = new URLSearchParams(current.search)
-  if (next.get("space") !== now.get("space")) return href
+  if (next.has("space") && next.get("space") !== now.get("space")) return href
   const record: readonly string[] = [...RECORD_PARAMS, ...PANEL_PARAMS]
   for (const [name, value] of now) if (!record.includes(name) && !next.has(name)) next.append(name, value)
   return `${route}${queryText(next)}${hash}`
@@ -139,6 +139,9 @@ export function spaceHref(route: string | undefined, spaceId: string): string {
   const page = route !== undefined && SPACE_ROUTES.has(route) ? route : "/"
   return `${page}${queryText(new URLSearchParams({ space: spaceId }))}`
 }
+
+/** Whether the address asks for every Space, on a page that can show them (`ScopeSwitch.tsx`). */
+export const asksAll = (params: URLSearchParams): boolean => params.get("scope") === "all"
 
 function subscribe(listener: () => void): () => void {
   addEventListener("popstate", listener)

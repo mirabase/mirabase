@@ -58,6 +58,7 @@
 .x-state[data-state="rejected"] > i { border: 1px solid var(--muted); background: transparent; }
 .x-seg { display: inline-flex; flex: none; height: 26px; border: 1px solid var(--x-hair); }
 .x-seg > * { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.x-scope-name { overflow: hidden; max-width: 160px; text-overflow: ellipsis; }
 .x-seg > * + * { border-left: 1px solid var(--x-hair); }
 .x-seg > [aria-pressed="true"], .x-seg > [aria-current], .x-seg > [aria-checked="true"] { background: var(--chip); color: var(--ink); font-weight: 500; }
 .x-sec { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; }

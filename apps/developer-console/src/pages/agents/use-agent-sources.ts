@@ -21,7 +21,9 @@ async function readRows(api: Api, session: Session): Promise<AgentSourcesRead> {
   // The page around the list has read the Spaces already, or is about to.
   const spaces = async () => {
     const read = await loadSpaces(api)
-    return { spaces: read, cut: spaceState().more === true }
+    // The members of so many Spaces are read, the first ones: the Space in view is among them.
+    const { currentId, more } = spaceState()
+    return { spaces: read.toSorted((a, b) => Number(b.id === currentId) - Number(a.id === currentId)), cut: more === true }
   }
   if (edition.agentSources !== undefined) return edition.agentSources({ api, session, spaces })
   const { readAgentSources } = await import("./sources.ts")

@@ -20,7 +20,11 @@ import type { AgentsKey } from "./strings.ts"
 export type Say = (key: AgentsKey, values?: Readonly<Record<string, string | number>>) => string
 
 /** A row and what the signed-in person may do to it. `reissue`: change its access, rotate, replace, show. */
-export type AgentItem = AgentSource & { readonly may: KeyActions }
+export type AgentItem = AgentSource & {
+  readonly may: KeyActions
+  /** In a list of one Space: what it may do there (`rowsIn` in `lanes.ts`). `access` stays the whole of it. */
+  readonly here?: AccessPhrase
+}
 
 const NONE: KeyActions = { reissue: false, revoke: false }
 
@@ -62,15 +66,14 @@ const has = (text: string | undefined, needle: string): boolean => text !== unde
  * The rows a filter keeps. Without `view=revoked` only what works; with it only what no longer does, where an access
  * filter means nothing and is not applied. What was found on this computer has no access: any filter but text hides it.
  */
-export function filterRows<T extends AgentSource>(rows: readonly T[], filters: AgentFilters, options: { readonly expiring: boolean; readonly language: Language; readonly self: string; readonly you: string; readonly now?: number }): readonly T[] {
+export function filterRows<T extends AgentSource & Pick<AgentItem, "here">>(rows: readonly T[], filters: AgentFilters, options: { readonly expiring: boolean; readonly language: Language; readonly self: string; readonly you: string; readonly now?: number }): readonly T[] {
   const needle = filters.q.trim().toLocaleLowerCase()
   return rows.filter((row) => {
     if ((row.status !== "active") !== filters.revoked) return false
     if (filters.kind !== undefined && row.group !== filters.kind) return false
-    if (row.kind === "host" && (filters.space !== undefined || filters.access !== undefined || options.expiring)) return false
-    if (!filters.revoked && filters.access !== undefined && row.access.level !== filters.access) return false
+    if (row.kind === "host" && (filters.access !== undefined || options.expiring)) return false
+    if (!filters.revoked && filters.access !== undefined && (row.here ?? row.access).level !== filters.access) return false
     if (!filters.revoked && options.expiring && !expiresSoon(row, options.now)) return false
-    if (filters.space !== undefined && row.access.spaces !== "all" && !row.access.spaces.some((space) => space.id === filters.space)) return false
     return needle === "" || has(rowName(row, options.language), needle) || has(row.name, needle) || has(row.keyName, needle) || has(row.person, needle)
       || (row.personId === options.self && has(options.you, needle)) || has(row.client?.label, needle) || row.keys.some((key) => has(key.prefix, needle))
   })
@@ -108,6 +111,18 @@ export function accessText(access: AccessPhrase, say: Say): string {
   // A name in Latin letters is set off from the Chinese characters before it.
   const phrase = said.replace(/([\u4e00-\u9fff])(?=[A-Za-z0-9])/gu, "$1 ")
   return access.unread === true ? say("phrase.unread", { phrase }) : phrase
+}
+
+/** What it may do in the Space in view, which the page has named already: `Read and write`, `Reads /docs, writes only /docs/drafts`. */
+export function hereText(here: AccessPhrase, say: Say): string {
+  if (here.level === "none") return say("phrase.none")
+  if (here.unread === true) return say("here.unread")
+  const { readRoot, writeRoot } = here.spaces === "all" ? {} : here.spaces[0] ?? {}
+  const where = readRoot ?? say("here.all")
+  const said = here.level !== "read" && writeRoot !== undefined && writeRoot !== readRoot
+    ? say(here.level === "review" ? "phrase.reviewIn" : "phrase.writeIn", { where, folder: writeRoot })
+    : readRoot === undefined ? say(`level.${here.level}`) : say(`phrase.${here.level}`, { where })
+  return said.replace(/([\u4e00-\u9fff])(?=[/A-Za-z0-9])/gu, "$1 ")
 }
 
 /** The labels a key is held to, where one live key of the row has them. */

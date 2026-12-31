@@ -506,7 +506,7 @@ test("the sidebar's model: initials, the Space filter, need counts, expiring key
   assert.equal(model.spaceNeed(undefined, "s1", []), undefined, "unread is not zero")
   const now = new Date("2026-12-23T00:00:00Z")
   const keys = [{ expires_at: "2026-12-29T00:00:00Z" }, { expires_at: "2026-12-31T00:00:00Z" }, { expires_at: "2026-12-01T00:00:00Z" }, { expires_at: "2026-12-24T00:00:00Z", revoked_at: "2026-12-20T00:00:00Z" }, {}]
-  assert.equal(model.expiringKeys(keys as never, now), 1, "expired and revoked keys are not about to expire")
+  assert.equal(model.expiringKeys(keys as never, now).length, 1, "expired and revoked keys are not about to expire")
   assert.equal(model.movedIndex("ArrowDown", 2, 3), 0)
   assert.equal(model.movedIndex("ArrowUp", 0, 3), 2)
   assert.equal(model.movedIndex("End", 0, 3), 2)

@@ -135,7 +135,7 @@ export function NeedsYou({ api, space, caps, input, pathOf, partial, checking, o
   // A line that stands for several counts as that many.
   const sizeOf = (row: NeedRow): Tally => {
     if (row.type === "moreReview" || row.type === "moreFailed" || row.type === "moreAlerts") return row.n
-    return exactly(row.type === "moreKeys" || row.type === "moreAgents" || row.type === "moreSpaces" ? row.n : 1)
+    return exactly(row.type === "moreKeys" || row.type === "otherKeys" || row.type === "moreAgents" || row.type === "moreSpaces" ? row.n : 1)
   }
   const total = (list: readonly NeedRow[]): string => tallyText(addTallies(...list.map(sizeOf)), language)
 
@@ -235,7 +235,9 @@ export function NeedsYou({ api, space, caps, input, pathOf, partial, checking, o
         }
       }
       case "moreKeys":
-        return { kind: s("home.kind.key"), text: s("home.needs.moreKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents.keys")}>{openLabel("agents.keys")}</GoTo> }
+        return { kind: s("home.kind.key"), text: s("home.needs.moreKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents.keys", { expiring: "1" })}>{openLabel("agents.keys")}</GoTo> }
+      case "otherKeys":
+        return { kind: s("home.kind.key"), text: s("home.needs.otherKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents.keys", { scope: "all", expiring: "1" })}>{openLabel("agents.keys")}</GoTo> }
       case "agent":
         return {
           kind: s("home.kind.agent"), bad: true, text: s("home.needs.agent", { agent: row.agent, n: tallyText(row.n, language) }), evidence: s(`home.needs.agent.${row.cause}`),
@@ -266,7 +268,7 @@ export function NeedsYou({ api, space, caps, input, pathOf, partial, checking, o
       case "moreSpaces":
         return { kind: s("home.kind.space"), text: s("home.needs.moreSpaces", { n: number(row.n) }), answers: <GoTo main href={placeHref("settings.spaces")}>{t("x.open")}</GoTo> }
       case "reviews":
-        return { kind: s("home.kind.reviews"), text: s("home.needs.reviews", { n: number(row.n) }), answers: <GoTo main href="/reviews">{openLabel("reviews")}</GoTo> }
+        return { kind: s("home.kind.reviews"), text: s("home.needs.reviews", { n: number(row.n) }), answers: <GoTo main href={spaceHref("/reviews", space.id)}>{openLabel("reviews")}</GoTo> }
     }
   }
 

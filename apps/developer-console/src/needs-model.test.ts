@@ -94,6 +94,17 @@ test("keys: within seven days, soonest first; revoked, later and unlimited keys 
   assert.equal(daysLeft(undefined, NOW), undefined)
 })
 
+test("what belongs to other Spaces is no question of this one: failed requests are left out, their keys are one row", () => {
+  const requests = [{ ...request("k1", 500), space_id: "sp_a" }, { ...request("k2", 500), space_id: "sp_b" }, request("k3", 401)] as ReturnType<typeof request>[]
+  const rows = needRows(input({ requests, agentName: (row) => row.key_id ?? "", keys: [apiKey("k1", 2)], otherKeys: 4 }))
+  assert.deepEqual(rows.map((row) => (row.type === "agent" ? row.agent : row.type)), ["key", "k1", "k3", "otherKeys"], "a request refused before a Space was known stays")
+})
+
+test("a list of this Space that was read to its end has an exact rest", () => {
+  const rows = needRows(input({ failed: [1, 2, 3].map((n) => failed(`f${String(n)}`)), complete: false, completeHere: true }))
+  assert.deepEqual(rows.flatMap((row) => (row.type === "moreFailed" ? [row.n] : [])), [{ n: 1, exact: true }])
+})
+
 test("agents: one agent whose requests failed with two keys is one row, and its link names no single key", () => {
   const requests = [request("k1", 429), request("k1", 429), request("k2", 401), request("k3", 500)]
   const rows = needRows(input({ requests, agentName: (row) => (row.key_id === "k3" ? "Cursor" : "Claude Code") }))

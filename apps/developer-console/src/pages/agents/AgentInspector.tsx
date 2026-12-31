@@ -14,6 +14,7 @@ import { LastRequests, RequestsTab } from "./AgentRequests.tsx"
 import type { AgentItem } from "./agents-view.ts"
 import type { AgentSourcesRead } from "./contract.ts"
 import { CredentialTab } from "./CredentialTab.tsx"
+import { rowsIn } from "./lanes.ts"
 import { rowName } from "./sources.ts"
 import { AGENTS_STRINGS } from "./strings.ts"
 
@@ -50,6 +51,7 @@ export function AgentInspector(p: AgentInspectorProps) {
     row.status !== "active" && row.endedAt !== undefined ? s("meta.ended", { date: formatDate(row.endedAt, language) }) : undefined,
     row.status === "active" && row.expiresAt !== undefined ? s("meta.expires", { date: formatDate(row.expiresAt, language) }) : undefined,
   ].filter((part) => part !== undefined)
+  const away = space !== undefined && row.status === "active" && rowsIn([row], read.read, space.id, { principalId: session.principal_id, space }).length === 0
   const props = { api, session, space, row, read, issuers: p.issuers, onChanged }
   return (
     <Inspector<AgentItem>
@@ -65,6 +67,7 @@ export function AgentInspector(p: AgentInspectorProps) {
       {tab === "overview" && (
         <>
           {row.older === true && row.status === "active" && row.kind === "signin" && <p className="x-agt-note x-agt-lead">{s("older")}</p>}
+          {away && <p className="x-agt-note x-agt-lead">{s("none.reach", { space: space.name })}</p>}
           <AccessBlock {...props} />
           <LastRequests api={api} session={session} row={row} />
         </>

@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { beforeEach, test } from "node:test"
 
 import { modalOpen, openModalLayer } from "./shell/modal-store.ts"
-import { loadNeeds, needCount, NEEDS_FRESH_MS, needsNow, refreshNeeds, resetNeeds, watchTab, type NeedsApi } from "./shell/needs-store.ts"
+import { loadNeeds, needCount, NEEDS_FRESH_MS, needsNow, refreshNeeds, resetNeeds, viewNeeds, watchTab, type NeedsApi } from "./shell/needs-store.ts"
 
 type Page = { data: unknown[]; next_cursor?: string }
 function delayedPage() {
@@ -46,6 +46,27 @@ test("a list with a further page makes every count a lower bound", async () => {
   assert.ok(needs)
   assert.equal(needs.complete, false)
   assert.deepEqual(needCount(needs, "a"), { failed: { n: 1, exact: false }, review: { n: 2, exact: false } })
+})
+
+test("when another Space fills the page, the Space in view is read on its own and its counts are exact", async () => {
+  const everywhere = api({ data: [entry("b1", "b"), entry("b2", "b")], next_cursor: "next" }, { data: [] })
+  const asked: string[] = []
+  const client = { ...everywhere,
+    findEntries: async (space: string) => { asked.push(`failed ${space}`); return { data: space === "a" ? [entry("a1", "a")] : [entry("b1", "b"), entry("b2", "b"), entry("b3", "b")] } },
+    findMemories: async (space: string) => { asked.push(`review ${space}`); return { data: [memory("m1", space)] } },
+  } as unknown as NeedsApi
+  viewNeeds("a")
+  const needs = await loadNeeds(client)
+  assert.ok(needs)
+  assert.deepEqual(needCount(needs, "a"), { failed: { n: 1, exact: true }, review: { n: 1, exact: true } })
+  assert.deepEqual(needCount(needs, "b"), { failed: { n: 2, exact: false }, review: { n: 0, exact: false } })
+  viewNeeds("b")
+  await tick()
+  assert.deepEqual(asked, ["failed a", "review a", "failed b", "review b"])
+  const after = needsNow(client)
+  assert.ok(after)
+  assert.deepEqual(needCount(after, "b"), { failed: { n: 3, exact: true }, review: { n: 1, exact: true } })
+  viewNeeds(undefined)
 })
 
 test("failed files a person set aside are not counted; memories are", async () => {

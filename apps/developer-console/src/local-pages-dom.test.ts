@@ -216,7 +216,7 @@ test("the local edition has the shared Cloud pages, and none of the account syst
 
 test("the sidebar lists the shared pages; task records are a folder of Files, not a page", async () => {
   const without = await openConsole("/spaces")
-  assert.deepEqual(navLabels(without.host), ["Home", "Files", "Knowledge", "Memory", "Context", "Agents", "Activity", "Reviews", "Spaces", "Members", "Usage"])
+  assert.deepEqual(navLabels(without.host), ["Home", "Files", "Knowledge", "Memory", "Context", "Agents", "Reviews", "Activity", "Spaces", "Members", "Usage"])
   act(() => { root?.unmount() })
   root = undefined
   document.body.innerHTML = '<div id="root"></div>'

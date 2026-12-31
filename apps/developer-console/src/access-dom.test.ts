@@ -15,11 +15,11 @@ const window = new Window({ url: "http://127.0.0.1:4011/team", width: 1280, heig
 const DOM_GLOBALS = [
   "window", "document", "location", "history", "sessionStorage", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame",
   "Node", "Element", "HTMLElement", "SVGElement", "HTMLButtonElement", "HTMLInputElement", "HTMLSelectElement", "Text", "Event", "KeyboardEvent",
-  "MouseEvent", "FocusEvent", "InputEvent", "MutationObserver", "ResizeObserver", "dispatchEvent", "CSS",
+  "MouseEvent", "FocusEvent", "InputEvent", "MutationObserver", "ResizeObserver", "dispatchEvent", "addEventListener", "removeEventListener", "PopStateEvent", "CSS",
 ] as const
 for (const name of DOM_GLOBALS) {
   const value = (window as unknown as Record<string, unknown>)[name]
-  Object.defineProperty(globalThis, name, { value: typeof value === "function" && name === "dispatchEvent" ? value.bind(window) : value, configurable: true, writable: true })
+  Object.defineProperty(globalThis, name, { value: typeof value === "function" && /EventListener$|^dispatchEvent$/u.test(name) ? value.bind(window) : value, configurable: true, writable: true })
 }
 Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true })
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -568,6 +568,9 @@ const PROPOSAL = {
   author_principal_id: "prn_bot", size_bytes: 42, media_type: "text/markdown", created_at: "2026-12-10T08:00:00Z",
 }
 
+/** The Space in view, as the shell gives it to the page. */
+const HANDBOOK = { space: { id: "spc_1", name: "Handbook", access_role: "owner" }, spaces: "ready", features: undefined }
+
 function reviewsEngine(decision: (call: Call) => Answer, capabilities: readonly string[] = ALL) {
   let open = [PROPOSAL]
   const fake = engine((call) => {
@@ -589,9 +592,9 @@ function reviewsEngine(decision: (call: Call) => Answer, capabilities: readonly 
 
 test("Reviews lists open proposals, opens one with its diff, and approve calls the engine's decision route once and reads the list again", async () => {
   const fake = reviewsEngine(() => ({ body: { ...PROPOSAL, status: "approved", approved_version_id: "ver_3" } }))
-  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  const host = await mount(Reviews, { ...HANDBOOK, api: fake.api, session: SESSION })
   assert.equal(text(host.querySelector("h1")), "Reviews")
-  assert.match(text(host.querySelector('tr[data-proposal-row="prp_1"]')), /\/docs\/plan\.md.*Handbook.*Docs agent/u)
+  assert.match(text(host.querySelector('tr[data-proposal-row="prp_1"]')), /\/docs\/plan\.md.*Docs agent/u)
   assert.doesNotMatch(text(host), /prn_bot/u)
   assert.equal(reviewCount.openReviews(), 1)
   await click(button(host, "View changes"))
@@ -613,7 +616,7 @@ test("Reviews lists open proposals, opens one with its diff, and approve calls t
 
 test("reject calls …/reject; a decision that was already made (409) says so in the console's words and reads the list again", async () => {
   const fake = reviewsEngine(() => refused(409, "proposal_closed", "this proposal is no longer open"))
-  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  const host = await mount(Reviews, { ...HANDBOOK, api: fake.api, session: SESSION })
   await click(button(host, "View changes"))
   await click(button(host, "Reject"))
   assert.deepEqual(fake.writes().map((call) => `${call.method} ${call.path}`), ["POST /v2/proposals/prp_1/reject"])
@@ -624,7 +627,7 @@ test("reject calls …/reject; a decision that was already made (409) says so in
 
 test("a key without knowledge:write reads the same list and the diff, without the two decisions", async () => {
   const fake = reviewsEngine(() => refused(403, "forbidden", "no"), ["knowledge:read"])
-  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  const host = await mount(Reviews, { ...HANDBOOK, api: fake.api, session: SESSION })
   assert.match(text(host), /To approve or reject proposals, ask the owner for the .+ permission\./u)
   assert.doesNotMatch(text(host), /knowledge:write/u)
   await click(button(host, "View changes"))
@@ -640,7 +643,7 @@ test("a proposal opens on the click and is decided on only once its diff is read
     if (String(input).endsWith("/diff")) await new Promise<void>((resolve) => { held.push(resolve) })
     return fake.api.fetch(input, init)
   } }
-  const host = await mount(Reviews, { api: slow, session: SESSION })
+  const host = await mount(Reviews, { ...HANDBOOK, api: slow, session: SESSION })
   const panel = () => host.querySelector('[data-proposal="prp_1"]') as unknown as HTMLElement
   await click(button(host, "View changes"))
   assert.match(text(panel()), /\/docs\/plan\.md/u)
@@ -663,7 +666,7 @@ test("the proposal's own author does not see the two decisions; the oldest 100 p
     if (call.method === "GET" && call.path === "/v2/proposals/prp_1/diff") return { body: { identical: true } }
     return undefined
   })
-  const host = await mount(Reviews, { api: fake.api, session: { ...SESSION, principal_id: "prn_bot" } })
+  const host = await mount(Reviews, { ...HANDBOOK, api: fake.api, session: { ...SESSION, principal_id: "prn_bot" } })
   assert.match(text(host), /The oldest 100 of each Space are listed/u)
   await click(button(host, "View changes"))
   assert.equal(hasButton(host, "Approve"), false)
@@ -673,10 +676,33 @@ test("the proposal's own author does not see the two decisions; the oldest 100 p
 
 test("where proposals are not served to this sign-in (a Cloud console session), the page says to use an API key", async () => {
   const fake = engine(() => refused(403, "api_key_required", "this operation needs an API key"))
-  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  const host = await mount(Reviews, { ...HANDBOOK, api: fake.api, session: SESSION })
   assert.match(text(host), /Reviews require an API key on this deployment/u)
   assert.equal(host.querySelector("table"), null)
   assert.equal(reviewCount.openReviews(), undefined)
+})
+
+test("Reviews is of the Space in view; every Space is one choice away, and the sidebar's count stays with the Space", async () => {
+  const other = { ...PROPOSAL, id: "prp_2", space_id: "spc_2", path: "/notes/a.md" }
+  const fake = engine((call) => {
+    if (call.method !== "GET") return undefined
+    if (call.path.startsWith("/v2/spaces/spc_1/proposals")) return page([])
+    if (call.path.startsWith("/v2/spaces/spc_2/proposals")) return page([other])
+    return undefined
+  }, ALL, [{ ...HANDBOOK.space, is_default: true }, { id: "spc_2", name: "Research", access_role: "owner" }])
+  history.replaceState(null, "", "/reviews?space=spc_1")
+  try {
+    const host = await mount(Reviews, { ...HANDBOOK, api: fake.api, session: SESSION })
+    assert.match(text(host), /No open proposals\./u)
+    assert.equal(fake.calls.some((call) => call.path.startsWith("/v2/spaces/spc_2/proposals")), false)
+    await click(button(host, "See all Spaces"))
+    assert.equal(location.search, "?space=spc_1&scope=all")
+    assert.match(text(host.querySelector('tr[data-proposal-row="prp_2"]')), /\/notes\/a\.md.*Research/u)
+    assert.equal(reviewCount.openReviews(), 0, "the count is of Handbook")
+    await click(button(host, "Handbook"))
+    assert.equal(location.search, "?space=spc_1")
+    assert.equal(host.querySelector('tr[data-proposal-row="prp_2"]'), null)
+  } finally { history.replaceState(null, "", "/team") }
 })
 
 // ---- The local edition and the sidebar ----
@@ -687,7 +713,7 @@ test("the local edition has /team (Members) and /reviews; its /team page is Memb
   for (const path of ["/team", "/reviews", "/spaces", "/agents"]) assert.equal(edition.hasRoute(path), true, path)
   for (const path of ["/billing"]) assert.equal(edition.hasRoute(path), false, path)
   assert.equal(edition.navLabels?.["/team"], "nav.members")
-  assert.ok(routes.ROUTES.some((route) => route.path === "/reviews" && route.group === "nav.manage"))
+  assert.ok(routes.ROUTES.some((route) => route.path === "/reviews" && route.group === "nav.data"))
   const fake = membersEngine()
   const host = await mount(edition.Page as unknown as ComponentType<Props>, {
     api: fake.api, route: "/team", session: SESSION, features: undefined, navigate: () => undefined, onSignOut: () => undefined, onSession: () => undefined, onClosed: () => undefined,

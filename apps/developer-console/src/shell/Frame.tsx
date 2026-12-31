@@ -18,6 +18,7 @@ import { useCapabilities } from "../actions.tsx"
 import { CAPABILITIES, managesTeam, readAllKeys, type Api, type Session, type Space } from "../api.ts"
 import { chooseTheme, onColorSchemeChange, readThemeChoice, systemThemeNow } from "../color-scheme.ts"
 import { useI18n, useStrings } from "../i18n.ts"
+import { splitKeys } from "../keys-here.ts"
 import { placeHref, placePath, WIDE, type Place, type ROUTES, type RoutePath } from "../routes.ts"
 import { actionable } from "../pages/home/needs-model.ts"
 import { useSpaces } from "../space-store.ts"
@@ -28,7 +29,7 @@ import { enterList, keepFocus } from "./focus.ts"
 import { heldNow, onSettled, undoHeld } from "./held.ts"
 import { GO_KEYS, GO_PLACES, KEY_ORDER, useKeys, type KeyMap } from "./keys.ts"
 import { useModalOpen } from "./modal-store.ts"
-import { needCount, refreshNeeds, useNeeds, type Needs } from "./needs-store.ts"
+import { needCount, refreshNeeds, useNeeds, viewNeeds, type Needs } from "./needs-store.ts"
 import { Notices, notify, undoNotice } from "./notices.tsx"
 import { PhoneBars } from "./PhoneBars.tsx"
 import { printLight } from "./print.ts"
@@ -95,19 +96,21 @@ export type FrameProps = {
 const NO_IDS: readonly string[] = []
 
 /**
- * How many credentials expire within seven days, for those who manage the team and have the page. Read when the
+ * How many credentials that reach the Space in view expire within seven days, for those who manage the team and have the page. Read when the
  * frame is drawn and again when the keys page is entered or left (a key may have been replaced there). `undefined`
  * until read, for everyone else, and when the read fails: no count is drawn.
  */
-function useExpiringKeys(api: Api, session: Session, listed: boolean, onPage: boolean): number | undefined {
+function useExpiringKeys(api: Api, session: Session, listed: boolean, onPage: boolean, spaceId: string | undefined): number | undefined {
   const [count, setCount] = useState<number | undefined>(undefined)
   const manages = managesTeam(session)
   useEffect(() => {
-    if (!manages || !listed) { setCount(undefined); return }
+    if (!manages || !listed || spaceId === undefined) { setCount(undefined); return undefined }
     let live = true
-    readAllKeys(api).then((keys) => { if (live) setCount(expiringKeys(keys)) }, () => undefined)
+    readAllKeys(api).then((keys) => splitKeys(api, spaceId, expiringKeys(keys))).then(({ here }) => { if (live) setCount(here.length) }, () => undefined)
     return () => { live = false }
-  }, [api, manages, listed, onPage])
+  }, [api, manages, listed, onPage, spaceId])
+  // The count of the Space before is not this one's.
+  useEffect(() => () => { setCount(undefined) }, [spaceId])
   return count
 }
 
@@ -130,7 +133,7 @@ export function Frame({ api, features, routes, route, pageKey, session, space, o
   // Every decision made is sent by now, or was refused: the counts beside the pages follow.
   useEffect(() => onSettled(() => { refreshNeeds() }), [])
   const spaceId = space?.id
-  useLayoutEffect(() => { viewUploads(spaceId) }, [spaceId])
+  useLayoutEffect(() => { viewUploads(spaceId); viewNeeds(spaceId) }, [spaceId])
 
   // What needs a person in the Space in view: one read for every Space (`needs-store.ts`), minus the failed files
   // this person set aside on Home and those they can do nothing about, as Home's Needs you counts them.
@@ -141,11 +144,11 @@ export function Frame({ api, features, routes, route, pageKey, session, space, o
     if (read === undefined) return undefined
     const readOnly = new Set([...(spaces ?? []), ...(space === undefined ? [] : [space])].filter((item) => item.access_role === "viewer").map((item) => item.id))
     const { failed = [], review = [] } = actionable(read, new Set(granted ?? CAPABILITIES), readOnly)
-    return { failed, review, complete: read.complete }
+    return { failed, review, complete: read.complete, wholeSpace: read.wholeSpace }
   }, [read, granted, spaces, space])
   const [ignored] = useStored<readonly string[]>(`ignored.${space?.id ?? ""}`, NO_IDS)
   const keysPath = placePath("agents.keys")
-  const expiring = useExpiringKeys(api, session, routes.some((item) => item.path === keysPath), route === keysPath)
+  const expiring = useExpiringKeys(api, session, routes.some((item) => item.path === keysPath), route === keysPath, space?.id)
   const data = useMemo<SidebarData>(() => {
     const counts: Record<string, NavCount> = {}
     if (needs !== undefined && space !== undefined) {

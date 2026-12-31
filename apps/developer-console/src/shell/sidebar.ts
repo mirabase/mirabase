@@ -150,15 +150,15 @@ export function spaceNeed(needs: Needs | undefined, spaceId: string, ignored: re
 
 export const EXPIRY_DAYS = 7
 
-/** How many credentials in use expire within seven days: not revoked, not yet expired. */
-export function expiringKeys(keys: readonly Pick<ApiKey, "expires_at" | "revoked_at">[], now: Date = new Date()): number {
+/** The credentials in use that expire within seven days: not revoked, not yet expired. */
+export function expiringKeys<T extends Pick<ApiKey, "expires_at" | "revoked_at">>(keys: readonly T[], now: Date = new Date()): readonly T[] {
   const from = now.getTime()
   const until = from + EXPIRY_DAYS * 24 * 60 * 60 * 1000
   return keys.filter((key) => {
     if (key.revoked_at !== undefined || key.expires_at === undefined) return false
     const at = Date.parse(key.expires_at)
     return Number.isFinite(at) && at > from && at <= until
-  }).length
+  })
 }
 
 /**

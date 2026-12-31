@@ -80,12 +80,15 @@ test("a value that names no record opens nothing", () => {
   assert.deepEqual(readOpen(new URLSearchParams("open=file:a:b")), { kind: "file", id: "a:b" }, "an id may hold a colon")
 })
 
-test("the Space is in the address of the five Space pages only; an account page opens the Space's Home", () => {
+test("the Space is in the address of the pages of a Space only; an account page opens the Space's Home", () => {
   assert.equal(spaceHref("/memory", "s2"), "/memory?space=s2")
-  assert.equal(spaceHref("/agents", "s2"), "/?space=s2")
+  assert.equal(spaceHref("/agents", "s2"), "/agents?space=s2")
+  assert.equal(spaceHref("/reviews", "s2"), "/reviews?space=s2")
+  assert.equal(spaceHref("/activity", "s2"), "/?space=s2")
   assert.equal(spaceHref(undefined, "s2"), "/?space=s2")
   assert.equal(spaceParam("/files", new URLSearchParams("space=s1")), "s1")
-  assert.equal(spaceParam("/agents", new URLSearchParams("space=s1")), undefined)
+  assert.equal(spaceParam("/agents", new URLSearchParams("space=s1")), "s1", "an old link to a filtered list shows that Space")
+  assert.equal(spaceParam("/activity", new URLSearchParams("space=s1")), undefined)
   assert.equal(spaceParam("/files", new URLSearchParams("")), undefined)
 })
 

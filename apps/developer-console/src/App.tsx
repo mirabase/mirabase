@@ -182,8 +182,6 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
   const features = useFeatures(api)
   const visible = (path: string) => edition.hasRoute(path) && pageFilter(path, "listed") && routeShown(path, features)
   const routes = ROUTES.filter((item) => visible(item.path))
-  // The sidebar's count of open proposals: read once the Spaces are known, only where Reviews is listed.
-  useOpenReviewsLoader(api, visible("/reviews"))
   // A known page this session may not open, and an address with no page, are shown as such on their own address: the
   // address stays, the sidebar marks nothing, and the page says why (never Home in its place).
   const allowed = current !== undefined
@@ -196,8 +194,10 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
   const navigate = useCallback((path: string) => {
     if (navigateTo(path)) scrollTo(0, 0)
   }, [])
-  // The Space in view: `?space=` on the five Space pages, kept the same as the Space store (`x/open.ts`).
+  // The Space in view: `?space=` on the pages of a Space, kept the same as the Space store (`x/open.ts`).
   const space = useCurrentSpace(api, route)
+  // The sidebar's count of open proposals: read for the Space in view, only where Reviews is listed.
+  useOpenReviewsLoader(api, visible("/reviews"), space?.id)
   // What changes in it while the console is open (`live.ts`): the counts of the sidebar follow, and each page its own lists.
   useLiveConnection(api, account, space?.id, !edition.demo)
   useLive(space?.id, refreshNeeds)
@@ -231,7 +231,7 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
           {route === "/agents" && <Agents {...page} />}
           {route === "/activity" && <Activity {...page} />}
           {route === "/spaces" && <Spaces api={api} session={session} />}
-          {route === "/reviews" && <Reviews api={api} session={session} />}
+          {route === "/reviews" && <Reviews {...page} />}
           {route === "/usage" && <Usage api={api} manages={managesTeam(session)} />}
           {route !== undefined && <edition.Page api={api} route={route} session={session} features={features} navigate={navigate} onSignOut={signOut} onSession={onSession} onClosed={onClosed} />}
         </Suspense>

@@ -1,11 +1,11 @@
 /**
  * The console's pages and the sidebar, in one place the tests can read without mounting the app.
  *
- * The five pages of one Space come first: Home, then the chain the service builds (files are stored, knowledge is
- * extracted from them, memories are distilled from both, context is what an agent receives). The account's pages
- * follow: Agents (with the API keys), Activity (with the processing queue), Reviews, and the pages about the account
- * itself. Task records are a folder of the Files page. The old addresses of all of them still open the right page
- * (`REDIRECTS`).
+ * The pages of one Space come first: Home, then the chain the service builds (files are stored, knowledge is
+ * extracted from them, memories are distilled from both, context is what an agent receives), then who works in it:
+ * Agents (with the API keys) and Reviews. The account's pages follow: Activity (with the processing queue) and the
+ * pages about the account itself. Task records are a folder of the Files page. The old addresses of all of them still
+ * open the right page (`REDIRECTS`).
  *
  * Both editions share every page here except two: Team and Billing are Mirabase Cloud's (`edition/hosted.tsx`); the
  * local edition has Members at the address of Team (`edition/local.tsx`). `edition.hasRoute` says which of them an
@@ -34,12 +34,12 @@ export const ROUTES = [
   { path: "/knowledge", label: "nav.knowledge", group: "nav.data", docs: "/concepts#knowledge", keywords: "facts tables topics entities 事实 表格 主题" },
   { path: "/memory", label: "nav.memory", group: "nav.data", docs: "/memory", keywords: "memories profile forget 记忆 画像 遗忘" },
   { path: "/context", label: "nav.context", group: "nav.data", docs: "/retrieval", keywords: "retrieval search answer playground inspect 检索 搜索 回答" },
-  // The agents and API keys of the account in one list, with the panels that connect an agent and create a key.
-  { path: "/agents", label: "nav.agents", group: "nav.manage", docs: "/agents", keywords: "agents mcp oauth api key secret credential connect connected client token quickstart setup getting started agente clave conectar 连接 密钥 凭据 客户端 上手 开始" },
+  // The agents and API keys that reach the Space in one list, with the panels that connect an agent and create a key.
+  { path: "/agents", label: "nav.agents", group: "nav.data", docs: "/agents", keywords: "agents mcp oauth api key secret credential connect connected client token quickstart setup getting started agente clave conectar 连接 密钥 凭据 客户端 上手 开始" },
+  // File changes proposed by agents that write in proposal mode, waiting for a decision (`pages/Reviews.tsx`).
+  { path: "/reviews", label: "nav.reviews", group: "nav.data", docs: "/permissions", keywords: "review proposals approve reject 提案 批准 驳回" },
   // The requests of the account, what changed in it, and the processing queue where the edition has one.
   { path: "/activity", label: "nav.activity", group: "nav.manage", docs: "/errors", keywords: "activity requests logs audit changes errors trace processing queue jobs actividad solicitudes cambios cola 活动 请求 日志 变更 队列 任务" },
-  // File changes proposed by agents that write in proposal mode, waiting for a decision (`pages/Reviews.tsx`).
-  { path: "/reviews", label: "nav.reviews", group: "nav.manage", docs: "/permissions", keywords: "review proposals approve reject 提案 批准 驳回" },
   { path: "/spaces", label: "nav.spaces", group: "nav.manage", docs: "/permissions", keywords: "space access members 空间 访问" },
   // Only in the hosted edition (`edition.hasRoute`), like Billing below; the local edition words it Members.
   { path: "/team", label: "nav.team", group: "nav.manage", docs: "/permissions", keywords: "team members invite roles people 团队 成员 邀请 角色" },
@@ -51,7 +51,7 @@ export const ROUTES = [
 
 export type RoutePath = (typeof ROUTES)[number]["path"]
 
-/** Sidebar groups: the pages of the current Space, then the pages of the account. */
+/** Sidebar groups: the pages of the current Space, then the pages of the account, which do not change with it. */
 export const GROUPS = ["nav.data", "nav.manage"] as const satisfies readonly MessageKey[]
 
 /** What the frame writes over each group: `/ SPACE` and `/ ACCOUNT`. */
@@ -59,9 +59,10 @@ export const GROUP_LABELS = { "nav.data": "nav.space", "nav.manage": "nav.accoun
 
 /**
  * The pages that show one Space: they carry `?space=<id>` and are drawn again when the Space changes (`pageKey`). On
- * every other page choosing a Space opens that Space's Home.
+ * every other page choosing a Space opens that Space's Home. Agents and Reviews can also show every Space
+ * (`scope=all`, `x/ScopeSwitch.tsx`), when asked to.
  */
-export const SPACE_ROUTES: ReadonlySet<string> = new Set(["/", "/files", "/knowledge", "/memory", "/context"])
+export const SPACE_ROUTES: ReadonlySet<string> = new Set(["/", "/files", "/knowledge", "/memory", "/context", "/agents", "/reviews"])
 
 /** Pages with a list, a graph or a table wider than the text pages: the actions of a Space need the width. Leaves with the old frame. */
 export const WIDE: ReadonlySet<string> = new Set(["/", "/files", "/knowledge", "/memory", "/context", "/agents", "/activity", "/spaces"])
@@ -126,8 +127,9 @@ export function pageKey(turn: PageTurn): string {
 }
 
 /**
- * Where a link to a part of an account page goes. Written with `placeHref`, so an address is changed in one table: the
- * three about the account itself still have a page each, and move when they become one page (`REDIRECTS`).
+ * Where a link to a part of Agents or of an account page goes. A link to Agents names no Space: the page opens on the
+ * Space in view. Written with `placeHref`, so an address is changed in one table: the three about the account itself
+ * still have a page each, and move when they become one page (`REDIRECTS`).
  */
 export const PLACES = {
   agents: "/agents",

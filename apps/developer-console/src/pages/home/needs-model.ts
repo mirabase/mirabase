@@ -24,6 +24,8 @@ export type NeedRow =
   | { readonly type: "moreFailed"; readonly key: string; readonly n: Tally; readonly entries: readonly Entry[] }
   | { readonly type: "key"; readonly key: string; readonly apiKey: ApiKey; readonly days: number }
   | { readonly type: "moreKeys"; readonly key: string; readonly n: number }
+  /** Keys that expire soon and do not reach the Space in view. */
+  | { readonly type: "otherKeys"; readonly key: string; readonly n: number }
   /** `oneKey`: all its failures came with the credential of `sample`, which the request log can be filtered by. */
   | { readonly type: "agent"; readonly key: string; readonly agent: string; readonly sample: RequestLog; readonly oneKey: boolean; readonly n: Tally; readonly cause: FailCause }
   /** `cause`: what the rest failed of, when it is one kind of failure. */
@@ -44,15 +46,19 @@ export type NeedsInput = {
   readonly review: readonly Memory[] | undefined
   /** False when the store read a full page: counts are lower bounds. */
   readonly complete: boolean
+  /** The same for this Space alone, whose lists are read on their own then. Unset: as `complete`. */
+  readonly completeHere?: boolean | undefined
   /** Failed files the person set aside in this Space (entry ids). */
   readonly ignored: readonly string[]
   /** Memories decided on this page (held or sent): they stay where they were, drawn settled. */
   readonly decided: ReadonlySet<string>
   /** The memory rows drawn so far on this page, in order: a row keeps its place while others are decided. */
   readonly drawn: readonly Memory[]
-  /** Owners and Admins only; `undefined` for a Member and until read. */
+  /** The keys that reach this Space. Owners and Admins only; `undefined` for a Member and until read. */
   readonly keys: readonly ApiKey[] | undefined
-  /** Today's agent requests (Owners and Admins); `requestsFrom`: the oldest time read, when not all of today was. */
+  /** How many keys that do not reach it expire within `KEY_DAYS`. */
+  readonly otherKeys?: number | undefined
+  /** Today's agent requests in every Space (Owners and Admins); `requestsFrom`: the oldest time read, when not all of today was. */
   readonly requests: readonly RequestLog[] | undefined
   readonly requestsFrom: string | undefined
   readonly agentName: (row: RequestLog) => string
@@ -136,16 +142,17 @@ export function memoryRows(input: Pick<NeedsInput, "spaceId" | "review" | "decid
 export function needRows(input: NeedsInput): readonly NeedRow[] {
   const cap = input.cap ?? NEEDS_CAP
   const rows: NeedRow[] = []
+  const completeHere = input.completeHere ?? input.complete
 
   // 1. Memories to review, in the Space in view.
   const memories = memoryRows(input)
   for (const memory of memories.rows) rows.push({ type: "memory", key: `memory:${memory.id}`, memory })
-  if (memories.rest > 0) rows.push({ type: "moreReview", key: "moreReview", n: tallyOf(memories.rest, input.complete) })
+  if (memories.rest > 0) rows.push({ type: "moreReview", key: "moreReview", n: tallyOf(memories.rest, completeHere) })
 
   // 2. Failed files of this Space, without those set aside.
   const failed = (input.failed ?? []).filter((entry) => entry.space_id === input.spaceId && !input.ignored.includes(entry.id))
   for (const entry of failed.slice(0, cap)) rows.push({ type: "failed", key: `failed:${entry.id}`, entry })
-  if (failed.length > cap) rows.push({ type: "moreFailed", key: "moreFailed", n: tallyOf(failed.length - cap, input.complete), entries: failed.slice(cap) })
+  if (failed.length > cap) rows.push({ type: "moreFailed", key: "moreFailed", n: tallyOf(failed.length - cap, completeHere), entries: failed.slice(cap) })
 
   // 3. Keys that expire within a week, soonest first.
   const expiring = (input.keys ?? [])
@@ -156,12 +163,12 @@ export function needRows(input: NeedsInput): readonly NeedRow[] {
   for (const { key, days } of expiring.slice(0, cap)) rows.push({ type: "key", key: `key:${key.id}`, apiKey: key, days })
   if (expiring.length > cap) rows.push({ type: "moreKeys", key: "moreKeys", n: expiring.length - cap })
 
-  // 4. Agents whose requests failed today, most failures first: one row an agent, whatever keys it used.
+  // 4. Agents whose requests failed today in this Space, or before any Space was known, most failures first: one row an agent, whatever keys it used.
   const today = dayStart(input.now).toISOString()
   const failing = new Map<string, { sample: RequestLog; oneKey: boolean; n: number; causes: Map<FailCause, number> }>()
   for (const row of input.requests ?? []) {
     const cause = failCauseOf(row.status)
-    if (cause === undefined || row.created_at < today) continue
+    if (cause === undefined || row.created_at < today || (row.space_id !== undefined && row.space_id !== input.spaceId)) continue
     const id = input.agentName(row)
     const seen = failing.get(id) ?? { sample: row, oneKey: true, n: 0, causes: new Map<FailCause, number>() }
     seen.n += 1
@@ -208,6 +215,8 @@ export function needRows(input: NeedsInput): readonly NeedRow[] {
     rows.push({ type: "space", key: `space:${space.spaceId}`, spaceId: space.spaceId, name: space.name, failed: tallyOf(space.failed, input.complete), review: tallyOf(space.review, input.complete) })
   }
   if (spaces.length > named) rows.push({ type: "moreSpaces", key: "moreSpaces", n: spaces.length - named })
+
+  if ((input.otherKeys ?? 0) > 0) rows.push({ type: "otherKeys", key: "otherKeys", n: input.otherKeys ?? 0 })
 
   // 7. Local edition: proposals waiting for a review.
   if (input.reviews !== undefined && input.reviews > 0) rows.push({ type: "reviews", key: "reviews", n: input.reviews })

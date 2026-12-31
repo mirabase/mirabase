@@ -22,6 +22,7 @@ import type { HomeSetupProps } from "../edition/types.ts"
 import { guideChoiceMade, publishGuide, readGuideHidden, rememberGuideHidden, useGuideStatus } from "../guide-store.ts"
 import { formatNumber, useI18n, useStrings } from "../i18n.ts"
 import { keptRead, keptWrite } from "../kept.ts"
+import { splitKeys } from "../keys-here.ts"
 import { browserStorage } from "../mcp-toolsets.ts"
 import type { RequestLog } from "../observe/types.ts"
 import { fromSpaceSummary } from "../processing.ts"
@@ -30,7 +31,7 @@ import { placeHref } from "../routes.ts"
 import { writeReason } from "../shell/drop.ts"
 import { heldNow, onSettled, undoHeld, useHeldIds, useSettled } from "../shell/held.ts"
 import { inList, setLivePaused, useLive, useLivePaused } from "../live.ts"
-import { refreshNeeds, useNeeds, useNeedsFailed, visitHomeNeeds } from "../shell/needs-store.ts"
+import { refreshNeeds, useNeeds, useNeedsFailed, visitHomeNeeds, wholeIn } from "../shell/needs-store.ts"
 import { askNewSpace } from "../shell/new-space.ts"
 import { askUpload, queueUpload, useUploadQueue } from "../shell/upload-store.ts"
 import { useSpaces } from "../space-store.ts"
@@ -42,7 +43,7 @@ import { useCaps } from "../x/use-caps.ts"
 import { Ask } from "./home/Ask.tsx"
 import { Feed, useFeed } from "./home/Feed.tsx"
 import { momentText, PLACES } from "./home/feed-model.ts"
-import { actionable, dayStart, NEEDS_CAP, usageOf, type NeedsInput, type Usage } from "./home/needs-model.ts"
+import { actionable, daysLeft, dayStart, KEY_DAYS, NEEDS_CAP, usageOf, type NeedsInput, type Usage } from "./home/needs-model.ts"
 import { NeedsYou } from "./home/NeedsYou.tsx"
 import { Setup } from "./home/Setup.tsx"
 import { HOME_STRINGS } from "./home/strings.ts"
@@ -249,7 +250,11 @@ function SpaceHome({ api, session, space, demo }: {
   // Today's requests: an agent whose requests fail is a question.
   const since = useMemo(() => dayStart(new Date()).toISOString(), [visit.start])
   const requests = useAgentRequests(api, { enabled: manager, since, cli: local, tick })
-  const keys = useRead<readonly ApiKey[]>(manager, () => readAllKeys(api), tick)
+  // Only a key that expires soon is a question, here or in another Space.
+  const keys = useRead<Awaited<ReturnType<typeof splitKeys<ApiKey>>>>(manager, () => readAllKeys(api).then((list) => {
+    const at = new Date()
+    return splitKeys(api, space.id, list.filter((key) => key.revoked_at === undefined && (daysLeft(key.expires_at, at) ?? KEY_DAYS + 1) <= KEY_DAYS))
+  }), tick)
   const alerts = useRead<{ readonly rows: readonly BillingAlert[]; readonly more: boolean }>(
     manager && edition.UsageBilling !== undefined,
     () => orOff(api.billingAlerts().then((page) => ({ rows: page.data, more: page.next_cursor !== undefined }))), tick,
@@ -273,7 +278,9 @@ function SpaceHome({ api, session, space, demo }: {
   const agentName = useCallback((row: RequestLog) => requesterName(row, language), [language])
   const input = useMemo<Omit<NeedsInput, "spaceId" | "ignored" | "decided" | "drawn" | "now" | "cap">>(() => ({
     failed: mine.failed, review: mine.review, complete: (needs?.complete ?? true) && !needsFailed,
-    keys: keys.state === "ready" ? keys.value : undefined,
+    completeHere: (needs === undefined || wholeIn(needs, space.id)) && !needsFailed,
+    keys: keys.state === "ready" ? keys.value.here : undefined,
+    otherKeys: keys.state === "ready" ? keys.value.elsewhere.length : undefined,
     requests: requests.state === "ready" ? requests.rows : undefined,
     requestsFrom: requests.state === "ready" ? requests.from : undefined,
     agentName,
@@ -282,7 +289,7 @@ function SpaceHome({ api, session, space, demo }: {
     usage: usage.state === "ready" ? usage.value : undefined,
     spaceNames: names,
     reviews: local ? reviews : undefined,
-  }), [mine, needs?.complete, needsFailed, keys, requests, agentName, alerts, usage, names, local, reviews])
+  }), [mine, needs, space.id, needsFailed, keys, requests, agentName, alerts, usage, names, local, reviews])
   const checking = (needs === undefined && !needsFailed) || needs?.failedPending === true || needs?.reviewPending === true
     || keys.state === "loading" || alerts.state === "loading" || usage.state === "loading"
   const otherFailure = keys.state === "failed" || alerts.state === "failed" || usage.state === "failed"

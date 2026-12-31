@@ -5,8 +5,9 @@
  *
  * Now the list is read once (the shell asks for it as soon as it is drawn), kept for the tab, and read again in the
  * background when a page opens and the copy is older than `FRESH_MS`; pages draw from the kept copy at once. The current
- * Space is shared by every page and remembered per account in this browser, so Files, Memory, Knowledge, Context and
- * Tasks all show the Space last chosen. Nothing here decides what a session may see: the list is what the API returned.
+ * Space is shared by every page of the tab, so Files, Memory, Agents and the rest all show the Space last chosen. It is
+ * remembered per account: for this tab, so that a reload stays where it was while another tab shows another Space, and
+ * for this browser, where a new tab starts. Nothing here decides what a session may see: the list is what the API returned.
  */
 import { useEffect, useSyncExternalStore } from "react"
 
@@ -67,12 +68,29 @@ function storage(): Storage | undefined {
   }
 }
 
-function rememberedCurrent(account: string): string | undefined {
+function tabStorage(): Storage | undefined {
   try {
-    return storage()?.getItem(`${CURRENT_KEY}:${account}`) ?? undefined
+    return typeof sessionStorage === "undefined" ? undefined : sessionStorage
   } catch {
     return undefined
   }
+}
+
+/** A browser that refuses storage still switches Spaces; it just forgets on reload. */
+function remember(store: Storage | undefined, account: string, id: string): void {
+  try { store?.setItem(`${CURRENT_KEY}:${account}`, id) } catch { /* Not kept. */ }
+}
+
+function rememberedCurrent(account: string): string | undefined {
+  const read = (store: Storage | undefined): string | undefined => {
+    try { return store?.getItem(`${CURRENT_KEY}:${account}`) ?? undefined } catch { return undefined }
+  }
+  const own = read(tabStorage())
+  if (own !== undefined) return own
+  // A new tab starts on the Space last chosen in this browser, and keeps it from here on.
+  const last = read(storage())
+  if (last !== undefined) remember(tabStorage(), account, last)
+  return last
 }
 
 function set(next: SpaceState): void {
@@ -142,10 +160,9 @@ export function loadSpaces(api: Pick<Api, "listSpaces">, options: { readonly for
 /** Choose the current Space for every page. */
 export function setCurrentSpace(id: string): void {
   if (id === state.currentId) return
-  try {
-    if (owner !== "") storage()?.setItem(`${CURRENT_KEY}:${owner}`, id)
-  } catch {
-    // A browser that refuses storage still switches; it just forgets on reload.
+  if (owner !== "") {
+    remember(tabStorage(), owner, id)
+    remember(storage(), owner, id)
   }
   set({ ...state, currentId: id })
 }

@@ -107,3 +107,23 @@ test("every page is read, 100 at a time, so a picker never misses a Space; past 
   assert.equal(capped.length, SPACE_PAGES)
   assert.equal(spaceState().more, true)
 })
+
+test("two tabs may differ: a tab keeps its own Space across a reload, a new tab starts on the one last chosen", () => {
+  const tab = () => {
+    const kept = new Map<string, string>()
+    return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value) } }
+  }
+  const use = (session: ReturnType<typeof tab>) => { resetSpaceStore(); Object.assign(globalThis, { sessionStorage: session }); bindSpaceStore("t1:tabs") }
+  const [one, two, three] = [tab(), tab(), tab()]
+  try {
+    use(one); setCurrentSpace("a")
+    use(two); setCurrentSpace("b")
+    use(one)
+    assert.equal(spaceState().currentId, "a", "the other tab's choice is not this one's")
+    use(three)
+    assert.equal(spaceState().currentId, "b")
+    use(two); setCurrentSpace("c")
+    use(three)
+    assert.equal(spaceState().currentId, "b", "it keeps where it started")
+  } finally { Reflect.deleteProperty(globalThis, "sessionStorage") }
+})
