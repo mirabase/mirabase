@@ -805,6 +805,51 @@ test("Spaces: Edit details sends only what changed", async () => {
   assert.equal(host.querySelector("form"), null)
 })
 
+test("what is typed about a Space is not saved: a refused save keeps it, and leaving the page asks first", async () => {
+  const unsaved = await server.ssrLoadModule("/src/unsaved.ts") as typeof import("./unsaved.ts")
+  const nav = await server.ssrLoadModule("/src/nav.ts") as typeof import("./nav.ts")
+  let ended = true
+  const fake = accessEngine()
+  const api = { ...fake.api, listSpaces: async () => ({ data: [SPACE] }), createSpace: async (name: string) => { if (ended) throw new Error("401"); return { ...TEAM_SPACE, name } } }
+  const host = await mount(Spaces, { api, session: { role: "owner" } })
+  await click(button(host, "New Space"))
+  assert.equal(unsaved.unsavedNow(), false, "an open form with nothing typed holds nothing")
+  const name = () => host.querySelector('input[name="name"]') as unknown as HTMLInputElement | null
+  await type(name() as unknown as Element, "Research")
+  assert.equal(unsaved.unsavedNow(), true)
+  await click(button(host, "Create Space"))
+  assert.equal(name()?.value, "Research")
+  assert.equal(unsaved.unsavedNow(), true, "refused: still not saved")
+
+  const from = location.pathname
+  await act(async () => { assert.equal(nav.navigateTo("/files"), false) })
+  await click(button(host, "Keep editing"))
+  assert.equal(location.pathname, from)
+  assert.equal(name()?.value, "Research")
+  await act(async () => { nav.navigateTo("/files") })
+  await click(button(host.querySelector('[data-testid="leave-question"]') as unknown as Element, "Discard and open"))
+  assert.equal(location.pathname, "/files")
+  assert.equal(name(), null)
+  assert.equal(unsaved.unsavedNow(), false)
+
+  await click(button(host, "New Space"))
+  await type(name() as unknown as Element, "Research")
+  ended = false
+  await click(button(host, "Create Space"))
+  assert.equal(name(), null)
+  assert.equal(unsaved.unsavedNow(), false, "saved: nothing holds the page")
+
+  // The folders of a membership are typed too.
+  act(() => { root?.unmount() })
+  const panel = await mount(SpaceAccess, { api: fake.api, space: SPACE, capabilities: ALL, onClose: () => undefined })
+  await click(button(panel.querySelector('tr[data-member="prn_bot"]') as unknown as Element, "Edit access"))
+  assert.equal(unsaved.unsavedNow(), false)
+  await type(panel.querySelector('input[name="write_root"]') as unknown as Element, "/docs/new")
+  assert.equal(unsaved.unsavedNow(), true)
+  await click(button(panel, "Save access"))
+  assert.equal(unsaved.unsavedNow(), false)
+})
+
 test("Spaces: each row says how many files the Space holds and how much it stores; what cannot be read is a dash, not zero", async () => {
   const spaces = [SPACE, { ...TEAM_SPACE, id: "spc_3", name: "Alpha" }, { ...TEAM_SPACE, id: "spc_4", name: "Big" }]
   const asked: string[] = []

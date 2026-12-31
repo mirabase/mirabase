@@ -25,7 +25,9 @@ import { useI18n, type MessageKey } from "../i18n.ts"
 import type { Directory, Owner } from "../key-owners.ts"
 import { Picker } from "../picker.tsx"
 import { ActionsHeader, ConfirmButton, CopyButton, ErrorNote, PagePending, useErrorText } from "../ui.tsx"
+import { useMayLeave, useUnsavedWork } from "../unsaved.ts"
 import { useDirectory } from "../use-people.ts"
+import { LeaveQuestion } from "../x/LeaveQuestion.tsx"
 import { NAME_MARK, Named } from "./KeyScope.tsx"
 
 /** Why this caller cannot change the Space's members, or `undefined` when it can. Unknown capabilities: the engine decides. */
@@ -68,7 +70,12 @@ function MemberForm({ member, directory, taken, onSave, onCancel }: {
   const { t } = useI18n()
   const errorText = useErrorText()
   const reviews = edition.hasRoute("/reviews")
-  const [draft, setDraft] = useState<Draft>(() => draftOf(member, reviews))
+  const [start] = useState<Draft>(() => draftOf(member, reviews))
+  const [draft, setDraft] = useState<Draft>(start)
+  const saved = useRef(false)
+  const changed = (Object.keys(start) as readonly (keyof Draft)[]).some((name) => draft[name] !== start[name])
+  useMayLeave(() => !saved.current && changed, "form", onCancel)
+  useUnsavedWork(changed)
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -94,6 +101,7 @@ function MemberForm({ member, directory, taken, onSave, onCancel }: {
     setError("")
     try {
       await onSave(draft.principalId.trim(), { role: draft.role, write_mode: draft.writeMode, read_root: readRoot, write_root: writeRoot })
+      saved.current = true
     } catch (caught) {
       setError(errorText(caught))
       setBusy(false)
@@ -158,6 +166,7 @@ function MemberForm({ member, directory, taken, onSave, onCancel }: {
         </label>
       )}
       <ErrorNote>{error}</ErrorNote>
+      <LeaveQuestion />
       <div className="row">
         <button type="submit" className="button button-primary" disabled={busy}>{t("access.save")}</button>
         <button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}>{t("common.cancel")}</button>
