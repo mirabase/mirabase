@@ -13,7 +13,7 @@ import { undoHeld, type Settled } from "../../shell/held.ts"
 import { sourceIds, type Memory } from "../../space-data.ts"
 import { ageText, formatDateTime, formatTimestamp } from "../../time.ts"
 import { decisionWord } from "../../x/decision.ts"
-import { List, type Column } from "../../x/List.tsx"
+import { List, type Column, type ListProps } from "../../x/List.tsx"
 import { fileName } from "../../x/paths.ts"
 import { SourceStamp } from "../../x/SourceStamp.tsx"
 import type { BoardState } from "../../x/types.ts"
@@ -36,6 +36,8 @@ export type MemoryListProps = {
   /** The ticked rows; without `onSelect` the list has no ticks. */
   readonly selected?: ReadonlySet<string> | undefined
   readonly onSelect?: ((ids: ReadonlySet<string>) => void) | undefined
+  /** What is not loaded yet: Select all reads it. */
+  readonly rest?: ListProps<Memory>["rest"]
 }
 
 export function MemoryList(p: MemoryListProps) {
@@ -119,7 +121,7 @@ export function MemoryList(p: MemoryListProps) {
   ]
   return (
     <div className="x-mem-table">
-      <List<Memory> {...shared} columns={columns} selected={p.selected} onSelect={p.onSelect} />
+      <List<Memory> {...shared} columns={columns} selected={p.selected} onSelect={p.onSelect} rest={p.rest} />
     </div>
   )
 }

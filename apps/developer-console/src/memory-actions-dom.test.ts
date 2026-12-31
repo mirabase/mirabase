@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, beforeEach, test } from "node:test"
 
-import { memoryKit, row, type Call, type Kit } from "./memory-dom-kit.ts"
+import { many, memoryKit, row, type Call, type Kit } from "./memory-dom-kit.ts"
 
 // Deciding on memories on the Memory page: real keys and clicks, real requests to a fake engine. Confirm, Reject and
 // Correct are held (nothing is sent until the hold ends, the row stays and says what was decided, the focus moves on);
@@ -121,6 +121,55 @@ test("a batch that fails halfway is read again: what was decided is decided, the
   assert.equal(kit.rows(host).some((line) => line.dataset["mark"] !== undefined), false)
   assert.ok(listReads(calls) > before, "the lists were read again")
   assert.match(kit.notices.currentNotice()?.text ?? "", /^1 of 3 confirmed\. The rest were not\. /u)
+})
+
+const selectAll = (host: HTMLElement) => host.querySelector('thead input[type="checkbox"]') as unknown as Element
+const selectedNow = (host: HTMLElement) => host.querySelector(".x-selection-count")?.textContent ?? ""
+
+test("Select all is every memory to review, also those no page of the default list has shown", async () => {
+  // 150 to review, older than 100 confirmed ones: the first page of the default list holds none of them.
+  const backend = kit.engine([...many(150, "rev", "candidate"), ...many(100, "conf", "confirmed", 1000)])
+  const host = await kit.mount(backend.api, "/memory?status=candidate")
+  await kit.until("the rows", () => kit.rows(host).length > 0)
+  await kit.pause(120)
+  await kit.click(selectAll(host))
+  await kit.until("all of them", () => selectedNow(host) === "150 selected")
+  await kit.click(host.querySelector('.x-selectionbar button[data-verb="confirm"]') as unknown as Element)
+  assert.equal(kit.held.heldNow()?.ids?.length, 150)
+  kit.held.undoHeld("rev0")
+})
+
+test("a page that cannot be read ends Select all: the bar says how many are ticked, and the rest can be tried again", async () => {
+  const backend = kit.engine(many(250, "rev", "candidate"))
+  let fail = true
+  const plain = backend.api.findMemories
+  const api = Object.assign(Object.create(Object.getPrototypeOf(backend.api) as object) as object, backend.api, {
+    findMemories: (...args: Parameters<typeof plain>) => (fail && args[2] !== undefined ? Promise.reject(new Error("no")) : plain(...args)),
+  }) as typeof backend.api
+  const host = await kit.mount(api, "/memory?status=candidate")
+  await kit.until("the rows", () => kit.rows(host).length > 0)
+  await kit.pause(120)
+  await kit.click(selectAll(host))
+  await kit.until("the failure", () => host.querySelector('.x-mem-foot [role="alert"]') !== null)
+  assert.equal(selectedNow(host), "100 selected")
+  fail = false
+  await kit.click(kit.button(host.querySelector(".x-mem-foot") as unknown as HTMLElement, "Load more"))
+  await kit.until("the second page", () => host.querySelector('[data-testid="loaded"]')?.textContent?.startsWith("200") === true)
+  assert.equal(selectedNow(host), "100 selected", "what was not asked for is not ticked")
+})
+
+test("a run that stops part-way leaves the rest ticked", async () => {
+  const { host, failing } = await listed("/memory?status=candidate")
+  failing.add("review:distill:ent_a:two")
+  await kit.click(selectAll(host))
+  await kit.click(host.querySelector('.x-selectionbar button[data-verb="confirm"]') as unknown as Element)
+  await kit.held.flushHeld()
+  await kit.until("two still ticked", () => selectedNow(host) === "2 selected")
+  assert.deepEqual(kit.texts(host), ["The launch is on Friday", "Six people are on the team"])
+  failing.clear()
+  await kit.click(host.querySelector('.x-selectionbar button[data-verb="confirm"]') as unknown as Element)
+  assert.equal(host.querySelector(".x-selectionbar"), null, "decided again: the ticks go")
+  await kit.held.flushHeld()
 })
 
 test("a run of decisions is one reading again, when the last of them is sent", async () => {
