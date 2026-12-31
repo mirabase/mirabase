@@ -65,6 +65,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
+  longer looks up claim dates and superseded memories for every fact in the Space.
 - `GET /v2/memories` no longer runs into its 5-second limit (`504 deadline_exceeded`) in accounts with tens of thousands
   of distilled memories. The query could compare every memory with every entry; its time now grows with the number of
   memories. The results are the same. The list of forgotten memories (`status=forgotten`) is read as before.
