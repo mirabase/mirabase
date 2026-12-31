@@ -209,13 +209,14 @@ export function SpaceSwitcher({ api, needs, session, space, route, mode, manage 
                 </button>
               )}
               {draft !== undefined && (
+                // Nothing with the focus is disabled while it saves: the focus would leave, and the popover with it.
                 <form className="x-space-form" noValidate onSubmit={(event) => { void create(event) }}>
                   <input
                     ref={nameField} type="text" autoFocus maxLength={512} aria-label={s("space.name")} placeholder={s("space.name")} autoComplete="off"
                     aria-invalid={draft.problem !== ""} aria-describedby={draft.problem === "" ? undefined : `${id}-problem`}
-                    value={draft.name} disabled={draft.busy} onChange={(event) => { setDraft({ ...draft, name: event.target.value, problem: "" }) }}
+                    value={draft.name} readOnly={draft.busy} onChange={(event) => { setDraft({ ...draft, name: event.target.value, problem: "" }) }}
                   />
-                  <button type="submit" className="x-button" disabled={draft.busy}>{s("space.create")}</button>
+                  <button type="submit" className="x-button" aria-disabled={draft.busy ? true : undefined}>{s("space.create")}</button>
                   <button type="button" className="x-button" disabled={draft.busy} onClick={() => { setDraft(undefined); field.current?.focus() }}>{t("common.cancel")}</button>
                   {draft.problem !== "" && <p id={`${id}-problem`} className="x-space-problem" role="alert">{draft.problem}</p>}
                 </form>

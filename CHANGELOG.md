@@ -98,6 +98,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   connection, an ended session or a reload. When a memory or a file changed meanwhile, its text now stands beside yours.
   Leaving unsaved text is asked about in one way everywhere, and the question names what is lost and where the move goes.
   The forms of a Space and of its members hold the page in the same way, without keeping a copy in the tab.
+  A new Space refused in the Space switcher keeps its name there, with the reason.
 - Console: a decision reads `Confirming` until the server has answered, then `Confirmed`. When a run of several stops
   part-way, the notice says how many were done.
 - Console: another Space keeps the page, the view, the filters and the question, also on the pages of the account. Back,

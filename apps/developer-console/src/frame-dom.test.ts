@@ -346,6 +346,26 @@ test("a modal dialog over the page does not close the switcher under it: the typ
   assert.equal(name(), null)
 })
 
+test("a new Space that is slow to save, or refused, keeps the switcher open with its name", async () => {
+  let refuse = () => {}
+  const asked: string[] = []
+  const table = { ...api(), createSpace: (name: string) => { asked.push(name); return new Promise((_resolve, reject) => { refuse = () => { reject(new Error("no")) } }) } }
+  const host = await mount(1440, { api: table })
+  await click(host.querySelector(".x-space-button"))
+  await click(host.querySelector('[data-testid="space-new"]'))
+  await type(host.querySelector(".x-space-form input") as unknown as HTMLInputElement, "Field notes")
+  const create = host.querySelector('.x-space-form button[type="submit"]') as unknown as HTMLButtonElement
+  await act(async () => { create.focus() })
+  await click(create)
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 120) }) })
+  assert.ok((document.activeElement as unknown) === create, "the focus stays where the person was")
+  await click(create)
+  assert.deepEqual(asked, ["Field notes"], "a second press sends nothing")
+  await act(async () => { refuse() })
+  assert.equal((host.querySelector(".x-space-form input") as unknown as HTMLInputElement | null)?.value, "Field notes")
+  assert.ok(host.querySelector('.x-space-form [role="alert"]'))
+})
+
 test("the page bar is the frame's: the page's title, count and actions are drawn in it, inside main", async () => {
   const host = await mount(1440)
   const bar = host.querySelector("main#main > header.x-pagebar") as unknown as HTMLElement
