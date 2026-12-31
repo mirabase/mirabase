@@ -103,6 +103,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   Forward and a return to a Space show the page where it was left.
 - Console: Select all ticks every row of the list, also those that were not loaded yet, and `To review` lists every
   memory to review. After a run that stops part-way the rest stay ticked.
+- Console: the panel of a record comes from the right and goes back there, from where it is when it is interrupted. With
+  reduced motion it only fades.
 - Console: long lists scroll with the mouse wheel and with a finger. The rows of the memory list below the first screen could
   only be reached with the keyboard.
 - Console: a file that somebody else changes while it is open no longer shows its earlier version as the current one.

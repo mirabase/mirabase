@@ -59,12 +59,26 @@ function leavePage(to: string): boolean {
 /** The browser's own Back or Forward: the page it leads to is shown where it was left. */
 function turnTo(): void {
   const now = `${location.pathname}${location.search}`
+  noteMove()
   if (leavePage(now)) restorePlace(now)
   acceptAddress()
 }
 
+let last = { here: false, at: 0 }
+function noteMove(): void {
+  const before = new URL(accepted.full === "" ? location.href : accepted.full, location.href)
+  const space = new URLSearchParams(location.search).get("space")
+  last = { here: before.pathname === location.pathname && before.searchParams.get("space") === space, at: performance.now() }
+}
+
+/** Whether what changes on the screen now follows from a move on the page and Space in view: a record opened or closed. */
+export function movedHere(): boolean {
+  return last.here && performance.now() - last.at < 1000
+}
+
 /** Tells the console that the address changed: the router and the pages read it again. For the console's own moves only. */
 export function announceNavigation(): void {
+  noteMove()
   acceptAddress()
   announcing = true
   try {

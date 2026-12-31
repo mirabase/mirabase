@@ -279,8 +279,9 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
 .x-inspector-foot:empty { display: none; }
 .x-verbs, .x-leave { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
 .x-leave { flex-wrap: wrap; padding: 10px 0; }
-/* While the question is open no button of the page is the solid one. */
-.x-page:has(.x-leave) .x-button[data-primary="true"]:not(:hover, :disabled) { border-color: var(--line-strong); background: transparent; color: var(--ink); }
+/* One solid button in a view: the form's own while a form is open, none while the question is. */
+.x-page:has(.x-leave) .x-button[data-primary="true"]:not(:hover, :disabled),
+.x-page:has(.x-inspector .x-mem-form, .x-inspector .editor-field) .x-pagebar .x-button[data-primary="true"]:not(:hover, :disabled) { border-color: var(--line-strong); background: transparent; color: var(--ink); }
 .x-leave-text { flex: 1 1 100%; margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .x-verb { display: inline-flex; flex: none; align-items: center; gap: 6px; min-width: 0; }
 /* The foot's buttons are the same in every language: where three long labels do not fit one line, the last wraps. */
