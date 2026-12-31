@@ -54,6 +54,8 @@ export type AgentSource = {
   readonly group: "agent" | "key" | "host"
   /** As given. Draw it with `rowName`, which shows the key "Agent: cursor 2026-12-18" as "Cursor". */
   readonly name: string
+  /** The name of the key, where the row is named after the client that uses it. */
+  readonly keyName?: string
   /** Another working agent has the same name: the row adds the day it connected. */
   readonly twin?: true
   /** The same person connected the same client again later. */

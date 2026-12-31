@@ -81,6 +81,10 @@ Template for each release. Keep the headings in this order and leave out the emp
     clipboard.
   - The browser sign-in instructions name the Space as the approval page lists it. On Mirabase Cloud, sign-in comes
     first and an API key is the fallback.
+- Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
+  key's name beside it.
+- Console: several connections of one client by the same person are one line on the Agents page. The line opens to each
+  connection, with its own access, last use and end, and each can be revoked alone.
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
   out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
   memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.
