@@ -5,7 +5,7 @@
 import { createAccessApi, isRefused, type AccessKey } from "../../access-api.ts"
 import {
   accessOf, agentKeyParts, agentOfConnection, agentOfKey, agentOfKeyAgent, buildAgents, finishAgents, keyAgentName, olderConnections,
-  readAgents, STATIC_KEY_PREFIX, TENANT_ADMIN_ROLE, type Agent, type AgentsRead, type ConnectedAgent,
+  readAgents, STATIC_KEY_PREFIX, type Agent, type AgentsRead, type ConnectedAgent,
 } from "../../agents-model.ts"
 import { ApiError, managesTeam, type Api, type McpConnection, type McpSettings, type Session, type Space } from "../../api.ts"
 import { clientOfName, connectClient, localText, parseConnectClient } from "../../connect-clients.ts"
@@ -143,8 +143,7 @@ export function rowsOf({ session, spaces, read, connections = [], settings, peop
     ...connections.map((connection) => ({ view: agentOfConnection(connection, context), row: connectionRow(connection) })),
     ...[...agents.map((agent) => [agent, "agent"] as const), ...loose.map((agent) => [agent, "key"] as const)].map(([agent, group]) => {
       const principal = principals.get(agent.principal_id)
-      // A key without a Space limit reaches the Spaces of its principal; an administrator's, every Space.
-      const view = agentOfKeyAgent(agent, agent.manageable || principal?.roles.includes(TENANT_ADMIN_ROLE) === true ? undefined : read?.members, self)
+      const view = agentOfKeyAgent(agent, read?.members, self, membersRead)
       const client = group === "agent" ? clientBehind(agent) : undefined
       const given = agent.manageable ? principal?.display_name || undefined : client
       return { view: given === undefined ? view : { ...view, name: given }, row: agentRow(agent, group, client === undefined ? undefined : agent.name) }

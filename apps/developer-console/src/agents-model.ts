@@ -87,8 +87,6 @@ export function keyAgentName(name: string, language: Language): string {
 export function isAgentKeyName(name: string): boolean {
   return name.startsWith(AGENT_KEY_NAME_PREFIX) || OLD_MARK.test(name)
 }
-/** The role tag of a principal that reaches every Space of the account without a membership. */
-export const TENANT_ADMIN_ROLE = "tenant_admin"
 /**
  * Capabilities that change anything: writing files, managing Spaces and memberships, proposing or confirming memories.
  * An agent is made read-only by losing all of them.
@@ -245,13 +243,14 @@ const changesOtherwise = (capabilities: readonly Capability[]) =>
 const changesUnreviewed = (capabilities: readonly Capability[]) =>
   capabilities.includes("knowledge:manage") || capabilities.includes("memory:confirm")
 
-/** The Spaces of one agent: memberships cut down to what its live keys allow, with the disagreements marked. */
+/**
+ * The Spaces of one agent: memberships cut down to what its live keys allow, with the disagreements marked. An
+ * administrator's role changes nothing here: the engine lets a principal into a Space only as its owner or a member.
+ */
 function spacesOf(
   principal: Principal, live: readonly AgentKey[], input: Pick<AgentsInput, "spaces" | "members">,
-): "all" | readonly AgentSpace[] {
+): readonly AgentSpace[] {
   const unrestricted = live.some((key) => key.allowed_space_ids === undefined)
-  const tenantAdmin = principal.roles.includes(TENANT_ADMIN_ROLE)
-  if (unrestricted && tenantAdmin) return "all"
   const allowed = unrestricted || live.length === 0 ? undefined : new Set(live.flatMap((key) => key.allowed_space_ids ?? []))
   const names = new Map(input.spaces.map((space) => [space.id, space.name]))
   const out: AgentSpace[] = []
@@ -269,8 +268,7 @@ function spacesOf(
     if (member.has(id)) continue
     const name = names.get(id)
     // A Space whose members were not read (beyond the scan limit, or deleted) is listed without a verdict.
-    // A tenant admin reaches every Space without a membership, so a key that allows one is not a mismatch.
-    out.push({ id, ...(name === undefined ? {} : { name }), ...(input.members.has(id) && !tenantAdmin ? { issue: "not_member" as const } : {}) })
+    out.push({ id, ...(name === undefined ? {} : { name }), ...(input.members.has(id) ? { issue: "not_member" as const } : {}) })
   }
   return out
 }
@@ -286,14 +284,14 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
   const live = all.filter((key) => isLive(key))
   const spaces = spacesOf(principal, live, input)
   // A principal with no key and no membership is what a failed "connect" leaves behind: nothing can act as it.
-  if (all.length === 0 && (spaces === "all" || spaces.length === 0)) return undefined
-  const reached = spaces === "all" ? [] : spaces.filter((space) => space.issue === undefined && space.role !== undefined)
+  if (all.length === 0 && spaces.length === 0) return undefined
+  const reached = spaces.filter((space) => space.issue === undefined && space.role !== undefined)
   const writable = reached.filter((space) => space.role !== "viewer")
   // A Space whose members were not read may be one it writes to directly: never called read-only or reviewed on a guess.
   // A key without a Space limit also reaches Spaces the console is not shown, those another principal made and shared.
-  const unread = spaces !== "all" && (spaces.some((space) => space.issue === undefined && space.role === undefined)
-    || (live.some((key) => key.allowed_space_ids === undefined) && (input.spaces.some((space) => !input.members.has(space.id)) || othersMakeSpaces(input))))
-  const writesFiles = live.some((key) => canWrite(key.capabilities)) && (spaces === "all" || writable.length > 0 || unread)
+  const unread = spaces.some((space) => space.issue === undefined && space.role === undefined)
+    || (live.some((key) => key.allowed_space_ids === undefined) && (input.spaces.some((space) => !input.members.has(space.id)) || othersMakeSpaces(input)))
+  const writesFiles = live.some((key) => canWrite(key.capabilities)) && (writable.length > 0 || unread)
   const writes = writesFiles || live.some((key) => changesOtherwise(key.capabilities))
   const client = clientOf(all, input.lastRequests)
   const lastUsed = lastUsedOf(all)
@@ -302,7 +300,7 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
     name: live[0]?.name ?? all[0]?.name ?? principal.id,
     capabilities: principal.capabilities, keys: all, spaces, ...(unread ? { unread: true as const } : {}), writes,
     // An agent that can also manage Spaces or confirm memories is not "under review": nobody reviews those changes.
-    review: writesFiles && !unread && !live.some((key) => changesUnreviewed(key.capabilities)) && spaces !== "all" && writable.every((space) => space.role === "owner" ? false : space.write_mode === "proposal"),
+    review: writesFiles && !unread && !live.some((key) => changesUnreviewed(key.capabilities)) && writable.every((space) => space.role === "owner" ? false : space.write_mode === "proposal"),
     status: statusOf(all),
     ...(client === undefined ? {} : { client }),
     ...(lastUsed === undefined ? {} : { last_used_at: lastUsed }),
@@ -338,20 +336,21 @@ export function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRe
   const view = keyOf(key, input.principals?.find((principal) => principal.id === key.principal_id)?.capabilities)
   const names = new Map(input.spaces.map((space) => [space.id, space.name]))
   const agent = actsAsAgent(key, input)
+  const live = isLive(key)
   const modeOf = (membership: SpaceMember) => (agent === undefined ? {} : { write_mode: agent ? membership.write_mode : "direct" as const })
   const spaces: "all" | readonly AgentSpace[] = key.allowed_space_ids === undefined ? "all" : key.allowed_space_ids.map((id) => {
     const membership = input.members.get(id)?.find((item) => item.principal_id === key.principal_id)
     const name = names.get(id)
     return {
       id, ...(name === undefined ? {} : { name }),
-      ...(membership === undefined ? {} : { role: membership.role, ...modeOf(membership) }),
+      // Whoever holds the key is no member, as of an agent in `spacesOf`. What ended keeps the Spaces it named.
+      ...(membership !== undefined ? { role: membership.role, ...modeOf(membership) } : live && input.members.has(id) ? { issue: "not_member" as const } : {}),
     }
   })
   const client = clientOf([view], personal === undefined ? input.lastRequests : new Map([[key.id, personal]]))
   const lastUsed = personal === undefined ? key.last_used_at : personal.created_at
   const writable = spaces === "all" ? [] : spaces.filter((space) => space.role !== "viewer")
   const unread = spaces !== "all" && spaces.some((space) => !input.members.has(space.id))
-  const live = isLive(key)
   const writesFiles = live && canWrite(view.capabilities) && (spaces === "all" || writable.length > 0)
   return {
     id: `key:${key.id}`, principal_id: key.principal_id, manageable: false,
@@ -869,13 +868,14 @@ export function agentOfConnection(connection: McpConnection, context: Connection
 
 /**
  * One API key agent as a connected agent. Its Spaces are the ones it reaches (a Space with a mismatch between key and
- * membership is not reached and shows only in its details). Where the members of the Spaces were read and the agent
- * holds no Space limit but is no tenant admin (`spaces` is then a list) nothing changes; for a person's key, and where
+ * membership is not reached and shows only in its details). For a person's key, an administrator's too, and where
  * principals could not be read, a key without a Space limit reaches the Spaces its principal is a member of (`members`).
  * Such a key of the signed-in person (`self`) reaches every Space the page lists, as that person's own MCP connection
  * for all Spaces does (`agentOfConnection`), and is joined once, to "All Spaces".
+ * When another person's key reaches none of those listed, or not every list of members
+ * was read (`membersRead`), there may be others: `unread`.
  */
-export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, readonly SpaceMember[]>, self?: string): ConnectedAgent {
+export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, readonly SpaceMember[]>, self?: string, membersRead = true): ConnectedAgent {
   const spaces: "all" | readonly string[] = agent.spaces === "all"
     ? "all"
     : agent.spaces.filter((space) => space.issue === undefined).map((space) => space.id)
@@ -890,7 +890,7 @@ export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, read
     principal_id: agent.principal_id,
     connected_by: (agent.keys.find((key) => key.revoked_at === undefined) ?? agent.keys[0])?.created_by ?? "", status: agent.status,
     access: agent.status !== "active" ? agent.status : !agent.writes ? "read_only" : agent.review ? "review" : "read_write",
-    spaces, reach: memberOf === undefined || memberOf.length === 0 ? spaces : memberOf, ...(agent.unread === true ? { unread: true as const } : {}),
+    spaces, reach: memberOf ?? spaces, ...(agent.unread === true || memberOf?.length === 0 || (memberOf !== undefined && !membersRead) ? { unread: true as const } : {}),
     created_at: agent.created_at,
     ...(agent.last_used_at === undefined ? {} : { last_used_at: agent.last_used_at }),
     ...(endedAt === undefined ? {} : { ended_at: endedAt }),

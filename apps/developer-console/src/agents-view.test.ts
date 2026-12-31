@@ -8,7 +8,7 @@ import { stringsOf } from "./i18n.ts"
 import { stringsProblems } from "./x/strings-check.ts"
 import type { RequestLog } from "./observe/types.ts"
 import { readAgentFilters } from "./pages/agents/address.ts"
-import { accessText, daysLeft, expiresSoon, filterRows, isWrite, mergeLogs, operationText, withRights } from "./pages/agents/agents-view.ts"
+import { accessText, beyondText, daysLeft, expiresSoon, filterRows, isWrite, mergeLogs, operationText, withRights } from "./pages/agents/agents-view.ts"
 import type { AccessPhrase, AgentSource } from "./pages/agents/contract.ts"
 import { AGENTS_STRINGS } from "./pages/agents/strings.ts"
 
@@ -35,6 +35,17 @@ test("an access is one phrase: the Space by name, several by number, a narrower 
   assert.equal(say({ level: "write", spaces: [] }), "No Spaces")
   assert.notEqual(say({ level: "read", spaces: [docs], unread: true }), "Reads Docs", "a part that was not read is said")
   for (const language of ["zh", "es"] as const) assert.doesNotMatch(say({ level: "read", spaces: [docs] }, language), /[{}|]/u)
+})
+
+test("in a list of one Space, a row that reaches more says so; one held to this Space does not", () => {
+  const docs = { id: "s1", name: "Docs" }, wiki = { id: "s2", name: "Wiki" }
+  const here: AccessPhrase = { level: "write", spaces: [docs] }
+  const said = (access: Partial<AccessPhrase>, language: "en" | "zh" | "es" = "en") => beyondText({ status: "active", here, access: { ...here, ...access } }, text(language))
+  assert.equal(said({}), undefined)
+  assert.deepEqual((["en", "zh", "es"] as const).map((language) => said({ spaces: "all" }, language)), ["reaches all Spaces", "可访问所有 Space", "accede a todos los Spaces"])
+  assert.deepEqual((["en", "zh"] as const).map((language) => said({ spaces: [docs, wiki] }, language)), ["reaches 2 Spaces", "可访问 2 个 Space"])
+  assert.equal(said({ unread: true }), "reaches 1 Space; some Spaces not read")
+  assert.equal(beyondText({ status: "active", access: { ...here, spaces: "all" } }, text("en")), undefined, "the list of every Space names them already")
 })
 
 test("the plural forms leave no marks of the table behind", () => {

@@ -41,6 +41,10 @@
 .x-agt-lane[data-join]::after { content: ""; position: absolute; top: 0; bottom: -1px; left: 0; border-left: 1.5px solid var(--accent); }
 .x-agt-lane[data-join="start"]::after { top: 50%; width: 4px; border-top: 1.5px solid var(--accent); }
 .x-agt-lane[data-join="end"]::after { bottom: 50%; width: 4px; border-bottom: 1.5px solid var(--accent); }
+/* The last action gives way first: what the row reaches is always whole. */
+.x-agt-last { display: flex; min-width: 0; white-space: pre; }
+.x-agt-last > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.x-agt-last > .x-agt-beyond { flex-shrink: 0; max-width: 100%; }
 .x-agt-key { display: flex; flex-wrap: wrap; gap: 4px 20px; min-width: 0; }
 .x-agt-key > span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .x-agt-key i { width: 24px; border-top: 1px solid var(--muted); }

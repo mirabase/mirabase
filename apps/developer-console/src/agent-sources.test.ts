@@ -7,6 +7,7 @@ import { createAccessApi, type AccessKey, type Principal, type SpaceMember } fro
 import { createApi, type McpConnection, type Session, type Space } from "./api.ts"
 import { readAgents } from "./agents-model.ts"
 import { logKeyIds, readAgentSources, rowName, rowOfKey, rowOfRef, rowsOf } from "./pages/agents/sources.ts"
+import { rowsIn } from "./pages/agents/lanes.ts"
 import { clustersOf } from "./pages/agents/agents-view.ts"
 
 const SPACES = [{ id: "s1", name: "Product" }, { id: "s2", name: "Research" }] as unknown as readonly Space[]
@@ -73,6 +74,21 @@ test("a row's access is one phrase with its folder, its name is its own, its per
   const revoked = rowOfRef(rows, { kind: "key", id: "key_dana" })!
   assert.deepEqual([revoked.status, revoked.access.level, revoked.person], ["revoked", "none", "Dana"])
   assert.equal(rowOfRef(rows, { kind: "key", id: "key_mine" })?.access.spaces, "all", "an administrator's key without a limit")
+})
+
+test("one rule for what a key reaches: another administrator's key without a limit, and a key for a Space its person has left", async () => {
+  const boss: Principal = { ...PRINCIPALS[0]!, id: "prn_boss", display_name: "Boss" }
+  const reach = async (members: readonly SpaceMember[]) => {
+    const read = await readAgents({
+      ...source, principals: () => whole([...PRINCIPALS, boss]), members: (space: string) => whole(space === "s1" ? members : []),
+      keys: () => whole([key("key_boss", "prn_boss"), key("key_left", "prn_dana", { allowed_space_ids: ["s1"] })]),
+    }, SPACES, { isRefused: () => false })
+    const all = rowsOf({ session: SESSION, spaces: SPACES, read })
+    return { all: all.map((row) => [row.id, row.access.spaces === "all" ? "all" : row.access.spaces.map((space) => space.id), row.access.unread]), here: rowsIn(all, read, "s1").map((row) => row.id) }
+  }
+  assert.deepEqual(await reach([]), { all: [["key_boss", [], true], ["key_left", [], undefined]], here: [] }, "neither list nor phrase says it reaches Product")
+  const both = await reach(["prn_boss", "prn_dana"].map((id) => ({ principal_id: id, role: "editor", write_mode: "direct" })))
+  assert.deepEqual(both, { all: [["key_boss", ["s1"], undefined], ["key_left", ["s1"], undefined]], here: ["key_boss", "key_left"] })
 })
 
 test("a key opens the agent that holds it, and a request finds its row", () => {

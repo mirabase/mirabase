@@ -589,7 +589,8 @@ test("the list is of the Space in view, with what each may do there; its counts 
   const first = await open("/agents?space=s1")
   assert.deepEqual(rowNames(first.host), ["Agents", "Release notes", "API keys", "ci"], "Dana is no member of Product")
   assert.match(text(rowOf("Release notes")), /Reads all files, writes only \/eng after review/u)
-  assert.doesNotMatch(text(rowOf("Release notes")), /2 Spaces|Product/u, "the page has named the Space")
+  assert.doesNotMatch(text(rowOf("Release notes")), /Product/u, "the page has named the Space")
+  assert.match(text(rowOf("Release notes")), /reaches 2 Spaces/u, "it reaches another one too")
   assert.deepEqual(scopeOf(first.host), ["Product true", "All Spaces false"])
   assert.match(text(first.host.querySelector(".x-filterbar") ?? undefined), /Expiring 1/u)
   const second = await open("/agents?space=s2", { space: 1 })
@@ -598,6 +599,36 @@ test("the list is of the Space in view, with what each may do there; its counts 
   const third = await open("/agents?space=s3", { space: 2 })
   assert.deepEqual(rowNames(third.host), ["API keys", "ci", "laptop"])
   assert.match(text(rowOf("laptop")), /Read-only/u, "its key writes, Dana may only read Wiki")
+})
+
+const LIMITED = [...KEYS, key("key_docs", "prn_me", { name: "only docs", allowed_space_ids: ["s1"] })]
+
+test("a key for every Space does not look like one for this Space: in words, on a phone and beside the lanes", async () => {
+  const routes: Routes = { ...LANE_ROUTES, "GET /v2/api-keys": () => json({ data: LIMITED }) }
+  for (const width of [1440, 390]) {
+    view.width = width
+    await open("/agents?space=s1", { routes })
+    assert.match(text(rowOf("ci")), /Read and write, reaches all Spaces/u)
+    assert.match(text(rowOf("only docs")), /Read and write/u)
+    assert.doesNotMatch(text(rowOf("only docs")), /reaches/u)
+  }
+  view.width = 1440
+  await withRoom(1200, async () => {
+    const { host } = await open("/agents?space=s1", { routes })
+    await until("the lanes", () => laneOf("ci", "eng") !== null)
+    assert.match(text(rowOf("ci")), /Reaches all Spaces/u)
+    assert.match(text(rowOf("Release notes")), /Changed plan\.md, reaches 2 Spaces/u)
+    assert.doesNotMatch(text(rowOf("only docs")), /reaches/iu)
+    assert.ok(host.querySelector(".x-agt-lane"))
+  })
+})
+
+test("revoking several from a Space's list says that they lose every Space", async () => {
+  const { host } = await open("/agents?space=s1", { routes: { "GET /v2/api-keys": () => json({ data: LIMITED }) } })
+  for (const name of ["ci", "only docs"]) await click(rowOf(name).querySelector("input[type=checkbox]")!)
+  await until("the bar", () => host.querySelector(".x-selectionbar") !== null)
+  await click(control("Revoke access", host.querySelector(".x-selectionbar")!))
+  assert.match(text(host.querySelector(".x-confirm") ?? undefined), /2 agents or keys lose access to every Space at once\./u)
 })
 
 test("every Space is a choice of the page and of the address; the access then names the Spaces", async () => {

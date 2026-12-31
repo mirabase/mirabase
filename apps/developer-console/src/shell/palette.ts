@@ -147,11 +147,12 @@ export function filteredFilesHref(spaceId: string, query: string): string {
 
 /**
  * The page a pasted request id or key belongs on, by its path and by the address that looks the id up there: Activity
- * opens the request, Agents lists the keys that start with the prefix. `undefined` for a record, which is read instead.
+ * opens the request, Agents lists what holds a key that starts with the prefix, in any Space. `undefined` for a record,
+ * which is read instead.
  */
 export function pastedPage(pasted: PastedId): { readonly path: string; readonly href: string } | undefined {
   if (pasted.kind === "log" || pasted.kind === "request") return { path: placePath("activity"), href: placeHref("activity", { q: pasted.id }) }
-  return pasted.kind === "key" ? { path: placePath("agents.keys"), href: placeHref("agents.keys", { q: pasted.id }) } : undefined
+  return pasted.kind === "key" ? { path: placePath("agents.keys"), href: placeHref("agents", { scope: "all", q: pasted.id }) } : undefined
 }
 
 /** More words a page is found by, in the three languages: what is made there. Never shown. */

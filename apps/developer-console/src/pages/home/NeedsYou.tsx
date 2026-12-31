@@ -231,13 +231,14 @@ export function NeedsYou({ api, space, caps, input, pathOf, partial, checking, o
         return {
           kind: s("home.kind.key"), text: row.days === 0 ? s("home.needs.keyToday", { name: plainKeyName(row.apiKey.name) }) : s("home.needs.key", { name: plainKeyName(row.apiKey.name), n: row.days }),
           evidence: used === undefined ? s("home.needs.neverUsed") : s("home.needs.lastUsed", { time: ageText(used, language, now) }),
-          answers: <GoTo main href={placeHref("agents.keys")}>{openLabel("agents.keys")}</GoTo>,
+          answers: <GoTo main href={recordHref({ kind: "key", id: row.apiKey.id }, space.id)}>{openLabel("agents.keys")}</GoTo>,
         }
       }
+      // Not `kind=key`: a key that an agent uses is listed under Agents.
       case "moreKeys":
-        return { kind: s("home.kind.key"), text: s("home.needs.moreKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents.keys", { expiring: "1" })}>{openLabel("agents.keys")}</GoTo> }
+        return { kind: s("home.kind.key"), text: s("home.needs.moreKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents", { expiring: "1" })}>{openLabel("agents.keys")}</GoTo> }
       case "otherKeys":
-        return { kind: s("home.kind.key"), text: s("home.needs.otherKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents.keys", { scope: "all", expiring: "1" })}>{openLabel("agents.keys")}</GoTo> }
+        return { kind: s("home.kind.key"), text: s("home.needs.otherKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents", { scope: "all", expiring: "1" })}>{openLabel("agents.keys")}</GoTo> }
       case "agent":
         return {
           kind: s("home.kind.agent"), bad: true, text: s("home.needs.agent", { agent: row.agent, n: tallyText(row.n, language) }), evidence: s(`home.needs.agent.${row.cause}`),

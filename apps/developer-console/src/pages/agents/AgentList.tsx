@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { edition } from "#edition"
 import { agentActionOf } from "../../agent-activity.ts"
 import { managesTeam, type Space } from "../../api.ts"
-import { joinNames, joinParts, useI18n, useStrings, type Language } from "../../i18n.ts"
+import { joinNames, joinParts, partGap, useI18n, useStrings, type Language } from "../../i18n.ts"
 import { setLivePaused, useLivePaused, useLiveState } from "../../live.ts"
 import { useKeys } from "../../shell/keys.ts"
 import { useSpaces } from "../../space-store.ts"
@@ -37,7 +37,7 @@ import type { BoardState, IconName, PageProps, VerbChange } from "../../x/types.
 import { useCaps } from "../../x/use-caps.ts"
 import { VerbButtons, type VerbAsk } from "../../x/VerbButtons.tsx"
 import { AGENTS_PATH, connectHref, connectStartOf, type AgentFilters } from "./address.ts"
-import { accessText, clustersOf, daysLeft, expiresSoon, filterRows, hereText, labelsOf, type AgentItem } from "./agents-view.ts"
+import { accessText, beyondText, clustersOf, daysLeft, expiresSoon, filterRows, hereText, labelsOf, type AgentItem } from "./agents-view.ts"
 import type { AgentSourcesRead } from "./contract.ts"
 import { Lane, LaneKey, LanePass, useLaneMotion, useWide, type Join } from "./Lane.tsx"
 import { laneLevel, laneOfPath, lastOf, meetingOf, reachIn, REST, rowsIn, type Last, type Reach } from "./lanes.ts"
@@ -288,7 +288,7 @@ export function AgentList(p: AgentListProps) {
 
   // ---- The table ----
   const muted = (text: string) => <span>{text}</span>
-  const accessOf = (item: AgentItem): string => (item.here === undefined ? accessText(item.access, s) : hereText(item.here, s))
+  const accessOf = (item: AgentItem): string => (item.here === undefined ? accessText(item.access, s) : joinParts([hereText(item.here, s), beyondText(item, s)], language))
   const accessCell = (item: AgentItem): ReactNode => {
     if (item.found !== undefined) {
       return (
@@ -318,7 +318,14 @@ export function AgentList(p: AgentListProps) {
     const last = drawn.last.get(item.id)
     const labels = labelsOf(item)
     const said = joinParts([labels, last === undefined ? undefined : didText(last)], language)
-    return <span className="x-agt-last" data-last={last === undefined ? undefined : `${last.kind} ${last.at}`} title={last?.kind === "change" ? shownPath(last.path) : said}>{said}</span>
+    const beyond = beyondText(item, s)
+    const full = joinParts([last?.kind === "change" ? shownPath(last.path) : said, beyond], language)
+    return (
+      <span className="x-agt-last" data-last={last === undefined ? undefined : `${last.kind} ${last.at}`} title={full}>
+        {said !== "" && <span>{said}</span>}
+        {beyond !== undefined && <span className="x-agt-beyond">{said === "" ? beyond.charAt(0).toLocaleUpperCase() + beyond.slice(1) : `${partGap(language)}${beyond}`}</span>}
+      </span>
+    )
   }
   const lane = (id: string, head: string): Column<Row> => ({
     id: `lane:${id}`, head, ownHead: true, width: "minmax(56px, 1fr)", phone: "hide",
@@ -344,7 +351,7 @@ export function AgentList(p: AgentListProps) {
       ...lanes.folders.shown.map((name) => lane(name, name)),
       ...(others.length > 0 || more ? [lane(REST, s(more ? "lane.more" : "lane.others", { n: others.length }))] : loose ? [lane(REST, s("lane.top"))] : []),
     ]),
-    lanes !== undefined ? { id: "last", head: s("col.last"), width: "minmax(180px, 2fr)", phone: "line", cell: (row) => (row.item === undefined ? null : lastCell(row.item)) }
+    lanes !== undefined ? { id: "last", head: s("col.last"), width: "minmax(180px, 2fr)", phone: "line", cell: (row) => (row.cluster !== undefined ? clusterBeyond(row.cluster) : row.item === undefined ? null : lastCell(row.item)) }
     : { id: "access", head: s("col.access"), width: "minmax(180px, 2fr)", phone: "line", cell: (row) => (row.cluster !== undefined ? clusterAccess(row.cluster) : row.item === undefined ? null : accessCell(row.item)) },
     {
       id: "seen", head: s("col.seen"), width: "88px", hideBelow: 700, phone: "hide",
@@ -362,6 +369,8 @@ export function AgentList(p: AgentListProps) {
     const phrases = new Set(cluster.map((item) => (item.status === "active" ? accessOf(item) : s(`status.${item.status}`))))
     return muted(phrases.size === 1 ? [...phrases][0] ?? "" : s("cluster.mixed"))
   }
+  /** A closed group row draws no lanes: that one of its connections reaches more is said all the same. */
+  const clusterBeyond = (cluster: readonly AgentItem[]): ReactNode => (cluster.some((item) => beyondText(item, s) !== undefined) ? clusterAccess(cluster) : null)
   const hostHref = (item: AgentItem): string => withFilters(connectHref(connectStartOf(item.found?.host ?? "")), here)
   const nameOf = (row: Row): string => (row.cluster?.[0] !== undefined ? rowName(row.cluster[0], language)
     : row.nested === true && row.item?.keyName !== undefined ? row.item.keyName : row.item === undefined ? s(GROUPS.find((group) => group.id === row.group)?.label ?? "group.agents") : rowName(row.item, language))

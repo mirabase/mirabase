@@ -125,6 +125,18 @@ export function hereText(here: AccessPhrase, say: Say): string {
   return said.replace(/([\u4e00-\u9fff])(?=[/A-Za-z0-9])/gu, "$1 ")
 }
 
+/**
+ * That a row of a one-Space list reaches more than this Space: `reaches all Spaces`, `reaches 2 Spaces`. `undefined`
+ * for one held to this Space, which must not look the same.
+ */
+export function beyondText(row: Pick<AgentItem, "access" | "here" | "status">, say: Say): string | undefined {
+  const { spaces, unread } = row.access
+  if (row.here === undefined || row.status !== "active" || row.here.unread === true) return undefined
+  if (spaces !== "all" && spaces.length < 2 && unread !== true) return undefined
+  const phrase = say("here.beyond", { where: spaces === "all" ? say("where.all") : say("where.many", { n: spaces.length }) }).replace(/([\u4e00-\u9fff])(?=[A-Za-z0-9])/gu, "$1 ")
+  return unread === true ? say("phrase.unread", { phrase }) : phrase
+}
+
 /** The labels a key is held to, where one live key of the row has them. */
 export function labelsOf(row: Pick<AgentSource, "keys">): string | undefined {
   const scopes = liveKeys(row).flatMap((key) => (key.metadata_scope === undefined ? [] : [scopeText(key.metadata_scope)]))

@@ -59,7 +59,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Changed
 
 - Console: Agents and Reviews follow the Space chosen in the sidebar. Agents lists what reaches that Space, with its
-  access there; the counts, filters and folder map use the same rows, and a new key or connection starts on that Space.
+  access there, and says when it reaches other Spaces too; the counts, filters and folder map use the same rows, and a
+  new key or connection starts on that Space.
   **All Spaces** on either page (`scope=all` in the address) shows the whole account, including keys without a Space.
   Links such as `/agents?space=<id>` keep working. Two browser tabs can stay on different Spaces.
 - MCP: `mira.memory.list` leaves out `group_id` and `sources` of a distilled memory that is alone in its group, where both
@@ -77,6 +78,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Console: the counts beside Agents, Reviews, Files and Memory in the sidebar, and what Home asks for, are of the
   current Space. A Space with few failed files or memories to review no longer shows a partial count because other
   Spaces fill the first page of the account's list.
+- Console: Agents no longer says that a key without a Space limit reaches every Space when its holder is a member of none
+  of the listed ones. An administrator's key was always described so, but the engine lets it into a Space only as the
+  owner or a member.
+- Console: the links from Home to keys that expire, and a key prefix pasted into search, also find keys that agents use.
 - MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
   where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
 - MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and

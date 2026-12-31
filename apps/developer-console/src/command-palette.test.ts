@@ -130,7 +130,7 @@ test("a pasted id is told from ordinary text, and only the visible prefix of a k
 test("a pasted request id or key belongs on a page, which opens on what it finds; a file or memory id is read instead", () => {
   assert.deepEqual(pastedPage({ kind: "log", id: "rql_1234" }), { path: "/activity", href: "/activity?q=rql_1234" })
   assert.deepEqual(pastedPage({ kind: "request", id: "req_1234" }), { path: "/activity", href: "/activity?q=req_1234" })
-  assert.deepEqual(pastedPage({ kind: "key", id: "mb_live_a1b2" }), { path: "/agents", href: "/agents?kind=key&q=mb_live_a1b2" })
+  assert.deepEqual(pastedPage({ kind: "key", id: "mb_live_a1b2" }), { path: "/agents", href: "/agents?scope=all&q=mb_live_a1b2" })
   assert.equal(pastedPage({ kind: "file", id: "ent_1234" }), undefined)
   assert.equal(pastedPage({ kind: "memory", id: "mem_1234" }), undefined)
 })

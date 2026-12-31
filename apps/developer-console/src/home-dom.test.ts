@@ -277,14 +277,26 @@ test("nothing to do: the question's place says so and keeps its height; what cha
   assert.ok(host.querySelector('[data-block="activity"]'))
 })
 
-test("a key that expires leads to the page of the keys by that page's name, and rotates nothing itself", async () => {
+test("a key that expires leads to that key by the page's name, whether an agent uses it or not, and rotates nothing itself", async () => {
   world.keys = [{ id: "key_1", name: "ci-deploy", created_at: ago(9000), expires_at: inDays(2) }]
   const host = await mount()
   const link = question(host).querySelector("a")
   assert.equal(link?.textContent?.trim(), "Open Agents")
-  assert.equal(link?.getAttribute("href"), routes.placeHref("agents.keys"))
+  assert.equal(link?.getAttribute("href"), "/agents?open=key:key_1")
   assert.equal(question(host).querySelector("button"), null)
   assert.deepEqual(calls.filter((call) => /rotate|createKey|revoke|deleteKey|updateKey/iu.test(call)), [])
+})
+
+test("the lines for more keys, here and in other Spaces, lead to a list with the keys that agents use", async () => {
+  world.keys = [1, 2, 3].map((n) => ({ id: `key_${String(n)}`, name: `k${String(n)}`, created_at: ago(9000), expires_at: inDays(2) }))
+  world.keys.push({ id: "key_b", name: "b", created_at: ago(9000), expires_at: inDays(2), allowed_space_ids: ["sp_b"] })
+  const host = await mount()
+  const links: Record<string, string | null | undefined> = {}
+  for (let n = 0; n < 4; n += 1) {
+    links[question(host).dataset["type"] ?? ""] = question(host).querySelector("a")?.getAttribute("href")
+    await click(button(question(host), "Later"))
+  }
+  assert.deepEqual([links["moreKeys"], links["otherKeys"]], ["/agents?expiring=1", "/agents?scope=all&expiring=1"])
 })
 
 test("a memory's Confirm, Reject and Correct are the registry's verbs for that memory", async () => {

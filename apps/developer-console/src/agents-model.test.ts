@@ -111,11 +111,11 @@ test("a Space the key allows without a membership, and a membership no key allow
   ])
 })
 
-test("all Spaces: a tenant-wide principal with a key that lists no Spaces", () => {
+test("an administrator with a key that lists no Spaces reaches its memberships only; what was not read is said", () => {
   const admin: Principal = { ...PRINCIPALS[1]!, id: "prn_c", roles: ["tenant_admin"] }
-  const agents = buildAgents({ principals: [admin], spaces: SPACES, lastRequests: new Map(), members: new Map(), keys: [key("key_8", "prn_c", {})] })
-  assert.equal(agents[0]!.spaces, "all")
-  assert.equal(agents[0]!.writes, true)
+  const built = (members: AgentsInput["members"]) => buildAgents({ principals: [admin], spaces: SPACES, lastRequests: new Map(), members, keys: [key("key_8", "prn_c", {})] })[0]!
+  assert.deepEqual(built(new Map([["col_a", []], ["col_b", [{ principal_id: "prn_c", role: "editor", write_mode: "direct" }]]])).spaces, [{ id: "col_b", name: "Research", role: "editor", write_mode: "direct" }])
+  assert.deepEqual([built(new Map()).spaces, built(new Map()).unread, built(new Map()).writes], [[], true, true])
 })
 
 test("sign-in connection keys are left to the other diagram; a Member sees only agents whose keys it issued", () => {
@@ -378,13 +378,13 @@ test("where principals are read, a person's key an agent used is listed too, wit
   assert.deepEqual(otherKeys(read).map((item) => item.id), ["key_curl"])
 })
 
-test("a tenant admin agent whose keys list Spaces reaches them without a membership: no mismatch is marked", () => {
+test("an administrator's key that lists a Space does not reach it without a membership, as anybody's", () => {
   const admin: Principal = { ...PRINCIPALS[1]!, id: "prn_t", roles: ["tenant_admin"] }
   const [agent] = buildAgents({
     principals: [admin], spaces: SPACES, lastRequests: new Map(), members: new Map(Object.entries(MEMBERS)),
     keys: [key("key_t", "prn_t", { allowed_space_ids: ["col_b"] })],
   })
-  assert.deepEqual(agent!.spaces, [{ id: "col_b", name: "Research" }])
+  assert.deepEqual(agent!.spaces, [{ id: "col_b", name: "Research", issue: "not_member" }])
 })
 
 test("a key issued for an agent by \"Copy prompt with key\" is listed although it belongs to a person", () => {
@@ -507,6 +507,9 @@ test("an API key agent as an agent: Spaces it reaches, access in one word, who i
   const members = new Map<string, readonly SpaceMember[]>([["col_a", [{ principal_id: "prn_a", role: "editor", write_mode: "direct" }]], ["col_b", []]])
   assert.deepEqual(agentOfKeyAgent(keyed[0]!, members).reach, ["col_a"])
   assert.equal(agentOfKeyAgent(keyed[0]!).reach, "all")
+  const none = agentOfKeyAgent(keyed[0]!, new Map([["col_a", []], ["col_b", []]]))
+  assert.deepEqual([none.reach, none.unread], [[], true], "a member of none of those listed does not reach all of them")
+  assert.equal(agentOfKeyAgent(keyed[0]!, members, undefined, false).unread, true, "not every list of members was read")
 })
 
 const agent = (id: string, extra: Partial<ConnectedAgent> = {}): ConnectedAgent => ({
