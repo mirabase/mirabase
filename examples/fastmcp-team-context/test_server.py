@@ -65,6 +65,12 @@ class TeamContext(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((friday["release_date"], friday["open_items"]), ("Friday", ["Rollback test"]))
             monday = body(await writer.call_tool("move_release", {"date": "Monday"}))
             self.assertNotEqual(monday["version_id"], friday["version_id"])
+            saved = body(await writer.call_tool("mira.files.read", {"path": "/launch.md"}))
+            for date in ("", " \n", "Tuesday\n- [ ] Injected", "Tuesday\rInjected"):
+                with self.assertRaisesRegex(ToolError, "date must be one line of text"):
+                    await writer.call_tool("move_release", {"date": date})
+                now = body(await writer.call_tool("mira.files.read", {"path": "/launch.md"}))
+                self.assertEqual((now["text"], now["version_id"]), (saved["text"], monday["version_id"]))
 
         async with Client(self.url, auth=READER, mode=mode) as reader:
             status = body(await reader.call_tool("release_status"))

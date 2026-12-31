@@ -54,6 +54,9 @@ async def release_status() -> dict:
 @mcp.tool
 async def move_release(date: str) -> dict:
     """Change the release date. Needs a key that can write."""
+    date = date.strip()
+    if date.splitlines() != [date]:  # empty, or more than one line
+        raise ToolError("date must be one line of text")
     async with mirabase() as client:
         _, old, version = await read_release(client)
         edit = {"old_text": f"Release date: {old}", "new_text": f"Release date: {date}"}

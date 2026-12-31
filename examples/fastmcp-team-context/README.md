@@ -14,7 +14,8 @@ reader's client ── reader's key ──┘   (has no key)  └── reader's
 ## Try it
 
 Requires Docker, `jq` and [uv](https://docs.astral.sh/uv/). From the repository root, start Mirabase and issue two keys
-for one new Space:
+for one new Space. The first start downloads a 610 MiB embedding model that this example does not need. To skip it, put
+`MIRABASE_EMBEDDING=hash` in `.env` in the repository root before you start:
 
 ```sh
 docker compose -f compose.quickstart.yml up -d --wait
@@ -45,6 +46,10 @@ uv run --locked fastmcp call "$TEAM" mira.files.write --auth "$WRITER_KEY" path=
   content="$(printf '# Lumen 2.0\n\nRelease date: Friday\n\n- [x] Changelog\n- [ ] Rollback test\n')"
 uv run --locked fastmcp call "$TEAM" move_release --auth "$WRITER_KEY" date=Monday
 ```
+
+If `/launch.md` already exists, Mirabase refuses the first command with `precondition_required`. To start again from
+Friday, run `release_status` and repeat the command with `if_match=` and the `version_id` it prints. That replaces the
+file and keeps the old version.
 
 The reader gets the new date and its version, and cannot change it:
 
@@ -115,6 +120,14 @@ codex mcp add team-context --url "$TEAM" --bearer-token-env-var READER_KEY
 Start Codex from a shell where `READER_KEY` is exported.
 
 ## Clean up
+
+If you connected an agent, remove its entry. `claude mcp add` saved the writer's key in Claude Code's configuration for
+the directory you ran it in, so run the first command there:
+
+```sh
+claude mcp remove team-context
+codex mcp remove team-context
+```
 
 Stop the server with Ctrl-C. `docker compose -f compose.quickstart.yml down -v`, from the repository root, deletes the
 starter with all its data. Then delete the two key files, `~/.config/mirabase/agent-release-writer.env` and
