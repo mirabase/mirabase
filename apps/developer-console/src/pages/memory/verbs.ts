@@ -35,8 +35,12 @@ export const mayRestore = (caps: Capabilities): boolean =>
   caps.granted.has("knowledge:write") && caps.granted.has("memory:confirm") && caps.spaceRole !== "viewer"
 
 const review = (decision: "confirm" | "reject") => async (items: readonly Memory[], ctx: VerbContext): Promise<void> => {
-  // One call per memory. The first failure ends the batch; the held call reports it and the page reads its rows again.
-  await forEachItem(items, ctx, (memory) => ctx.api.reviewMemory(memory.id, decision, ctx.keepalive === true ? { keepalive: true } : {}))
+  // One call per memory, each told as the server answers it. The first failure ends the batch; the held call reports it
+  // with what was done before, and the page reads its rows again.
+  await forEachItem(items, ctx, async (memory) => {
+    await ctx.api.reviewMemory(memory.id, decision, ctx.keepalive === true ? { keepalive: true } : {})
+    ctx.answered?.(memory.id)
+  })
   ctx.done({ changed: items.map((memory) => memory.id) })
 }
 

@@ -134,6 +134,11 @@ export function useBoard(api: Api, options: {
    * the memories standing (`filesUnread`). The file tree is not read.
    */
   readonly filesApart?: boolean
+  /**
+   * The Space of the page. The shell draws the page of another Space before the store has adopted it from the address,
+   * so what the store names is no answer to which lists to read.
+   */
+  readonly spaceId?: string | undefined
 } = {}): Board {
   const history = options.history === true
   const wantsKeys = options.keys !== false
@@ -144,7 +149,7 @@ export function useBoard(api: Api, options: {
   const shared = useSpaces(api)
   const spaces = shared.spaces ?? []
   // The remembered Space is known before the list arrives, so its kept copy can be drawn on the first frame.
-  const [spaceId, setSpaceId] = useState<string | undefined>(() => shared.current?.id ?? shared.currentId)
+  const [spaceId, setSpaceId] = useState<string | undefined>(() => options.spaceId ?? shared.current?.id ?? shared.currentId)
   const kept = spaceId === undefined ? undefined : keptBoards.get(keptKey(spaceId))
   const [snapshot, setSnapshot] = useState<Snapshot>(() => kept?.snapshot ?? EMPTY_SNAPSHOT)
   const [keys, setKeys] = useState<readonly ApiKey[]>(() => extrasOf()?.keys ?? [])
@@ -292,6 +297,16 @@ export function useBoard(api: Api, options: {
   }, [api, errorText, history, eager, wantsKeys, filesApart, replaced])
 
   useEffect(() => { void load(spaceId) }, [load])
+  const asked = options.spaceId
+  useEffect(() => {
+    if (asked === undefined || asked === shownSpace.current) return
+    if (!keptBoards.has(keptKey(asked))) {
+      setSpaceId(asked)
+      setSnapshot(EMPTY_SNAPSHOT)
+      setDenied(false)
+    }
+    void load(asked)
+  }, [asked])
   // Changing the filter must not restart the current list or discard its cursor.
   // A failure remains unread until an explicit retry, including across view switches.
   const fetching = useRef<Partial<Record<MemoryList, number>>>({})

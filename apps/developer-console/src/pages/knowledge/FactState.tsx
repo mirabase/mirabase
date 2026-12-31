@@ -3,6 +3,7 @@ import { useContext } from "react"
 import { useI18n } from "../../i18n.ts"
 import { undoHeld, type Settled } from "../../shell/held.ts"
 import { InRow } from "../../x/row-context.ts"
+import { decisionWord } from "../../x/decision.ts"
 import { StateMark } from "../../x/StateMark.tsx"
 import { cardState, decisionOf, type FactCard } from "./wall-model.ts"
 
@@ -20,7 +21,7 @@ export function FactState({ fact, settled }: { readonly fact: Pick<FactCard, "id
   }
   return (
     <span className="x-kn-decided">
-      {decided === "reject" ? <StateMark state="rejected" /> : t("x.status.confirmed")}
+      {decided === "reject" && settled?.state === "sent" ? <StateMark state="rejected" /> : t(decisionWord(settled) ?? "x.status.confirmed")}
       {settled?.state === "held" && (
         <button
           type="button" className="x-link" tabIndex={inRow ? -1 : 0}

@@ -341,7 +341,7 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
     state = <StateBlock tone="error" title={s("kn.failedRead")} action={<button type="button" className="x-button" onClick={() => { wall.retry(first.spec.id) }}>{t("common.retry")}</button>}>{errorText(first.data.error)}</StateBlock>
   } else if (shownGroups.length === 0 && allRead) {
     state = filtered
-      ? <StateBlock title={s("kn.noMatch")} action={<button type="button" className="x-button" onClick={clear}>{t("common.clearFilters")}</button>} />
+      ? <StateBlock title={(params.get("q") ?? "").trim() === "" ? s("kn.noMatch") : t("x.noMatchFor", { q: (params.get("q") ?? "").trim() })} action={<button type="button" className="x-button" onClick={clear}>{t("common.clearFilters")}</button>} />
       : <StateBlock title={s("kn.empty")} action={<a className="x-link" href={spaceHref("/files", space.id)} onClick={onLinkClick}>{s("kn.openFiles")}</a>} />
   } else {
     state = null

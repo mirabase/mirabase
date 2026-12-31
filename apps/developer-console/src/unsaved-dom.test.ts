@@ -27,6 +27,7 @@ for (const name of DOM_GLOBALS) {
 Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true })
 // `navigateTo` changes page with a bare `dispatchEvent(new PopStateEvent(...))`.
 Object.defineProperty(globalThis, "dispatchEvent", { value: window.dispatchEvent.bind(window), configurable: true })
+for (const name of ["addEventListener", "removeEventListener"] as const) Object.defineProperty(globalThis, name, { value: window[name].bind(window), configurable: true })
 Object.defineProperty(globalThis, "scrollTo", { value: () => undefined, configurable: true, writable: true })
 Object.defineProperty(globalThis, "PopStateEvent", { value: (window as unknown as Record<string, unknown>)["PopStateEvent"], configurable: true })
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -36,8 +37,8 @@ let createRoot: typeof import("react-dom/client").createRoot
 let i18n: I18n
 let writes: Writes
 let nav: typeof import("./nav.ts")
-let CONFIRM_GUARD_MS = 350
-let ui: typeof import("./ui.tsx")
+let drafts: typeof import("./drafts.ts")
+let LeaveQuestion: typeof import("./x/LeaveQuestion.tsx").LeaveQuestion
 
 before(async () => {
   ;({ createRoot } = await import("react-dom/client"))
@@ -45,8 +46,8 @@ before(async () => {
   i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
   writes = await server.ssrLoadModule("/src/file-writes.tsx") as Writes
   nav = await server.ssrLoadModule("/src/nav.ts") as typeof import("./nav.ts")
-  ui = await server.ssrLoadModule("/src/ui.tsx") as typeof import("./ui.tsx")
-  CONFIRM_GUARD_MS = ui.CONFIRM_GUARD_MS
+  drafts = await server.ssrLoadModule("/src/drafts.ts") as typeof import("./drafts.ts")
+  ;({ LeaveQuestion } = await server.ssrLoadModule("/src/x/LeaveQuestion.tsx") as typeof import("./x/LeaveQuestion.tsx"))
 })
 after(async () => {
   await server.close()
@@ -57,6 +58,8 @@ let root: Root | undefined
 beforeEach(() => {
   if (root !== undefined) act(() => { root?.unmount() })
   root = undefined
+  sessionStorage.clear()
+  drafts.bindDrafts("tnt:me")
   document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
 })
 
@@ -102,10 +105,14 @@ const editorTransport = (): Transport => ({
   fetch: async () => new Response("# Notes\n", { headers: { "content-type": "text/plain; charset=utf-8", etag: '"ver_1"', "x-mirabase-upstream-type": "text/markdown" } }),
 })
 
-async function openEditor(onClose: () => void): Promise<HTMLElement> {
-  const host = await mount("en", createElement(writes.TextEditor, {
-    transport: editorTransport(), spaceId: "spc_1", target: { kind: "edit", path: "/notes/a.md" }, onSaved: () => undefined, onClose,
-  }))
+const EDIT = { kind: "edit", path: "/notes/a.md" } as const
+const question = (host: HTMLElement) => host.querySelector('[data-testid="leave-question"]') as unknown as HTMLElement | null
+
+async function openEditor(onClose: () => void, transport: Transport = editorTransport()): Promise<HTMLElement> {
+  // Beside the place that asks, as in the inspector.
+  const host = await mount("en", createElement("div", null, createElement(writes.TextEditor, {
+    transport, spaceId: "spc_1", target: EDIT, onSaved: () => undefined, onClose,
+  }), createElement(LeaveQuestion)))
   for (let i = 0; i < 40 && (host.querySelector("textarea") as unknown as HTMLTextAreaElement | null)?.value !== "# Notes\n"; i += 1) await act(async () => { await pause(25) })
   return host
 }
@@ -120,35 +127,85 @@ test("the browser is asked before the tab closes only while the editor holds tex
   assert.equal(unloadAsks(), false, "the editor is gone, so is the question")
 })
 
-test("Close asks before it throws away unsaved text: Discard changes closes, anything else keeps the editor", async () => {
+test("Close asks before it throws away unsaved text: Discard closes, Keep editing keeps the text", async () => {
   let closed = 0
   const host = await openEditor(() => { closed += 1 })
   await click(button(host, "Close"))
   assert.equal(closed, 1, "a clean editor closes at once")
 
+  act(() => { root?.unmount() })
   const dirty = await openEditor(() => { closed += 1 })
   await type(dirty.querySelector("textarea") as unknown as HTMLTextAreaElement, "changed")
   await click(button(dirty, "Close"))
   assert.equal(closed, 1, "the first click only asks")
-  assert.ok(button(dirty, "Discard changes"))
-  await pause(CONFIRM_GUARD_MS + 20)
-  await click(button(dirty, "Discard changes"))
+  assert.match(question(dirty)?.textContent ?? "", /^Discard the changes to this file\?/u)
+  await click(button(dirty, "Keep editing"))
+  assert.equal((dirty.querySelector("textarea") as unknown as HTMLTextAreaElement).value, "changed")
+  await click(button(dirty, "Close"))
+  await click(button(dirty, "Discard"))
   assert.equal(closed, 2)
+  assert.equal(sessionStorage.length, 0, "the draft went with it")
+})
+
+test("a file that changed meanwhile: its text now stands beside the typed one, and nothing typed is lost", async () => {
+  let stored = { text: "# Notes\n", etag: '"ver_1"' }
+  const puts: string[] = []
+  const transport: Transport = {
+    baseUrl: "https://api.test",
+    fetch: async (_url, init) => {
+      if (init?.method !== "PUT") return new Response(stored.text, { headers: { "content-type": "text/markdown", etag: stored.etag } })
+      const match = new Headers(init.headers).get("if-match") ?? ""
+      puts.push(match)
+      if (match !== stored.etag) return new Response(JSON.stringify({ error: { code: "version_conflict", message: "no" } }), { status: 412, headers: { "content-type": "application/json" } })
+      stored = { text: new TextDecoder().decode(init.body as Uint8Array), etag: '"ver_3"' }
+      return new Response(JSON.stringify({ entry: { id: "ent_a" }, version_id: "ver_3", version_created: true }), { headers: { "content-type": "application/json", etag: '"ver_3"' } })
+    },
+  }
+  const host = await openEditor(() => undefined, transport)
+  const box = () => host.querySelector("textarea") as unknown as HTMLTextAreaElement
+  await type(box(), "mine")
+  stored = { text: "theirs", etag: '"ver_2"' }
+  await click(button(host, "Save"))
+  for (let i = 0; i < 40 && host.querySelector('[data-testid="current-text"]') === null; i += 1) await act(async () => { await pause(25) })
+  assert.match(host.querySelector('[data-testid="current-text"]')?.textContent ?? "", /^Current.*theirs$/u)
+  assert.equal(box().value, "mine")
+  await click(button(host, "Save again"))
+  for (let i = 0; i < 40 && stored.etag !== '"ver_3"'; i += 1) await act(async () => { await pause(25) })
+  await act(async () => { await pause(25) })
+  assert.equal(stored.text, "mine")
+  assert.deepEqual(puts, ['"ver_1"', '"ver_2"'], "the second save names the version the person has seen")
+  assert.equal(host.querySelector('[data-testid="current-text"]'), null)
+  assert.equal(sessionStorage.length, 0)
+})
+
+test("a save that finds no server keeps the text, on the screen and through a reload of the tab", async () => {
+  const read = editorTransport()
+  const transport: Transport = { ...read, fetch: (url, init) => (init?.method === "PUT" ? Promise.reject(new TypeError("offline")) : read.fetch(url, init)) }
+  const host = await openEditor(() => undefined, transport)
+  await type(host.querySelector("textarea") as unknown as HTMLTextAreaElement, "written on a train")
+  await click(button(host, "Save"))
+  await act(async () => { await pause(25) })
+  assert.match(host.querySelector('.editor-actions [role="alert"]')?.textContent ?? "", /^Not saved\. Your text is still here\./u)
+  assert.equal((host.querySelector("textarea") as unknown as HTMLTextAreaElement).value, "written on a train")
+  act(() => { root?.unmount() })
+  const again = await mount("en", createElement(writes.TextEditor, { transport: read, spaceId: "spc_1", target: EDIT, onSaved: () => undefined, onClose: () => undefined }))
+  for (let i = 0; i < 40 && again.querySelector("textarea") === null; i += 1) await act(async () => { await pause(25) })
+  assert.equal((again.querySelector("textarea") as unknown as HTMLTextAreaElement).value, "written on a train")
 })
 
 // Uploads in flight: the dock asks the browser itself (`file-writes-dom.test.ts`).
 
-test("changing page inside the console asks first when work would be lost, and stays put on No", async () => {
+test("changing page inside the console asks first, names the page, and stays put on Keep editing", async () => {
   const host = await openEditor(() => undefined)
   const here = location.pathname
   await type(host.querySelector("textarea") as unknown as HTMLTextAreaElement, "changed")
-  const asked = answerConfirm(false)
-  nav.navigateTo("/memory")
-  assert.equal(asked.length, 1)
-  assert.match(asked[0] ?? "", /unsaved|lose/iu)
+  await act(async () => { nav.navigateTo("/memory") })
+  assert.match(question(host)?.textContent ?? "", /^Discard the changes to this file and open Memory\?/u)
   assert.equal(location.pathname, here, "the address did not change")
-  answerConfirm(true)
-  nav.navigateTo("/memory")
+  await click(button(host, "Keep editing"))
+  assert.equal(location.pathname, here)
+  await act(async () => { nav.navigateTo("/memory") })
+  await click(button(host, "Discard and open"))
   assert.equal(location.pathname, "/memory")
 })
 

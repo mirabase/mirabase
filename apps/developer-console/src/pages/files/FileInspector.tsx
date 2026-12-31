@@ -11,6 +11,7 @@
  * pressed: what is read per file is kept under the file's id (`useOf`) instead of being reset by a remount. Every
  * write goes to the Space of the file itself, which may not be the Space of the address.
  */
+import { LeaveQuestion } from "../../x/LeaveQuestion.tsx"
 import { edition } from "#edition"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
@@ -22,20 +23,21 @@ import { isKeyOnly, knowledgeApi, type Dossier, type ListedVersion } from "../..
 import { historyOfDossier, historyOfVersionList, historySteps, writerOf, type FileHistoryData } from "../../layers/file-history.ts"
 import { failureLead, failureReasonText } from "../../processing.ts"
 import { queryText } from "../../routes.ts"
+import { useLiveState, type LiveState } from "../../live.ts"
 import { notify } from "../../shell/notice-store.ts"
 import type { Entry } from "../../space-data.ts"
 import { formatBytes } from "../../snippets.ts"
 import { formatDateTime } from "../../time.ts"
 import { isEditable } from "../../text-edit.ts"
 import { Skeleton, useErrorText } from "../../ui.tsx"
-import { folderOf, isWithin, joinPath } from "../../upload.ts"
+import { folderOf, isWithin, joinPath, type Transport } from "../../upload.ts"
 import { Inspector } from "../../x/Inspector.tsx"
-import { onLinkClick, useOpen, type OpenRef } from "../../x/open.ts"
+import { hrefOf, onLinkClick, useOpen, type OpenRef } from "../../x/open.ts"
 import { opensEntry, type VerbSet } from "../../x/registry.ts"
 import { StageMeter } from "../../x/StageMeter.tsx"
 import type { TabItem } from "../../x/Tabs.tsx"
 import type { Capabilities, PageProps } from "../../x/types.ts"
-import { ContentTab, type VersionRef } from "./ContentTab.tsx"
+import { ContentTab, heldOf, versionOf, type HeldVersion, type VersionRef } from "./ContentTab.tsx"
 import { folderReason, iconOfRow, nameReason, PathForm } from "./FileList.tsx"
 import { crumbOf, folderPath, folderText, nameOf } from "./files-model.ts"
 import { HistoryTab } from "./HistoryTab.tsx"
@@ -94,22 +96,76 @@ function useOf<T>(id: string, initial: T): readonly [T, (next: T | ((now: T) => 
 const STEP = { readable: 1, searchable: 2, indexed: 3, failed: 0 } as const
 const STATE_KEY = { readable: "proc.parsing", searchable: "proc.searchable", indexed: "proc.ready", failed: "proc.failed" } as const
 
+/** An Entry read by id and the one the list holds: the one written later, else changed later, else the list's. */
+function laterOf(listed: Entry | undefined, read: Entry | undefined): Entry | undefined {
+  if (listed === undefined || read === undefined) return listed ?? read
+  const time = (text: string | undefined): number => Date.parse(text ?? "") || 0
+  const by = time(read.file?.modified_at) - time(listed.file?.modified_at) || time(read.updated_at) - time(listed.updated_at)
+  return by > 0 ? read : listed
+}
+
 /**
- * The versions as the tabs number them, newest first: the newest is `v<total>`. The current one is the version written
- * at the moment the file itself names (`file.modified_at`). `marked`: the list says which versions are only proposals,
- * so the newest of the others may stand in where no moment matches; without the marks nothing is guessed.
+ * The versions as the tabs number them, newest first: the newest is `v<total>`. The current one is the version the file
+ * itself names (`held`). `marked`: the list says which versions are only proposals, so where the file names no version
+ * the newest of the others may stand in; without the marks nothing is guessed. A list and a file read at different
+ * times name no current version: `settled` is false while the file is behind the list, and a list behind the file
+ * does not hold its version.
  */
-export function versionRefs(history: FileHistoryData | undefined, modifiedAt: string | undefined, marked: boolean): readonly VersionRef[] {
+export function versionRefs(history: FileHistoryData | undefined, held: HeldVersion, marked: boolean, settled = true): readonly VersionRef[] {
   if (history === undefined) return []
-  const newest = [...history.versions].sort((a, b) => b.written_at.localeCompare(a.written_at))
-  const standing = newest.filter((version) => version.proposal === undefined)
-  const written = modifiedAt === undefined ? Number.NaN : Date.parse(modifiedAt)
-  const current = standing.find((version) => Date.parse(version.written_at) === written) ?? (marked ? standing[0] : undefined)
-  return newest.map((version, index) => ({
+  const refs = [...history.versions].sort((a, b) => b.written_at.localeCompare(a.written_at)).map((version, index): VersionRef => ({
     id: version.version_id, n: Math.max(1, history.total - index), at: version.written_at,
-    ...(version === current ? { current: true as const } : {}),
     ...(version.proposal === undefined ? {} : { proposal: version.proposal.status }),
   }))
+  if (!settled) return refs
+  const current = versionOf(refs, held) ?? (marked && held.id === undefined ? standIn(refs, held.at) : undefined)
+  return refs.map((ref) => (ref === current ? { ...ref, current: true as const } : ref))
+}
+
+function standIn(refs: readonly VersionRef[], at: string | undefined): VersionRef | undefined {
+  const written = Date.parse(at ?? "")
+  const standing = refs.find((ref) => ref.proposal === undefined)
+  const covers = refs[0] !== undefined && Date.parse(refs[0].at) >= written && standing !== undefined && Date.parse(standing.at) <= written
+  return Number.isNaN(written) || covers ? standing : undefined
+}
+
+/** The newest listed version that is not known to be a proposal, where it was written after the file was read. */
+export function versionAhead(history: FileHistoryData | undefined, held: HeldVersion): string | undefined {
+  const refs = versionRefs(history, held, false, false)
+  const newest = refs.find((ref) => ref.proposal === undefined)
+  const own = versionOf(refs, held)
+  if (newest === undefined || newest.id === own?.id) return undefined
+  // An item without a path says which version it has, not when that was written: the list does.
+  const written = Date.parse(held.at ?? own?.at ?? "")
+  return Date.parse(newest.at) > written || (Number.isNaN(written) && held.id !== undefined) ? newest.id : undefined
+}
+
+/**
+ * The editor of a file. It keeps the path it was opened with, so a file that changes meanwhile does not load over what
+ * was typed; a version written since the editor read the file opens in a tab of its own.
+ */
+function FileEditor({ transport, spaceId, path: opened, versions, href, onSaved, onClose }: {
+  readonly transport: Transport
+  readonly spaceId: string
+  readonly path: string
+  readonly versions: readonly VersionRef[]
+  readonly href: string
+  readonly onSaved: (path: string) => void
+  readonly onClose: () => void
+}) {
+  const s = useStrings(FILES_STRINGS)
+  const [path] = useState(opened)
+  const target = useMemo(() => ({ kind: "edit" as const, path }), [path])
+  const [base, setBase] = useState("")
+  const at = versions.findIndex((version) => `"${version.id}"` === base)
+  const current = versions.findIndex((version) => version.current === true)
+  const newer = current >= 0 && current < at ? versions[current] : undefined
+  return (
+    <div className="x-f-editor">
+      {newer !== undefined && <p className="x-f-note" role="status"><a className="x-link" href={href} target="_blank" rel="noreferrer">{s("f.hist.viewOf", { n: newer.n })}</a></p>}
+      <TextEditor transport={transport} spaceId={spaceId} target={target} onBase={setBase} onSaved={(_receipt, saved) => { onSaved(saved) }} onClose={onClose} />
+    </div>
+  )
 }
 
 type FileInspectorProps = PageProps & {
@@ -117,7 +173,7 @@ type FileInspectorProps = PageProps & {
   readonly openRef: OpenRef
   /** The file as the list has it; `undefined` when the list does not hold it (a deep link). */
   readonly entry: Entry | undefined
-  /** Goes up when a verb of the page changed this file: one read by id is read again. */
+  /** Goes up when this file changed and the list may not say so: it is read by id again. */
   readonly changes?: number
   /** Told the file this inspector read by id, so the page's verbs act on it. */
   readonly onEntry: (entry: Entry | undefined) => void
@@ -126,7 +182,8 @@ type FileInspectorProps = PageProps & {
   readonly mapped: boolean
   readonly onStep: (dir: -1 | 1) => void
   readonly onLearned: (list: { readonly fileId: string; readonly name: string; readonly refs: readonly LearnedRef[] }) => void
-  readonly onChanged: () => void
+  /** The list is behind: all of it, or what a change of this path can have changed. */
+  readonly onChanged: (path?: string) => void
   readonly keep: URLSearchParams
 }
 
@@ -141,17 +198,51 @@ export function FileInspector(p: FileInspectorProps) {
   const [read, setRead] = useOf<EntryRead>(id, NOT_READ)
   const [turn, setTurn] = useOf(id, 0)
   const listed = p.entry
+  const listedNow = useRef(listed)
+  listedNow.current = listed
+  // The version the list of versions holds and the file read here does not know, and the last one the engine was asked about.
+  const ahead = useRef<string | undefined>(undefined)
+  const [asked, setAsked] = useOf<string | undefined>(id, undefined)
+  const listFollows = useRef(false)
+  const readAgain = useCallback(() => { listFollows.current = true; setTurn((value) => value + 1) }, [setTurn])
+  const seenChanges = useRef(p.changes)
+  useEffect(() => {
+    if (seenChanges.current === p.changes) return
+    seenChanges.current = p.changes
+    setTurn((value) => value + 1)
+  }, [p.changes, setTurn])
   useEffect(() => {
     if (listed !== undefined && turn === 0) return
     let live = true
+    const about = ahead.current
     setRead((now) => (now.state === "ready" ? now : { state: "loading" }))
     api.entry(id).then(
-      (entry) => { if (live) { setRead({ state: "ready", entry }); p.onEntry(entry) } },
-      (error: unknown) => { if (live) setRead({ state: "error", error }) },
+      (entry) => {
+        if (!live) return
+        setRead({ state: "ready", entry })
+        setAsked(about)
+        p.onEntry(entry)
+        const tellList = listFollows.current
+        listFollows.current = false
+        if (tellList && listedNow.current !== undefined && laterOf(listedNow.current, entry) === entry) p.onChanged(entry.file?.path)
+      },
+      (error: unknown) => {
+        // A file in view stays in view when it could not be read again; one that is gone does not.
+        const gone = error instanceof ApiError && (error.status === 403 || error.status === 404)
+        if (live) setRead((now) => (now.entry !== undefined && !gone ? now : { state: "error", error }))
+      },
     )
     return () => { live = false }
-  }, [api, id, listed === undefined, turn, p.changes])
-  const entry = listed ?? read.entry
+  }, [api, id, listed === undefined, turn])
+  const entry = laterOf(listed, read.entry)
+  // Without the change feed nothing told this tab what happened while it was in the background.
+  const feed = useRef<LiveState | undefined>(undefined)
+  feed.current = useLiveState()
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible" && feed.current !== "on") readAgain() }
+    document.addEventListener("visibilitychange", back)
+    return () => { document.removeEventListener("visibilitychange", back) }
+  }, [readAgain])
 
   // ---- The dossier: versions, counts, usage. One read. ----
   const [dossier, setDossier] = useOf<DossierRead>(id, NO_DOSSIER)
@@ -230,10 +321,17 @@ export function FileInspector(p: FileInspectorProps) {
     listedVersions.data !== undefined ? historyOfVersionList(listedVersions.data, listedVersions.more === true, dossier.value)
       : !opens || listRefused ? told : undefined
   ), [dossier.value, told, listedVersions, opens, listRefused])
-  const modifiedAt = entry?.file?.modified_at
-  const versions = useMemo(() => versionRefs(history, modifiedAt, marked), [history, modifiedAt, marked])
+  const { id: heldId, at: heldAt } = heldOf(entry)
+  // A version written after the file was read: the engine says which one is current, once per version. It may be the
+  // older one still.
+  const newest = entry === undefined ? undefined : versionAhead(history ?? told, { id: heldId, at: heldAt })
+  ahead.current = newest
+  const settled = newest === undefined || newest === asked
+  useEffect(() => { if (!settled) readAgain() }, [newest, readAgain])
+  const versions = useMemo(() => versionRefs(history, { id: heldId, at: heldAt }, marked, settled), [history, heldId, heldAt, marked, settled])
   const reload = useCallback(() => { setDossierTurn((value) => value + 1); setVersionsTurn((value) => value + 1); setTurn((value) => value + 1); p.onChanged() }, [p.onChanged, setDossierTurn, setTurn])
   const verbs = p.verbs
+  const transport = useMemo<Transport>(() => ({ baseUrl: api.baseUrl, fetch: api.fetch }), [api])
 
   const base = { kind: "file" as const, id, ...(openRef.from === undefined ? {} : { from: openRef.from }) }
   const leaveForm = () => { step({ ...base, tab }) }
@@ -243,8 +341,27 @@ export function FileInspector(p: FileInspectorProps) {
     return verb !== undefined && p.verbs.reasonOf(verb) === undefined
   }
   const wanted = openRef.do === "edit" || openRef.do === "rename" || openRef.do === "move" ? openRef.do : undefined
-  const refusedForm = wanted !== undefined && entry !== undefined && p.verbs.items.some((item) => item.id === entry.id) && !may(wanted)
+  // Once open, the editor stays until the person closes it: what others do to the file (its deletion, a version it could
+  // not open) does not take away what was typed. The save says what became of the file.
+  const editing = useRef<Entry | undefined>(undefined)
+  if (wanted !== "edit" || editing.current?.id !== id) editing.current = undefined
+  if (wanted === "edit" && entry !== undefined && entry.file !== null && isEditable(entry.file) && may("edit")) editing.current = entry
+  const edited = editing.current
+  const refusedForm = wanted !== undefined && p.verbs.ready && edited === undefined && entry !== undefined && p.verbs.items.some((item) => item.id === entry.id) && !may(wanted)
   useEffect(() => { if (refusedForm) step({ ...base, tab }) }, [refusedForm])
+
+  // ---- The editor takes the whole width ----
+  if (edited !== undefined) {
+    const at = edited.file?.path ?? ""
+    return (
+      <Inspector<Entry> icon={iconOfRow({ kind: "file", entry: edited })} title={nameOf(edited)} crumb={crumbOf(at)} full>
+        <FileEditor
+          key={id} transport={transport} spaceId={edited.space_id} path={at} versions={versions} href={hrefOf("/files", { kind: "file", id, tab: "content" }, keep)}
+          onSaved={(saved) => { notify({ text: s("f.saved", { path: saved }) }); reload() }} onClose={leaveForm}
+        />
+      </Inspector>
+    )
+  }
 
   // ---- No file ----
   if (entry === undefined) {
@@ -263,30 +380,15 @@ export function FileInspector(p: FileInspectorProps) {
   const file = entry.file
   const name = nameOf(entry)
   const path = file?.path ?? ""
-  const transport = { baseUrl: api.baseUrl, fetch: api.fetch }
   // Writes go to the file's own Space.
   const spaceId = entry.space_id
   const crumb = file === null ? undefined : crumbOf(path)
   const icon = iconOfRow({ kind: "file", entry })
 
-  // ---- The editor takes the whole width ----
-  if (wanted === "edit" && may("edit") && file !== null && isEditable(file)) {
-    return (
-      <Inspector<Entry> icon={icon} title={name} crumb={crumb} full>
-        <div className="x-f-editor" key={id}>
-          <TextEditor
-            transport={transport} spaceId={spaceId} target={{ kind: "edit", path }}
-            onSaved={(_receipt, saved) => { notify({ text: s("f.saved", { path: saved }) }); reload() }} onClose={leaveForm}
-          />
-        </div>
-      </Inspector>
-    )
-  }
-
   const state = entry.knowledge.state
   // The line speaks of the current version: a newer proposal has not changed the file.
   const known = history ?? told
-  const standing = (history === undefined ? versionRefs(told, modifiedAt, false) : versions).find((version) => version.current === true)
+  const standing = (history === undefined ? versionRefs(told, { id: heldId, at: heldAt }, false, settled) : versions).find((version) => version.current === true)
   const last = known === undefined || standing === undefined ? undefined : historySteps(known.versions).find((step) => step.version.version_id === standing.id)
   const who = last === undefined ? undefined : whoText(last.by, last.clientCode ?? last.version.written_by?.client_name ?? last.version.client_name ?? undefined, language)
   const changed = formatDateTime(file?.modified_at ?? entry.updated_at, language)
@@ -386,6 +488,7 @@ export function NewFile({ api, spaceId, folder, onSaved, onClose }: {
           transport={{ baseUrl: api.baseUrl, fetch: api.fetch }} spaceId={spaceId} target={{ kind: "new", folder }}
           onSaved={(receipt, path) => { notify({ text: s("f.saved", { path }) }); onSaved(receipt.proposal ? undefined : receipt.entryId) }} onClose={onClose}
         />
+        <LeaveQuestion />
       </div>
     </section>
   )

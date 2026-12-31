@@ -38,7 +38,11 @@ export function processorLabel(label: string, language: Language): string {
   return lookup(language, `kn.proc.${processorParts(label).name}`, processorParts(label).name)
 }
 
-export function Versions({ storedBy }: { readonly storedBy: DossierData["stored_by"] }) {
+/**
+ * `current`: the version the dossier describes. The newest one listed is the current one only where it is that version:
+ * else it is a proposal or still in processing, which the dossier does not tell apart, and none is called current.
+ */
+export function Versions({ storedBy, current }: { readonly storedBy: DossierData["stored_by"]; readonly current: string }) {
   const { t, language } = useI18n()
   const { lookupL } = useLayerText()
   return (
@@ -51,7 +55,7 @@ export function Versions({ storedBy }: { readonly storedBy: DossierData["stored_
             <li key={version.version_id}>
               <p className="kn-d-line">
                 <strong>{plainKeyName(version.key_name) ?? client ?? t("kn.d.unattributed")}</strong>
-                {index === 0 && <span className="kn-tag">{t("kn.d.currentVersion")}</span>}
+                {index === 0 && version.version_id === current && <span className="kn-tag">{t("kn.d.currentVersion")}</span>}
                 <span className="kn-tag kn-tag-quiet">{lookupL(`fh.op.${version.operation}`, lookup(language, `kn.op.${version.operation}`, version.operation))}</span>
               </p>
               <p className="small muted kn-d-meta">
@@ -301,7 +305,7 @@ export function DossierView({ dossier, onOpen }: { readonly dossier: DossierData
       <p className="kn-drawer-kind">{t("kn.dossier.title")}</p>
       <h3 className="kn-drawer-title" tabIndex={-1}>{dossier.metadata.title}</h3>
       {dossier.metadata.path !== undefined && <p className="small muted kn-break"><code>{dossier.metadata.path}</code></p>}
-      <Versions storedBy={dossier.stored_by} />
+      <Versions storedBy={dossier.stored_by} current={dossier.version_id} />
       <Meta meta={dossier.metadata} />
       <Processing processing={dossier.processing} />
       <Time time={dossier.time} />

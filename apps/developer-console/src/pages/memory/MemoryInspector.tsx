@@ -8,7 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { ApiError, type Api } from "../../api.ts"
 import { kindLabel } from "../../board.tsx"
-import { useI18n, useStrings, type MessageKey } from "../../i18n.ts"
+import { dropDraft, readDraft, writeDraft } from "../../drafts.ts"
+import { sentenceGap, useI18n, useStrings, type MessageKey } from "../../i18n.ts"
 import {
   isUnavailable, knowledgeApi, MEMORY_LINKING_FEATURE, MEMORY_PROFILE_FEATURE, PROFILE_SECTIONS,
   type Evidence, type Profile, type RelatedMemory,
@@ -19,11 +20,14 @@ import { notify } from "../../shell/notice-store.ts"
 import { sourceIds, type Entry, type Memory } from "../../space-data.ts"
 import { formatDateTime, formatShortDate } from "../../time.ts"
 import { Skeleton, StateBlock, useErrorText } from "../../ui.tsx"
+import { useUnsavedWork } from "../../unsaved.ts"
+import { useDraft } from "../../use-draft.ts"
 import { CameFrom as CameFromFile } from "../../x/CameFrom.tsx"
 import { isComposing } from "../../x/composing.ts"
-import { couldNot } from "../../x/errors.ts"
+import { decisionWord } from "../../x/decision.ts"
+import { reasonOfError } from "../../x/errors.ts"
 import { Inspector, useMayLeave } from "../../x/Inspector.tsx"
-import { hrefOf, onLinkClick, useAddress, useOpen } from "../../x/open.ts"
+import { followLink, hrefOf, onLinkClick, readOpen, recordHref, useAddress, useOpen } from "../../x/open.ts"
 import { opensEntry, useVerbs, type VerbScope } from "../../x/registry.ts"
 import { StateMark, type MarkState } from "../../x/StateMark.tsx"
 import type { Capabilities, PageProps, RecordInspectorProps, VerbChange } from "../../x/types.ts"
@@ -64,7 +68,9 @@ function useRead<T>(key: string | undefined, load: () => Promise<T>): readonly [
       (value) => { if (live) setRead({ key, read: { state: "ready", value } }) },
       (error: unknown) => {
         if (!live) return
-        setRead({ key, read: error instanceof ApiError && error.status === 404 ? { state: "gone" } : { state: "failed", message: errorText(error) } })
+        const failed: Read<T> = error instanceof ApiError && error.status === 404 ? { state: "gone" } : { state: "failed", message: errorText(error) }
+        // Read again behind what is shown: a refusal does not take it, or a form with typed text, off the screen.
+        setRead((now) => (failed.state === "failed" && now?.key === key && now.read.state === "ready" ? now : { key, read: failed }))
       },
     )
     return () => { live = false }
@@ -207,35 +213,54 @@ function History({ memory }: { readonly memory: Memory }) {
   )
 }
 
-/** The Correct form (`do=correct`): the corrected text is held for 8 s like a decision; `⌘Enter` saves, Esc cancels. */
-function CorrectForm({ api, memory, onDone, onFailed }: {
+/**
+ * The Correct form (`do=correct`): the corrected text is held for 8 s like a decision; `⌘Enter` saves, Esc cancels. What
+ * is typed is kept as a draft until the server has taken it, so a refused save opens this form again with the same text.
+ * When the memory changed after the typing began, its text now stands above the typed one.
+ */
+function CorrectForm({ api, memory, spaceId, refused, onSaving, onDone, onFailed }: {
   readonly api: Api
   readonly memory: Memory
+  readonly spaceId: string | undefined
+  /** Why the last save was refused. */
+  readonly refused: string | undefined
+  /** A save begins: what the last one said is over. */
+  readonly onSaving: () => void
   /** Leaves the form. With unsaved text the inspector asks first, so the form may still be there afterwards. */
   readonly onDone: () => void
-  /** The held correction was refused: the record is as it was. */
-  readonly onFailed: () => void
+  /** The held correction was refused: the record is as it was, and the text is kept. */
+  readonly onFailed: (error: unknown) => void
 }) {
   const s = useStrings(MEMORY_STRINGS)
-  const { t, language } = useI18n()
-  const [text, setText] = useState(memory.text)
+  const { t } = useI18n()
+  const [draft] = useState(() => readDraft("correct", spaceId, memory.id))
+  const [text, setText] = useState(draft?.text ?? memory.text)
+  /** The text of the memory that was typed over. */
+  const [base, setBase] = useState(draft?.base ?? memory.text)
   const field = useRef<HTMLTextAreaElement>(null)
   const saved = useRef(false)
   const next = text.trim()
-  const changed = next !== "" && next !== memory.text.trim()
-  useMayLeave(() => !saved.current && text.trim() !== memory.text.trim())
+  const typed = text.trim() !== memory.text.trim()
+  const changed = next !== "" && typed
+  const moved = typed && base.trim() !== memory.text.trim()
+  const drop = useDraft("correct", spaceId, memory.id, typed ? { text, base } : undefined)
+  useMayLeave(() => !saved.current && typed, "correction", drop)
+  useUnsavedWork(typed)
   useEffect(() => { field.current?.focus() }, [])
   const save = () => {
     if (!changed) return
-    // Before the form leaves: saved text is not unsaved text.
+    // Before the form leaves: saved text is not unsaved text. The draft stays until the server has answered.
     saved.current = true
+    writeDraft("correct", spaceId, memory.id, { text, base: memory.text })
+    setBase(memory.text)
+    onSaving()
     hold({
-      id: `memory:${memory.id}`, label: s("settled.corrected"), ids: [memory.id], verb: "correct", newText: next,
-      send: (how) => api.correctMemory(memory.id, next, how).then(() => undefined),
-      failed: (error) => {
-        notify({ tone: "bad", text: couldNot(t("verb.correct"), error, t, language) })
-        onFailed()
+      id: `memory:${memory.id}`, label: t("verb.correct"), ids: [memory.id], verb: "correct", newText: next,
+      send: async (how) => {
+        await api.correctMemory(memory.id, next, how)
+        dropDraft("correct", spaceId, memory.id)
       },
+      failed: onFailed,
     })
     onDone()
   }
@@ -250,13 +275,52 @@ function CorrectForm({ api, memory, onDone, onFailed }: {
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onDone() }
       }}
     >
-      <label className="x-mem-label" htmlFor="x-mem-correct">{s("correct.label")}</label>
-      <textarea ref={field} id="x-mem-correct" rows={5} maxLength={4000} value={text} onChange={(event) => { setText(event.target.value) }} />
+      {refused !== undefined && <p id="x-mem-correct-error" className="x-mem-error" role="alert">{refused}</p>}
+      {moved && (
+        <div className="x-mem-now" data-testid="current-text">
+          <p className="x-mem-label">{t("draft.current")}</p>
+          <p className="x-mem-now-text">{memory.text}</p>
+        </div>
+      )}
+      <label className="x-mem-label" htmlFor="x-mem-correct">{moved ? t("draft.yours") : s("correct.label")}</label>
+      <textarea
+        ref={field} id="x-mem-correct" rows={5} maxLength={4000} value={text} aria-describedby={refused === undefined ? undefined : "x-mem-correct-error"}
+        onChange={(event) => { setText(event.target.value) }}
+      />
       <div className="x-mem-form-foot">
-        <button type="submit" className="x-button" data-primary="true" disabled={!changed}>{s("correct.save")}</button>
+        <button type="submit" className="x-button" data-primary="true" disabled={!changed}>{moved || refused !== undefined ? t("draft.again") : s("correct.save")}</button>
         <button type="button" className="x-button" onClick={onDone}>{t("common.cancel")}</button>
       </div>
     </form>
+  )
+}
+
+/**
+ * A correction that was typed and refused, on a memory that takes no correction any more (replaced, rejected or
+ * forgotten meanwhile): the text is shown, and where a newer memory took over it can be saved over that one.
+ */
+function KeptText({ memory, id, spaceId, refused, onMove }: { readonly refused: string | undefined; readonly memory: Memory | undefined; readonly id: string; readonly spaceId: string | undefined; readonly onMove: (id: string) => void }) {
+  const { t } = useI18n()
+  const [draft, setDraft] = useState(() => readDraft("correct", spaceId, id))
+  // A correction sent as the tab went away may well be saved: then the memory that took over says the same.
+  if (draft === undefined || draft.text.trim() === memory?.text.trim() || draft.text.trim() === memory?.replaced_by?.text.trim()) return null
+  const newer = memory?.replaced_by?.id
+  return (
+    <div className="x-mem-kept" data-testid="kept-text">
+      {refused !== undefined && <p className="x-mem-error" role="alert">{refused}</p>}
+      <p className="x-mem-label">{t("draft.yours")}</p>
+      <p className="x-mem-now-text">{draft.text}</p>
+      <div className="x-mem-form-foot">
+        {newer !== undefined && (
+          <button type="button" className="x-button" onClick={() => {
+            writeDraft("correct", spaceId, newer, draft)
+            dropDraft("correct", spaceId, id)
+            onMove(newer)
+          }}>{t("draft.again")}</button>
+        )}
+        <button type="button" className="x-button" data-danger="true" onClick={() => { dropDraft("correct", spaceId, id); setDraft(undefined) }}>{t("x.discard")}</button>
+      </div>
+    </div>
   )
 }
 
@@ -265,6 +329,8 @@ export function MemoryInspector({ api, session, space, features, id, parent, onS
   const { t, language } = useI18n()
   const { ref, step, close } = useOpen()
   const [read, again] = useRead<Memory>(id, () => api.memory(id))
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const memory = read?.state === "ready" ? read.value : undefined
   const caps = useCaps(api, session, space)
   const told = useRef(onChanged)
@@ -302,27 +368,47 @@ export function MemoryInspector({ api, session, space, features, id, parent, onS
   const items = useMemo(() => (memory === undefined || settled !== undefined ? [] : [memory]), [memory, settled])
   const verbs = useVerbs<Memory>("memory", items, scope)
   const correcting = ref?.do === "correct" && memory !== undefined && verbs.menu.some((verb) => verb.id === "correct" && verbs.reasonOf(verb) === undefined)
+  const home = memory?.space_id ?? space?.id
+  const [refused, setRefused] = useState<{ readonly id: string; readonly message: string } | undefined>(undefined)
+  const onFailed = (error: unknown) => {
+    const message = `${t("draft.kept")}${sentenceGap(language)}${reasonOfError(error, t, language)}`
+    setRefused({ id, message })
+    again()
+    // Still on this memory and nothing else is open: the form comes back with the text. Elsewhere a notice leads to it.
+    const now = readOpen(new URLSearchParams(location.search))
+    if (mounted.current && now?.kind === "memory" && now.id === id && now.do === undefined) { step({ ...now, do: "correct" }); return }
+    notify({ tone: "bad", text: message, action: { label: t("x.open"), run: () => { followLink(recordHref({ kind: "memory", id, do: "correct" }, home)) } } })
+  }
   const leaveForm = () => { if (ref !== undefined) { const { do: _do, ...rest } = ref; step(rest) } }
   const life = memory === undefined ? undefined : lifeStateOf(memory)
   const readOnly = caps.known && caps.spaceRole === "viewer"
+
+  // Typed over a memory that no longer takes a correction: the text is still shown.
+  const stranded = memory !== undefined && settled === undefined && verbs.ready && !verbs.menu.some((verb) => verb.id === "correct")
 
   let body: ReactNode
   if (read === undefined || read.state === "reading") {
     body = <div className="x-mem-pending" aria-busy="true"><Skeleton width="92%" height={16} /><Skeleton width="64%" height={16} /><Skeleton width="40%" height={10} /></div>
   } else if (read.state === "gone") {
-    body = <StateBlock title={s("notFound")} />
+    body = <><KeptText key={id} refused={refused?.id === id ? refused.message : undefined} memory={undefined} id={id} spaceId={home} onMove={() => undefined} /><StateBlock title={s("notFound")} /></>
   } else if (read.state === "failed") {
     body = <StateBlock tone="error" title={s("readFailed")} action={<button type="button" className="x-button" onClick={again}>{t("common.retry")}</button>}>{read.message}</StateBlock>
   } else if (memory !== undefined && life !== undefined) {
     const since = memory.valid_from ?? memory.created_at
-    body = correcting ? <CorrectForm key={memory.id} api={api} memory={memory} onDone={leaveForm} onFailed={again} /> : (
+    body = correcting ? (
+      <CorrectForm
+        key={memory.id} api={api} memory={memory} spaceId={home} refused={refused?.id === id ? refused.message : undefined}
+        onSaving={() => { setRefused(undefined) }} onDone={leaveForm} onFailed={onFailed}
+      />
+    ) : (
       <>
+        {stranded && <KeptText key={id} refused={refused?.id === id ? refused.message : undefined} memory={memory} id={id} spaceId={home} onMove={(newer) => { step({ kind: "memory", id: newer, do: "correct" }) }} />}
         {/* A correction shows its new text, which Undo takes back; a confirmed or rejected memory its own, struck through. */}
         <p className="x-mem-text" data-mark={settled?.verb === "reject" ? "settled" : undefined}>{settled?.newText ?? memory.text}</p>
         <p className="x-mem-state">
           {settled !== undefined ? (
             <>
-              <span>{settled.verb === "confirm" ? t("x.status.confirmed") : settled.verb === "reject" ? t("status.rejected") : s("settled.corrected")}</span>
+              <span>{t(decisionWord(settled) ?? "x.status.toReview")}</span>
               {settled.state === "held" && <button type="button" className="x-link" onClick={() => { undoHeld(id) }}>{t("x.undo")}</button>}
             </>
           ) : (

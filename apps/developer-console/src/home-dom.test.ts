@@ -341,11 +341,11 @@ test("a decision that is held brings the next question and says so in the bar; U
   assert.equal(question(host).dataset["question"], "memory:m2")
   assert.equal(document.activeElement === (question(host) as unknown as Element), true, "whoever answered is on the next question")
   const note = host.querySelector('[data-testid="home-bar-note"]')
-  assert.match(note?.textContent ?? "", /Confirmed/u)
+  assert.match(note?.textContent ?? "", /Confirming/u)
   await click(host.querySelector('[data-testid="home-bar-note"] button'))
   assert.equal(sent, 0, "nothing was sent")
   assert.equal(question(host).dataset["question"], "memory:m1")
-  assert.doesNotMatch(host.querySelector('[data-testid="home-bar-note"]')?.textContent ?? "", /Confirmed/u)
+  assert.doesNotMatch(host.querySelector('[data-testid="home-bar-note"]')?.textContent ?? "", /Confirming/u)
 })
 
 test("the question stays while newer ones arrive", async () => {

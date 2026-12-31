@@ -100,7 +100,7 @@
 @media (hover: hover) and (pointer: fine) { .x-kn-related a:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .x-kn-columns li { display: flex; align-items: baseline; gap: 12px; min-height: 28px; padding: 5px 0; border-bottom: 1px dashed var(--x-hair); font-size: 12.5px; }
 .x-kn-columns li > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.x-kn-rows { max-height: 320px; overflow: auto; border: 1px solid var(--line); background: var(--surface); overscroll-behavior: contain; }
+.x-kn-rows { max-height: 320px; overflow: auto; border: 1px solid var(--line); background: var(--surface); }
 .x-kn-rows table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; }
 .x-kn-rows th { position: sticky; top: 0; z-index: 1; padding: 6px 10px; border-bottom: 1px dashed var(--line-strong); background: var(--surface); color: var(--muted); font: 500 9.5px/1.4 var(--mono); letter-spacing: 0.04em; text-align: left; text-transform: none; white-space: nowrap; }
 .x-kn-rows td { max-width: 240px; padding: 5px 10px; overflow: hidden; border-bottom: 1px dashed var(--x-hair); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }

@@ -18,6 +18,7 @@ import { useStored } from "../shell/store.ts"
 import { mayLeave, useLeaveQuestion } from "../unsaved.ts"
 import { LeaveQuestion } from "./LeaveQuestion.tsx"
 import { onLinkClick, useOpen } from "./open.ts"
+import { panelIn, panelOut } from "./panel-motion.ts"
 import type { VerbSet } from "./registry.ts"
 import { Tabs, tabIds, type TabItem } from "./Tabs.tsx"
 import type { IconName } from "./types.ts"
@@ -90,6 +91,7 @@ export function Inspector<T>(p: {
   const sheet = useSyncExternalStore(watchSheet, sheetNow, () => false)
   useModalLayer(sheet)
   const box = useRef<HTMLElement>(null)
+  const scrim = useRef<HTMLDivElement>(null)
   // The record whose row gets the focus back: the one that was open last, also after the address has dropped it.
   const openId = useRef(ref?.id)
   if (ref !== undefined) openId.current = ref.id
@@ -126,6 +128,16 @@ export function Inspector<T>(p: {
     }
     document.addEventListener("keydown", swap)
     return () => { document.removeEventListener("keydown", swap) }
+  }, [])
+
+  // The way in and out (`panel-motion.ts`). First, while the element is still in the page.
+  const asSheet = useRef(sheet)
+  asSheet.current = sheet
+  useLayoutEffect(() => {
+    const element = box.current
+    if (element === null) return
+    panelIn(element, asSheet.current, scrim.current)
+    return () => { panelOut(element, asSheet.current) }
   }, [])
 
   useLayoutEffect(() => {
@@ -179,7 +191,7 @@ export function Inspector<T>(p: {
   const copy = () => { void navigator.clipboard?.writeText(location.href).then(() => { setCopied(true); setTimeout(() => { setCopied(false) }, 1200) }, () => undefined) }
   return (
     <>
-      {sheet && <div className="x-scrim" aria-hidden="true" onClick={close} />}
+      {sheet && <div ref={scrim} className="x-scrim" aria-hidden="true" onClick={close} />}
       <aside
         ref={box} className="x-inspector" tabIndex={-1} data-keys="inspector" data-testid="inspector"
         {...(sheet ? { role: "dialog", "aria-modal": true } : { role: "region" })} aria-labelledby={heading}

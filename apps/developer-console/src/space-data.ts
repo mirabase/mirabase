@@ -11,6 +11,8 @@ export type TreeItem = {
   readonly name: string
   readonly kind: "dir" | "file" | "symlink"
   readonly entry_id?: string
+  /** The file's current version. */
+  readonly version_id?: string
   readonly size_bytes?: number
   readonly sha256?: string
   readonly media_type?: string
@@ -41,6 +43,8 @@ export type Entry = {
   /** `file`, `note` (ingested text), `web` (an ingested URL), `agent-conversation`; others may come. */
   readonly source_type?: string
   readonly url?: string
+  /** The version the file has now, whatever its processing came to. A proposal is never it. */
+  readonly latest_version_id?: string
   readonly created_at: string
   readonly updated_at: string
   /** A short summary of the current text, once the engine has written one (the two Entry read routes only). */

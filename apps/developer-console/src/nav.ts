@@ -1,4 +1,5 @@
-import { leaveBlocked, mayLeave } from "./unsaved.ts"
+import { keepPlace, placeKey, restorePlace } from "./places.ts"
+import { leaveBlocked, leaveTo, mayLeave } from "./unsaved.ts"
 
 /**
  * 窄屏上导航是横着滑的一行。当前页那一项要看得见：算出把它放到正中时这一行该滑到哪里。
@@ -47,8 +48,37 @@ export function acceptAddress(): void {
   accepted = { path: location.pathname, full: `${location.pathname}${location.search}`, index: indexOf(history.state) }
 }
 
+/** Another page, Space or filter is about to be shown: where this one is, is kept (`places.ts`). */
+function leavePage(to: string): boolean {
+  const from = `${accepted.path === "" ? `${location.pathname}${location.search}` : accepted.full}`
+  if (placeKey(new URL(to, location.href).href) === placeKey(from)) return false
+  keepPlace(from)
+  return true
+}
+
+/** The browser's own Back or Forward: the page it leads to is shown where it was left. */
+function turnTo(): void {
+  const now = `${location.pathname}${location.search}`
+  noteMove()
+  if (leavePage(now)) restorePlace(now)
+  acceptAddress()
+}
+
+let last = { here: false, at: 0 }
+function noteMove(): void {
+  const before = new URL(accepted.full === "" ? location.href : accepted.full, location.href)
+  const space = new URLSearchParams(location.search).get("space")
+  last = { here: before.pathname === location.pathname && before.searchParams.get("space") === space, at: performance.now() }
+}
+
+/** Whether what changes on the screen now follows from a move on the page and Space in view: a record opened or closed. */
+export function movedHere(): boolean {
+  return last.here && performance.now() - last.at < 1000
+}
+
 /** Tells the console that the address changed: the router and the pages read it again. For the console's own moves only. */
 export function announceNavigation(): void {
+  noteMove()
   acceptAddress()
   announcing = true
   try {
@@ -76,14 +106,14 @@ export function watchHistory(): () => void {
     }
     if (passing) {
       passing = false
-      acceptAddress()
+      turnTo()
       return
     }
     const here = indexOf(history.state)
     const moved = accepted.index !== undefined && here !== undefined ? here - accepted.index : 0
     // Text typed in an open record (`useMayLeave`) is asked about in the page; on Discard the same step is taken again.
     const again = moved === 0 ? undefined : () => { passing = true; history.go(moved) }
-    if ((location.pathname !== accepted.path && leaveBlocked()) || (`${location.pathname}${location.search}` !== accepted.full && !mayLeave(again))) {
+    if ((location.pathname !== accepted.path && leaveBlocked()) || (`${location.pathname}${location.search}` !== accepted.full && !mayLeave(again, leaveTo(`${location.pathname}${location.search}`, accepted.full)))) {
       event.stopImmediatePropagation()
       // Step back over exactly the entries the browser moved, so Back and Forward still point where they did.
       if (moved !== 0) {
@@ -94,7 +124,7 @@ export function watchHistory(): () => void {
       }
       return
     }
-    acceptAddress()
+    turnTo()
   }
   window.addEventListener("popstate", onPop, true)
   return () => { window.removeEventListener("popstate", onPop, true) }
@@ -108,8 +138,9 @@ export function watchHistory(): () => void {
 export function navigateTo(href: string): boolean {
   if (new URL(href, location.href).pathname !== location.pathname) {
     // Text typed in an open record is asked about in the page (`mayLeave`); uploads still going by the browser.
-    if (!mayLeave(() => { navigateTo(href) }) || leaveBlocked()) return false
+    if (!mayLeave(() => { navigateTo(href) }, leaveTo(href, location.href)) || leaveBlocked()) return false
   }
+  leavePage(href)
   pushAddress(href)
   announceNavigation()
   return true

@@ -282,7 +282,7 @@ test("the Space switcher: every Space with what needs a person there, a filter, 
   assert.ok(document.activeElement === button, "Esc gives the focus back")
 })
 
-test("choosing a Space: a Space page stays and changes Space; an account page opens the Space's Home", async () => {
+test("choosing a Space: a Space page stays and changes Space; an account page stays too", async () => {
   history.replaceState(null, "", "/files?space=spc_a&open=file:ent_9")
   let host = await mount(1440, { route: "/files" })
   await click(host.querySelector(".x-space-button"))
@@ -296,7 +296,8 @@ test("choosing a Space: a Space page stays and changes Space; an account page op
   const field = host.querySelector('input[role="combobox"]') as unknown as HTMLInputElement
   await key(field, "ArrowDown")
   await key(field, "Enter")
-  assert.equal(`${location.pathname}${location.search}`, "/?space=spc_b", "from an account page: that Space's Home")
+  assert.equal(`${location.pathname}${location.search}`, "/usage", "a page of the account does not change with the Space")
+  assert.equal(spaces.spaceState().currentId, "spc_b")
 })
 
 test("the Space switcher: New Space for those who manage the team, Manage Spaces where the page exists, Retry when unread", async () => {
@@ -325,6 +326,44 @@ test("the Space switcher: New Space for those who manage the team, Manage Spaces
   const before = broken.calls.filter((call) => call === "listSpaces").length
   await click([...pop.querySelectorAll("button")].find((item) => text(item) === "Retry"))
   assert.ok(broken.calls.filter((call) => call === "listSpaces").length > before, "Retry reads again")
+})
+
+test("a modal dialog over the page does not close the switcher under it: the typed name is still there; a press beside it does", async () => {
+  const host = await mount(1440, { api: api() })
+  await click(host.querySelector(".x-space-button"))
+  await click(host.querySelector('[data-testid="space-new"]'))
+  const name = () => host.querySelector(".x-space-form input") as unknown as HTMLInputElement | null
+  await type(name() as unknown as HTMLInputElement, "Field notes")
+  const dialog = document.createElement("dialog")
+  dialog.setAttribute("open", "")
+  dialog.innerHTML = '<button type="button">Not now</button>'
+  document.body.append(dialog)
+  const inside = dialog.querySelector("button") as HTMLButtonElement
+  await act(async () => { inside.focus(); inside.dispatchEvent(new Event("pointerdown", { bubbles: true })) })
+  dialog.remove()
+  assert.equal(name()?.value, "Field notes")
+  await act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })) })
+  assert.equal(name(), null)
+})
+
+test("a new Space that is slow to save, or refused, keeps the switcher open with its name", async () => {
+  let refuse = () => {}
+  const asked: string[] = []
+  const table = { ...api(), createSpace: (name: string) => { asked.push(name); return new Promise((_resolve, reject) => { refuse = () => { reject(new Error("no")) } }) } }
+  const host = await mount(1440, { api: table })
+  await click(host.querySelector(".x-space-button"))
+  await click(host.querySelector('[data-testid="space-new"]'))
+  await type(host.querySelector(".x-space-form input") as unknown as HTMLInputElement, "Field notes")
+  const create = host.querySelector('.x-space-form button[type="submit"]') as unknown as HTMLButtonElement
+  await act(async () => { create.focus() })
+  await click(create)
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 120) }) })
+  assert.ok((document.activeElement as unknown) === create, "the focus stays where the person was")
+  await click(create)
+  assert.deepEqual(asked, ["Field notes"], "a second press sends nothing")
+  await act(async () => { refuse() })
+  assert.equal((host.querySelector(".x-space-form input") as unknown as HTMLInputElement | null)?.value, "Field notes")
+  assert.ok(host.querySelector('.x-space-form [role="alert"]'))
 })
 
 test("the page bar is the frame's: the page's title, count and actions are drawn in it, inside main", async () => {
@@ -523,23 +562,37 @@ const confirmOf = (id: string, send: () => Promise<void> = async () => undefined
 test("a held decision is said to a screen reader with the key that takes it back; the same words twice are said twice", async () => {
   const host = await mount(1440)
   await act(async () => { held.hold(confirmOf("mem_1")) })
-  assert.match(text(live(host)), /^1 memory confirmed\. Undo with (⌘ Z|Ctrl Z)\.$/u)
+  assert.match(text(live(host)), /^Confirming 1 memory\. Undo with (⌘ Z|Ctrl Z)\.$/u)
   const before = live(host).firstElementChild
   await act(async () => { held.hold(confirmOf("mem_2")) })
-  assert.match(text(live(host)), /^1 memory confirmed\./u)
+  assert.match(text(live(host)), /^Confirming 1 memory\./u)
   assert.ok(live(host).firstElementChild !== before, "the live region changed, so it is heard")
   assert.equal(live(host).getAttribute("role"), "status")
   await act(async () => { held.undoHeld("mem_2") })
-  assert.equal(text(live(host)), "Undone.")
+  assert.equal(text(live(host)), "Undone. 1 memory confirmed.", "what was undone, and the one before it, which was sent")
   await act(async () => { held.hold({ ...confirmOf("bulk", undefined, ["a", "b", "c"]), verb: "reject" }) })
-  assert.match(text(live(host)), /^3 memories rejected\./u)
+  assert.match(text(live(host)), /^Rejecting 3 memories\./u)
   await act(async () => { held.undoHeld("a") })
   act(() => { root?.unmount() })
   root = undefined
   const zh = await mount(1440, {}, "zh")
   await act(async () => { held.hold({ ...confirmOf("mem_1"), verb: "reject" }) })
-  assert.match(text(live(zh)), /^已否决 1 条记忆。/u)
+  assert.match(text(live(zh)), /^正在否决 1 条记忆。/u)
   await act(async () => { held.undoHeld("mem_1") })
+})
+
+test("a decision is said as made only when the server has answered, and never when it failed", async () => {
+  const host = await mount(1440)
+  let answer: (() => void) | undefined
+  await act(async () => { held.hold(confirmOf("mem_1", () => new Promise<void>((resolve) => { answer = resolve }))) })
+  await act(async () => { void held.flushHeld() })
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20) }) })
+  assert.doesNotMatch(text(live(host)), /confirmed/u, "sent, and not answered")
+  await act(async () => { answer?.(); await new Promise((resolve) => { setTimeout(resolve, 20) }) })
+  assert.equal(text(live(host)), "1 memory confirmed.")
+  await act(async () => { held.hold(confirmOf("mem_2", () => Promise.reject(new Error("no")))) })
+  await act(async () => { await held.flushHeld() })
+  assert.doesNotMatch(text(live(host)), /confirmed/u)
 })
 
 test("the counts beside the pages are read again once the decisions were sent", async () => {

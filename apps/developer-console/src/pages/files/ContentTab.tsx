@@ -8,7 +8,7 @@
  * A mark is drawn only for evidence this inspector already read: a statement opened from the Learned tab, or the one
  * the address names (`at=`). No read lists the quotes of a file.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
 
 import { ApiError, type Api } from "../../api.ts"
 import {
@@ -39,6 +39,26 @@ import { FILES_STRINGS } from "./strings.ts"
  * `proposal`: the version was written as a proposal, in that state; it is never the current one.
  */
 export type VersionRef = { readonly id: string; readonly n: number; readonly at: string; readonly current?: true; readonly proposal?: VersionProposal["status"] }
+
+/** The version an Entry was read at: its id where the engine names it, and when it was written. */
+export type HeldVersion = { readonly id: string | undefined; readonly at: string | undefined }
+export const heldOf = (entry: Entry | undefined): HeldVersion => ({ id: entry?.latest_version_id, at: entry?.file?.modified_at })
+
+/** The listed version an Entry was read at: by its id, else by the moment it was written. */
+export function versionOf(versions: readonly VersionRef[], held: HeldVersion): VersionRef | undefined {
+  if (held.id !== undefined) return versions.find((version) => version.id === held.id)
+  const written = Date.parse(held.at ?? "")
+  return versions.find((version) => version.proposal === undefined && Date.parse(version.at) === written)
+}
+
+/** Whether a person is in the middle of the text: part of it is selected, or it is scrolled. */
+function isReading(box: HTMLElement | null): boolean {
+  if (box === null) return false
+  const selection = document.getSelection()
+  if (selection !== null && !selection.isCollapsed && box.contains(selection.anchorNode)) return true
+  for (let at: HTMLElement | null = box; at !== null; at = at.parentElement) if (at.scrollTop > 0) return true
+  return false
+}
 
 /** What was learned from a place in the file. */
 export type Mark = {
@@ -534,11 +554,27 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
   const transport = useMemo<Transport>(() => ({ baseUrl: api.baseUrl, fetch: api.fetch }), [api])
   const kind = previewKindOf(entry)
   const current = versions.find((candidate) => candidate.current === true)
-  const shown = versions.find((candidate) => candidate.id === version) ?? current
+  // The text stays at the version it was read at. When the file moves on, the text follows with its label, unless a
+  // person is in the middle of it or chose a version: then the newer one is offered.
+  const box = useRef<HTMLDivElement>(null)
+  const held = heldOf(entry)
+  const heldKey = `${held.id ?? ""}\n${held.at ?? ""}`
+  const [pin, setPin] = useState({ ...held, key: heldKey })
+  const follow = () => { setPin({ ...held, key: heldKey }) }
+  const chosen = useRef(version)
+  useLayoutEffect(() => {
+    const left = chosen.current !== undefined && version === undefined
+    chosen.current = version
+    if (version !== undefined || pin.key === heldKey) return
+    if (left || versions.length === 0 || !isReading(box.current)) follow()
+  }, [heldKey, version, versions.length === 0])
+  const moved = pin.key !== heldKey
+  const picked = versions.find((candidate) => candidate.id === version)
+  const shown = picked ?? versionOf(versions, pin) ?? (moved ? undefined : current)
   // What a version is compared with is a state the file had: a proposal in between never was one.
   const before = shown === undefined ? undefined : versions.slice(versions.indexOf(shown) + 1).find((candidate) => candidate.proposal === undefined)
   const old = shown !== undefined && shown.id !== current?.id
-  const read = old ? shown.id : undefined
+  const read = picked === undefined || (picked === current && !moved) ? pin.id : picked.id
   const marks = useMarks(api, entry.id, at, mapped && !diff && (kind === "markdown" || kind === "text"))
   const visible = useMemo(() => marks.filter((mark) => !old || mark.versionId === shown.id), [marks, old, shown])
   const shared: Shared = { transport, entry, version: read, onRefused, download }
@@ -560,7 +596,7 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
 
   return (
     <Pathless.Provider value={entry.file === null}>
-    <div className="x-f-content">
+    <div className="x-f-content" ref={box}>
       {/* One version has nothing to compare and nothing to pick. */}
       {(versions.length >= 2 || reserved) && (
       <div className="x-f-contentbar">
@@ -571,13 +607,16 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
           </button>
         </span>
         <span className="x-spacer" />
+        {moved && old && current !== undefined && (
+          <button type="button" className="x-link" onClick={() => { follow(); if (version !== undefined) onVersion(undefined); box.current?.querySelector<HTMLElement>(".x-f-versions button")?.focus() }}>{s("f.hist.viewOf", { n: current.n })}</button>
+        )}
         <span className="x-f-versions">
           <Menu
             label={s("f.version")} align="end"
             items={versions.map((candidate) => ({
               id: candidate.id,
               label: joinParts([`${candidate.id === current?.id ? s("f.versionCurrent", { n: candidate.n }) : s("f.versionOld", { n: candidate.n, time: ageText(candidate.at, language) })}`, candidate.proposal === undefined ? undefined : s(`f.proposal.${candidate.proposal}`)], language),
-              onSelect: () => { onVersion(candidate.id === current?.id ? undefined : candidate.id) },
+              onSelect: () => { if (candidate.id === current?.id) follow(); onVersion(candidate.id === current?.id ? undefined : candidate.id) },
             }))}
           >
             {shown === undefined ? s("f.version") : old ? s("f.versionOld", { n: shown.n, time: ageText(shown.at, language) }) : s("f.versionCurrent", { n: shown.n })}
@@ -586,7 +625,7 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
         </span>
       </div>
       )}
-      <div key={`${read ?? ""}\n${String(diff)}`} className="x-f-body" data-kind={kind}>{body}</div>
+      <div key={`${read ?? pin.key}\n${String(diff)}`} className="x-f-body" data-kind={kind}>{body}</div>
     </div>
     </Pathless.Provider>
   )
