@@ -28,23 +28,23 @@ USER root
 # The pins below are revisions of one Alpine release, the one the engine's Dockerfile in this checkout is based on
 # (scripts/quality/apk-pins-refresh.test.mjs compares the two). An engine image on another release cannot install them.
 RUN case "$(cat /etc/alpine-release)" in \
-      3.23.*) ;; \
-      *) echo "these pins are for an engine image on Alpine 3.23, and this one is on $(cat /etc/alpine-release): build apps/mirabase-engine/Dockerfile from this checkout and name that image in the ENGINE_IMAGE argument (see the top of this file)" >&2; exit 1 ;; \
+      3.24.*) ;; \
+      *) echo "these pins are for an engine image on Alpine 3.24, and this one is on $(cat /etc/alpine-release): build apps/mirabase-engine/Dockerfile from this checkout and name that image in the ENGINE_IMAGE argument (see the top of this file)" >&2; exit 1 ;; \
     esac
 # Packages the engine image already has, held at these revisions so that an engine image built before an Alpine security
 # update gets it here:
 # - sqlite-libs 3.54.1-r1 (CVE-2026-119371 to -119379, -119591, -119586), a dependency of python3, gpg and nss.
-# - busybox 1.37.0-r34 (with busybox-binsh and ssl_client; CVE-2026-140044, -38753, -38754, -38755, -124747 and
+# - busybox 1.37.0-r35 (with busybox-binsh and ssl_client; CVE-2026-140044, -38753, -38754, -38755, -124747 and
 #   CVE-2025-60876).
 # - cups-libs 2.4.21-r0 (CVE-2026-107655, -107885, -118978), a LibreOffice dependency.
 # They are pinned per architecture because Alpine's builders do not publish a revision for every architecture on the
 # same day; both architectures now have these revisions. An unknown architecture fails the build.
 # apk-tools 3 can leave the package index in /var/cache/apk in spite of --no-cache; it is removed in the same layer.
 RUN case "$(apk --print-arch)" in \
-      x86_64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 \
-        ssl_client=1.37.0-r34 cups-libs=2.4.21-r0 ;; \
-      aarch64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 \
-        ssl_client=1.37.0-r34 cups-libs=2.4.21-r0 ;; \
+      x86_64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 \
+        ssl_client=1.37.0-r35 cups-libs=2.4.21-r0 ;; \
+      aarch64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 \
+        ssl_client=1.37.0-r35 cups-libs=2.4.21-r0 ;; \
       *) echo "no pins for $(apk --print-arch)" >&2; exit 1 ;; \
     esac \
     && apk add --no-cache \
@@ -52,7 +52,7 @@ RUN case "$(apk --print-arch)" in \
       postgresql17-client=17.12-r0 \
       postgresql17-contrib=17.12-r0 \
       su-exec=0.3-r0 \
-      ollama=0.13.0-r0 \
+      ollama=0.17.7-r1 \
       curl=8.23.0-r0 \
     && rm -rf /var/cache/apk/*
 

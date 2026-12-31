@@ -151,23 +151,45 @@ RUN set -eu; \
 # The engine uses none of it, a later `rm` would leave its bytes in the image, and the release scan
 # (scripts/publish/release-scan.sh) reads every layer and takes checksums in that index for tokens.
 #
-# The base stays on Alpine 3.23 although the Node project publishes 24.24.0 for 3.24 only. On 3.24 the packages below
-# bring in libdvdcss (GPL, decrypts DVDs), which this image does not redistribute; on 3.23 they do not, and a check after
-# the install keeps it so. The binary links to musl, libstdc++ and libgcc only, and 3.23 has every symbol it needs: musl
-# resolves them all when node starts, so the `node -p` below fails the build if a later binary needs a newer Alpine.
+# The binary links to musl, libstdc++ and libgcc only. musl resolves every symbol when node starts, so the `node -p` below
+# fails the build if a later binary needs a newer Alpine.
 FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS node
 
-FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+# On Alpine 3.24 ffmpeg's DVD reader is linked to libdvdcss (GPL, decrypts DVDs), which this image does not redistribute.
+# The engine reads no DVDs, but ffmpeg does not start without a library of that name. This package has one whose functions
+# only report failure; the final stage installs it before ffmpeg, so apk has no reason to take libdvdcss, and a check after
+# the install keeps it so. The library uses no libc. The compiler is not pinned: it stays in this stage, and Alpine drops
+# old revisions. The fixed file times keep the package the same from build to build.
+RUN set -eu; \
+    apk add --no-cache gcc; \
+    mkdir -p /no-dvdcss/usr/lib; \
+    printf '%s\n' \
+      'void *dvdcss_open(void) { return 0; }' \
+      'void *dvdcss_open_stream(void) { return 0; }' \
+      'int dvdcss_close(void) { return -1; }' \
+      'int dvdcss_seek(void) { return -1; }' \
+      'int dvdcss_read(void) { return -1; }' \
+      'int dvdcss_is_scrambled(void) { return 0; }' \
+      'const char *dvdcss_error(void) { return "not supported"; }' \
+      | gcc -x c -std=c17 -Os -shared -fPIC -ffreestanding -nostdlib -s -Wl,-soname,libdvdcss.so.2 -Wl,--build-id=none \
+        -o /no-dvdcss/usr/lib/libdvdcss.so.2 -; \
+    find /no-dvdcss -exec touch -h -d @0 {} +; \
+    apk mkpkg --files /no-dvdcss --output /no-dvdcss.apk \
+      --info name:mirabase-no-dvdcss --info version:1.0-r0 --info "arch:$(apk --print-arch)" --info license:Apache-2.0 \
+      --info "description:Stand-in for libdvdcss that decrypts nothing" --info "provides:so:libdvdcss.so.2=2.2.0"
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 LABEL org.opencontainers.image.title="mirabase-engine" \
       org.opencontainers.image.description="Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for AI agents over REST and MCP. API and worker in one image." \
       org.opencontainers.image.url="https://mirabase.io" \
       org.opencontainers.image.documentation="https://github.com/mirabase/mirabase/blob/main/docs/self-hosting.md" \
       org.opencontainers.image.vendor="Mirabase" \
-      org.opencontainers.image.base.name="docker.io/library/alpine:3.23" \
-      org.opencontainers.image.base.digest="sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
+      org.opencontainers.image.base.name="docker.io/library/alpine:3.24" \
+      org.opencontainers.image.base.digest="sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
 
-# ffmpeg is the pinned media preprocessor used before ASR and for video audio extraction.
+# ffmpeg is the pinned media preprocessor used before ASR and for video audio extraction. 8.1.4 has the decoder fixes of
+# 8.1.2 (CVE-2026-8461), which Alpine v3.23 (ffmpeg 8.0.1) does not have.
 # poppler-utils renders scanned PDF pages before the approved OCR provider is called.
 # LibreOffice converts legacy Office / RTF / OpenDocument / iWork to the existing OOXML path.
 # Install only the common engine and Writer/Calc/Impress filters, not the libreoffice meta
@@ -175,23 +197,23 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # headless-only common engine: its required Qt/GTK shared libraries remain dependencies;
 # no display server or GUI session is installed or started. The converter uses --headless.
 # The CJK font subset includes normal/bold; omit font-noto-cjk-extra (all other weights).
-# These exact revisions exist for both aarch64 and x86_64 in Alpine v3.23 (main and community).
-# The immutable Alpine base has older packages than v3.23 serves today, so these are upgraded here (CVEs from Alpine's
+# These exact revisions exist for both aarch64 and x86_64 in Alpine v3.24 (main and community).
+# The immutable Alpine base has older packages than v3.24 serves today, so these are upgraded here (CVEs from Alpine's
 # secfixes):
 # - openssl (libcrypto3, libssl3) 3.5.10-r0; the base has 3.5.9-r0, without the fixes of 3.5.9-r1 (CVE-2026-88822,
 #   CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496) and 3.5.10-r0 (CVE-2026-84785, CVE-2026-84786,
 #   CVE-2026-107493, CVE-2026-107494, CVE-2026-120666, CVE-2026-121482, CVE-2026-124709).
 # - zlib 1.4-r0 (CVE-2026-4738); the base has 1.3.2-r1.
-# - busybox (with busybox-binsh and ssl_client, built from it) 1.37.0-r34 (CVE-2026-140044, CVE-2026-38754,
-#   CVE-2026-38753, CVE-2025-60876, CVE-2026-124747, CVE-2026-38755); the base has r30. It is pinned per architecture,
-#   because Alpine's builders do not publish a revision for every architecture on the same day and v3.23 keeps only the
+# - busybox (with busybox-binsh and ssl_client, built from it) 1.37.0-r35 (CVE-2026-140044, CVE-2026-38754,
+#   CVE-2026-38753, CVE-2025-60876, CVE-2026-124747, CVE-2026-38755); the base has r31. It is pinned per architecture,
+#   because Alpine's builders do not publish a revision for every architecture on the same day and v3.24 keeps only the
 #   newest one. An unknown architecture fails the build instead of installing an unpinned busybox.
 # libstdc++ and libgcc are what the node binary links to (with musl).
 # pcre2 10.49-r0 fixes CVE-2026-103111; it is only a transitive dependency of the packages below, so it is pinned
-# explicitly to keep the fix in place. musl (with musl-utils) 1.2.5-r24 fixes CVE-2026-107891; the base has it already,
+# explicitly to keep the fix in place. musl (with musl-utils) 1.2.6-r3 fixes CVE-2026-107891; the base has it already,
 # and the pin keeps it.
-# Require exact v3.23 revisions so a mirror change fails the build instead of silently producing a different OS-package
-# state. Alpine drops superseded revisions from v3.23 when it ships a security update, and a cold build then fails with
+# Require exact v3.24 revisions so a mirror change fails the build instead of silently producing a different OS-package
+# state. Alpine drops superseded revisions from v3.24 when it ships a security update, and a cold build then fails with
 # "unable to select packages": scripts/quality/apk-pins-refresh.mjs moves the pins, and this comment is updated by hand.
 # Node itself is statically linked to OpenSSL 3.5.10 (`process.versions.openssl`); `ldd /usr/local/bin/node` has no
 # libssl/libcrypto edge, so the APK openssl packages do not replace Node's TLS implementation.
@@ -200,30 +222,33 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # apk-tools 3 can leave the package index in /var/cache/apk in spite of --no-cache; it goes for the same reasons, and the
 # release scan takes checksums in it for tokens.
 # scripts/quality/dockerfile-pins.mjs fails when one of these packages has no exact revision.
-RUN case "$(apk --print-arch)" in \
-      x86_64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
-      aarch64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
+COPY --from=node /no-dvdcss.apk /tmp/no-dvdcss.apk
+RUN apk add --no-cache --no-network --allow-untrusted /tmp/no-dvdcss.apk \
+    && rm /tmp/no-dvdcss.apk \
+    && case "$(apk --print-arch)" in \
+      x86_64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
+      aarch64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
       *) echo "no busybox pin for $(apk --print-arch)" >&2; exit 1 ;; \
     esac \
     && apk add --no-cache \
-      libstdc++=15.2.0-r2 \
-      libgcc=15.2.0-r2 \
-      ffmpeg=8.0.1-r1 \
+      libstdc++=15.2.0-r5 \
+      libgcc=15.2.0-r5 \
+      ffmpeg=8.1.4-r0 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
       pcre2=10.49-r0 \
       zlib=1.4-r0 \
-      musl=1.2.5-r24 \
-      musl-utils=1.2.5-r24 \
-      poppler-utils=25.12.0-r0 \
-      libreoffice-common=25.8.1.1-r5 \
-      libreoffice-writer=25.8.1.1-r5 \
-      libreoffice-calc=25.8.1.1-r5 \
-      libreoffice-impress=25.8.1.1-r5 \
+      musl=1.2.6-r3 \
+      musl-utils=1.2.6-r3 \
+      poppler-utils=25.12.0-r1 \
+      libreoffice-common=25.8.7.3-r0 \
+      libreoffice-writer=25.8.7.3-r0 \
+      libreoffice-calc=25.8.7.3-r0 \
+      libreoffice-impress=25.8.7.3-r0 \
       font-noto-cjk=0_git20220127-r1 \
     && rm -rf /var/log/apk.log /var/cache/apk/*
 
-# libdvdcss must not come in with a package update or a change of the Alpine release (see the base above). This reads
+# libdvdcss must not come in with a package update or a change of the Alpine release (see the node stage above). This reads
 # apk's database, because `apk info` would download the package index into this layer.
 RUN set -eu; \
     grep -qx P:ffmpeg /lib/apk/db/installed || { echo "cannot read the list of installed packages" >&2; exit 1; }; \

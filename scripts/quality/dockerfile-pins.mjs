@@ -5,6 +5,9 @@
 //
 //   node scripts/quality/dockerfile-pins.mjs [Dockerfile ...]   (default: apps/mirabase-engine/Dockerfile)
 //
+// A package file that an earlier stage of the same Dockerfile built (`COPY --from=<stage> … /path/name.apk`, then
+// `apk add /path/name.apk`) has no revision to pin: its content is the Dockerfile's own. Any other file is a finding.
+//
 // A base named by a global ARG (`ARG BASE=image@sha256:…` then `FROM ${BASE}`) is checked by its default.
 //
 // It checks that the pins are there, not that they are current: a revision that Alpine has dropped still fails the
@@ -62,9 +65,13 @@ export function dockerfilePinProblems(text, name = 'Dockerfile') {
     if (from[2] !== undefined) stages.add(from[2].toLowerCase())
   })
   if (runtimeStart < 0) return [`${name}: no FROM instruction`]
+  const built = new Set()
   for (const step of steps.slice(runtimeStart)) {
+    const copied = /^COPY\s+--from=(\S+)\s+\S+\s+(\/\S+\.apk)$/iu.exec(step.text)
+    if (copied !== null && stages.has(copied[1].toLowerCase())) built.add(copied[2])
     if (!/^RUN\s/iu.test(step.text)) continue
     for (const pkg of apkPackages(step.text)) {
+      if (built.has(pkg)) continue
       if (!/^[a-z0-9][a-z0-9._+-]*=[^=<>~\s]+$/iu.test(pkg)) problems.push(`${name}:${step.line}: apk package ${pkg} is not pinned to an exact revision (name=revision)`)
     }
   }
