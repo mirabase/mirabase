@@ -96,8 +96,8 @@ function leanTool<Schema extends z.ZodType>(spec: LeanSpec<Schema>): DeveloperMc
       const parsed = spec.input.safeParse(aliased.input)
       if (!parsed.success) {
         return protocol.inputErrorsAsToolResults
-          ? developerToolInvalidParams(context.id, spec.name, parsed.error)
-          : invalidParams(context.id, spec.name, parsed.error)
+          ? developerToolInvalidParams(context.id, spec.name, parsed.error, { schema: spec.input, input: aliased.input })
+          : invalidParams(context.id, spec.name, parsed.error, { schema: spec.input, input: aliased.input })
       }
       const outcome = await spec.run(context, parsed.data)
       if (!outcome.ok) return outcome.response
@@ -265,7 +265,7 @@ async function search(context: DeveloperToolContext, input: z.output<typeof SEAR
   const writable = hasCapability(context.auth, "knowledge:write")
   const empty = packIsEmpty(body)
   const missCounts = empty ? counts ?? await libraryCountsFor(context, input.space) : undefined
-  const hint = missCounts === undefined ? undefined : missHint(pendingAdjusted(missCounts, pending), searched, context.guide)
+  const hint = missCounts === undefined ? undefined : missHint(pendingAdjusted(missCounts, pending), searched, context.guide, mode === "fast")
   const lines = [
     ...(hint === undefined ? [] : [renderHintLine(hint)]),
     rendered === "" ? "Nothing stored matches this query." : rendered,

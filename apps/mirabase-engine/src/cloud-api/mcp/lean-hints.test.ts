@@ -286,3 +286,45 @@ describe("mira.context on the full catalog", () => {
     expect(hintOf(lines[0]).code).toBe("not_found")
   })
 })
+
+describe("a miss of a search by words only", () => {
+  const empty: Routes = { "/v2/retrieval/context": () => ({ pack_id: "p1", items: [], rendered: { text: COMPACT_HEADER } }) }
+  const CHOSEN = "The fast search matches words only; the standard one also searches by meaning."
+  const UNAVAILABLE = "Only word matching ran; meaning search was not available."
+  const full = async (args: Record<string, unknown>): Promise<string> => {
+    const response = await developerMcpTool("mira.context", LANES)?.call(context(empty, { ...ZERO, items: 2 }), { task: "zzzz", ...args }, PROTOCOL)
+    return (response as unknown as { result: Result }).result.content[0]?.text ?? ""
+  }
+
+  test("mira.context: tier fast suggests standard; standard says neither", async () => {
+    expect(await full({ tier: "fast" })).toContain(CHOSEN)
+    expect(await full({ tier: "fast" })).not.toContain(UNAVAILABLE)
+    for (const args of [{}, { tier: "standard" }]) {
+      expect(await full(args)).toContain("Nothing stored matches this.")
+      expect(await full(args)).not.toMatch(/words only|word matching/u)
+    }
+  })
+
+  test("mira_search: mode fast suggests standard; auto whose standard pass was refused still says meaning search was not available", async () => {
+    expect((await run("mira_search", { query: "zzzz", mode: "fast" }, context(empty, { ...ZERO, items: 2 }))).text).toContain(CHOSEN)
+    const refusesStandard: Routes = { "/v2/retrieval/context": (init) => (JSON.parse(init.body ?? "{}") as { tier: string }).tier === "standard" ? null : { pack_id: "p1", items: [] } }
+    const auto = (await run("mira_search", { query: "zzzz" }, context(refusesStandard, { ...ZERO, items: 2 }))).text
+    expect(auto).toContain(UNAVAILABLE)
+    expect(auto).not.toContain(CHOSEN)
+  })
+})
+
+describe("mira.memory.list with groups", () => {
+  test("a group of one leaves out what repeats id and entry_id; a shared group keeps it", async () => {
+    const base = { space_id: "s", scope: "project", kind: "decision", status: "confirmed", pinned: false }
+    const alone = { ...base, id: "distill:a", entry_id: "ent_a", text: "A", group_id: "distill:a", sources: [{ memory_id: "distill:a", entry_id: "ent_a" }] }
+    const shared = { ...base, id: "distill:b", entry_id: "ent_b", text: "B", group_id: "distill:b", sources: [{ memory_id: "distill:b", entry_id: "ent_b" }, { memory_id: "distill:c", entry_id: "ent_c" }] }
+    const written = { ...base, id: "ent_d", entry_id: "ent_d", text: "D" }
+    const routes: Routes = { "/v2/memories": () => ({ data: [alone, shared, written], next_cursor: "n" }) }
+    const response = await developerMcpTool("mira.memory.list", LANES)?.call(context(routes, ZERO), {}, PROTOCOL)
+    const result = (response as unknown as { result: Result }).result
+    const { group_id: _group, sources: _sources, ...short } = alone
+    expect(JSON.parse(result.content[0]?.text ?? "")).toEqual({ notice: expect.any(String), data: [short, shared, written], next_cursor: "n" })
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0]?.text ?? ""))
+  })
+})

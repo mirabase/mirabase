@@ -58,6 +58,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- MCP: `mira.memory.list` leaves out `group_id` and `sources` of a distilled memory that is alone in its group, where both
+  only repeated its `id` and `entry_id`. A memory that shares its group keeps them, and `GET /v2/memories` is unchanged.
 - Console: new API keys are read-only and limited to the current Space unless you choose otherwise. This applies to **New API key**, **Connect agent** (including keys for your own code) and a member's first key. Before, New API key started with read and write access, and a member's key reached every Space the member could see. The **Read** choice now grants `knowledge:read` only; cited answers (`knowledge:answer`) come with **Read and write** or a custom choice. Existing keys are unchanged.
 - Console: a new or rotated key starts hidden, and you can copy it while it is hidden. A shown key hides again after 60 seconds, or when you switch tabs or apps.
 - Console: the Memory page reads replaced, rejected and other past memories only when a view needs them.
@@ -68,6 +70,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
+  where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
+- MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and
+  `mira.files.revert` speaks of `if_match` and `create_only` instead of HTTP headers. A `create_only` write to an existing
+  file says to read the file and write again with `if_match`. The error envelope in `_meta` and REST are unchanged.
+- MCP: a search that found nothing after the caller chose `fast` says that fast matches words only and that standard also
+  searches by meaning. It used to say that meaning search was not available.
 - Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
   key's name beside it.
 - Console: several connections of one client by the same person are one line on the Agents page. The line opens to each

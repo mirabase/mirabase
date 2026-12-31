@@ -4,6 +4,7 @@ import type { AuthContext, Capability } from "../../access/auth/index.js"
 import { runWithInternalCloudAuth } from "../../access/auth/internal-request-context.js"
 import { currentContext } from "../../observability/context.js"
 import { newId } from "../../ids.js"
+import { argumentProblems, type GivenArguments } from "./argument-errors.js"
 import { MCP_TRANSPORT_HEADER } from "./client-identity.js"
 import { escapeHintLines, renderHintLine, type Hint } from "./agent-guide.js"
 import { spaceLabel } from "../../contracts/space-label.js"
@@ -89,6 +90,34 @@ function toolFailure(
     isError: true,
     _meta: { "dev.mirabase/error": error, ...(hint === undefined ? {} : { "dev.mirabase/hint": hint }) },
   })
+}
+
+/** Text in double quotes (a path or a name somebody chose, which is not reworded), or a precondition header. */
+const PRECONDITION_WORDS = /"(?:[^"\\]|\\.)*"|If-None-Match: \* \(create_only: true\)|If-None-Match: \*|If-None-Match|If-Match/gu
+
+function preconditionArgument(words: string): string {
+  if (words.startsWith("\"")) return words
+  if (words === "If-Match") return "if_match"
+  return words === "If-None-Match" ? "create_only" : "create_only: true"
+}
+
+const CREATE_ONLY_CONFLICT = "A file already exists at this path, and create_only: true only creates new files. To update it, read it with mira.files.read, then write again without create_only and with if_match set to the version_id you read (on a branch, the etag of view meta). To keep it, choose another path"
+
+/**
+ * A failed precondition of a file tool, with its text in the tool's own argument names: `/v2` speaks of `If-Match` and
+ * `If-None-Match`, which an MCP caller cannot send. Only the text the model reads changes; the envelope in `_meta` stays
+ * the one of `/v2`, for programs. Any other result is returned unchanged.
+ */
+export function withPreconditionArguments(response: JsonRpcResponse): JsonRpcResponse {
+  if (!("result" in response)) return response
+  const result = response.result as { readonly isError?: boolean; readonly _meta?: Record<string, unknown> }
+  const error = result._meta?.["dev.mirabase/error"] as DeveloperError | undefined
+  if (result.isError !== true || error === undefined || (error.field !== "If-Match" && error.field !== "If-None-Match")) return response
+  const field = preconditionArgument(error.field)
+  const text = errorText(error.code === "precondition_failed" && error.field === "If-None-Match"
+    ? { ...error, field, message: CREATE_ONLY_CONFLICT, remediation: { action: "reread_and_retry" } }
+    : { ...error, field, message: error.message.replace(PRECONDITION_WORDS, preconditionArgument) })
+  return { ...response, result: { ...result, content: [{ type: "text", text }] } }
 }
 
 /** What a hint needs to know about this request: the edition's console and the client's host. */
@@ -182,12 +211,11 @@ export function insufficientScopeOf(response: unknown): string | undefined {
 /**
  * Invalid arguments returned as a tool result, as required from MCP 2025-11-25 (see `mcpProtocolFeatures`). The
  * envelope has the shape of the `/v2` 422 `validation_error`, and the text has the field, reason and next step. Earlier
- * protocol versions still get JSON-RPC -32602.
+ * protocol versions still get JSON-RPC -32602. `given` holds the tool's schema and the arguments, from which the reason
+ * names every wrong key at once (`argument-errors.ts`).
  */
-export function developerToolInvalidParams(id: JsonRpcId, tool: string, error: z.ZodError): JsonRpcResponse {
-  const issue = error.issues[0]
-  const field = issue === undefined || issue.path.length === 0 ? undefined : issue.path.join(".")
-  const reason = issue?.message ?? "invalid input"
+export function developerToolInvalidParams(id: JsonRpcId, tool: string, error: z.ZodError, given?: GivenArguments): JsonRpcResponse {
+  const { field, reason } = argumentProblems(error, given)
   const remediation = remediationFor("validation_error")
   return toolFailure({ id }, {
     code: "validation_error", type: developerErrorType(422), status: 422,
