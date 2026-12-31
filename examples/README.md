@@ -63,9 +63,11 @@ integrations they use are in [integrations/](../integrations/README.md).
 | [sandcastle-memory](sandcastle-memory/) | Node, `@ai-hero/sandcastle`, TypeScript SDK | Persistent project memory for sandboxed AFK Sandcastle runs: fail-open brief injection, HTTP `/mcp/lean` configs for Codex/OpenCode/Claude Code, structured ADR + commit capture | `pnpm start` |
 | [battle-training-mcp](battle-training-mcp/) | Node, MCP (Streamable HTTP) | An agent reads a remote MCP server and keeps what it learned as a versioned file in its Space | `pnpm test` |
 | [open-multi-agent](open-multi-agent/) | Node, `@open-multi-agent/core`, TypeScript SDK | A `MemoryStore` in one file to copy: agents in two processes share memory, and a reviewer in a third approves an action | `pnpm start` |
+| [fastmcp-team-context](fastmcp-team-context/) | Python, FastMCP | A team MCP server adds its own tools to Mirabase's; a writer and a reader share one versioned file, each with its own key, and the reader's change is refused | `uv run --locked test_server.py` |
 
 For `migrate-from-mem0`, run its command from the repository root after [Before you start](#before-you-start).
-For the other projects, run these setup steps once from the repository root:
+`fastmcp-team-context` issues two keys of its own: follow [its README](fastmcp-team-context/README.md). For the
+other projects, run these setup steps once from the repository root:
 
 ```sh
 pnpm install                                      # 1. the core workspace (needed to pack the SDK)

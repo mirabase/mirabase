@@ -1,0 +1,16 @@
+[project]
+name = "example-fastmcp-team-context"
+version = "0.0.0"
+description = "Two MCP clients share versioned files on Mirabase through one FastMCP server, each with its own key"
+requires-python = ">=3.11"
+dependencies = ["fastmcp==4.2.12"]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = ["ruff==0.17.8"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
