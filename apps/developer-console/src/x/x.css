@@ -137,7 +137,7 @@
 /* ---- List ---- */
 .x-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: 13px; line-height: 1.45; container-type: inline-size; }
 .x-split-main > .x-list { flex: 1 1 auto; }
-.x-list-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.x-list-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: auto; }
 .x-list table { display: grid; grid-template-columns: var(--x-columns); column-gap: 12px; width: 100%; border-collapse: collapse; font-size: inherit; line-height: inherit; }
 .x-list thead, .x-list tbody, .x-list tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .x-list thead { position: sticky; z-index: 2; top: 0; background: var(--bg); }

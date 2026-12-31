@@ -93,6 +93,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer depends on the Space owner or the person who forgot still existing or still being allowed to erase.
 - Forgetting a memory that dreaming had merged and then purging its entry no longer brings the merged fact back into
   effect.
+- Console: long lists scroll with the mouse wheel and with a finger. The rows of the memory list below the first screen could
+  only be reached with the keyboard.
 - Console: a file that somebody else changes while it is open no longer shows its earlier version as the current one.
   The console asks the engine which version is current and moves the text, the label and the processing state together.
   Selected or scrolled text, an older version opened on purpose and text typed in the editor stay, with a link to the
