@@ -95,6 +95,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   owner of the Space for access or connect with the account that has it. A `query` that matches none of the connection's
   Spaces says that instead, and a list that could not be read is an error, not an empty list. `spaces` and `truncated` are
   unchanged.
+- MCP: a connection that can use no Space is told so. `mira_list_spaces` answered only `No Spaces.`, and `mira.whoami`,
+  `mira_search`, `mira.search` and `mira.context` called the library empty. All now return the hint `no_spaces`: the sign-in
+  or key was accepted, and the user can ask the owner of the Space for access or connect with the account that has it. A
+  `query` that matches none of the connection's Spaces gets the hint `no_space_match` with the same next step, and a list
+  that could not be read is an error, not an empty list. `spaces` and `truncated` are unchanged.
 - MCP: the `query` of `mira_list_spaces` also finds a Space by its whole id. An agent that was given the id got an empty list,
   even with access to that Space.
 - Console: setting an agent up with an API key now works as the prompt describes.

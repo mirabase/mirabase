@@ -31,7 +31,8 @@ import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../../memor
 import { authSpaceBound } from "../../access/space-access.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
 import {
-  escapeHintLines, forAgentCompactText, makeHint, missHint, noSpacesHint, recordLink, withHintLine, type Hint, type TryNeeds,
+  escapeHintLines, forAgentCompactText, libraryIsEmpty, makeHint, missHint, noSpacesHint, NO_SPACES_TEXT, recordLink, withHintLine,
+  type Hint, type LibraryCounts, type TryNeeds,
 } from "./agent-guide.js"
 import { gettingStartedFor, type HintEnv } from "./error-hints.js"
 import { oauthGrantOf } from "./oauth-scopes.js"
@@ -539,7 +540,7 @@ async function whoami(context: DeveloperToolContext): Promise<JsonRpcResponse> {
   const response = await forward(context, { method: "GET", path: "/v2/whoami" })
   if (context.libraryCounts === undefined) return response
   const { total } = await context.libraryCounts(context.auth)
-  const empty = total.items === 0 && total.processing === 0 && total.blocked_by_balance === 0
+  const empty = libraryIsEmpty(total)
   if (empty && await context.hasSpaces?.(context.auth) === false) return withJsonHint(response, noSpacesHint(authSpaceBound(context.auth) !== undefined))
   const blocked = oauthGrantOf(context.auth)?.writes_blocked
   const canWrite = hasCapability(context.auth, "knowledge:write") && blocked === undefined
@@ -547,8 +548,8 @@ async function whoami(context: DeveloperToolContext): Promise<JsonRpcResponse> {
 }
 
 /**
- * Why a retrieval found nothing, as a hint: an empty library, content still being processed, content parked for balance,
- * or a miss. Nothing is escalated here (the full list names `tier`); only the first three are decided from counts.
+ * Why a retrieval found nothing, as a hint: no Space to search, an empty library, content still being processed, content
+ * parked for balance, or a miss. Nothing is escalated here (the full list names `tier`); a miss is what the counts leave.
  * `spaceIds` that name a Space by `default` or `ext:` are not ids, so the counts then cover every Space the key can read.
  */
 async function emptyResultHint(context: DeveloperToolContext, spaceIds: readonly string[] | undefined, searched: "fast" | "standard"): Promise<Hint | undefined> {
@@ -556,7 +557,22 @@ async function emptyResultHint(context: DeveloperToolContext, spaceIds: readonly
   const ids = spaceIds?.filter((id) => id !== "default" && !id.startsWith("ext:"))
   const named = ids !== undefined && spaceIds !== undefined && ids.length === spaceIds.length ? ids : undefined
   const counts = (await context.libraryCounts(context.auth, named)).total
-  return missHint(counts, [searched], context.guide, searched === "fast")
+  return emptyRetrievalHint(context, counts, [searched], searched === "fast")
+}
+
+/**
+ * `missHint`, after asking whether the connection has any Space: nothing stored in none is not an empty library, and
+ * nothing can be saved there either. When that could not be read, neither is claimed: it is a plain miss.
+ */
+export async function emptyRetrievalHint(
+  context: DeveloperToolContext, counts: LibraryCounts, searched: readonly ("fast" | "standard")[], fastChosen: boolean,
+): Promise<Hint> {
+  if (libraryIsEmpty(counts) && context.hasSpaces !== undefined) {
+    const hasSpaces = await context.hasSpaces(context.auth)
+    if (hasSpaces === undefined) return makeHint("not_found", { data: { counts, searched } })
+    if (!hasSpaces) return noSpacesHint(authSpaceBound(context.auth) !== undefined)
+  }
+  return missHint(counts, searched, context.guide, fastChosen)
 }
 
 /**
@@ -718,7 +734,7 @@ async function contextPack(
   const miss = nothing ? await emptyResultHint(context, input.space_ids, input.tier === "fast" ? "fast" : "standard") : undefined
   const body = [
     // Stored text is data: a stored line that imitates a hint is rewritten, and only the server's own hint line leads.
-    escapeHintLines(forAgentCompactText(rendered.text.trimEnd())),
+    miss?.code === "no_spaces" ? NO_SPACES_TEXT : escapeHintLines(forAgentCompactText(rendered.text.trimEnd())),
     "",
     ...entryIdLines(pack.items ?? []),
     ...citationSpaceLines(pack.items ?? [], input.space_ids !== undefined),

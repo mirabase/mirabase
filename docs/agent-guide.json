@@ -148,6 +148,10 @@
     "no_spaces": {
       "en": "The connection to Mirabase works and its sign-in or key was accepted, but it can use no library here. Ask the owner of the library you need to give this account access, or connect with the account that has it. I'll wait for you before I try anything else.",
       "zh": "Mirabase 已连上，登录或密钥也已通过，但这个连接在这里没有可用的资料库。请让所需资料库的所有者给这个账户开通访问权限，或改用有权限的账户连接。我会等你决定后再继续。"
+    },
+    "no_space_match": {
+      "en": "I found no library that matches among those this connection can use. If you need another one, ask its owner to give this account access, or connect with the account that has it.",
+      "zh": "在这个连接可用的资料库里，没有找到匹配的。如果你要用别的资料库，请让它的所有者给这个账户开通访问权限，或改用有权限的账户连接。"
     }
   },
   "spendCapSayZh": {

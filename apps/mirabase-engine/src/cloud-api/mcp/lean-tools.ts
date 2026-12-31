@@ -12,14 +12,14 @@ import {
   developerScopeDenied, developerToolInvalidParams, hintEnvOf, requestDeveloperResource, requestDeveloperText, type DeveloperResourceRequest,
 } from "./developer-bridge.js"
 import {
-  AGENT_GUIDE, CITATION_RULE_SHORT, escapeHintLines, forAgentCompactText, guideLink, makeHint, missHint, noSpacesHint, recordLink, renderHintLine,
-  SAVE_RULE, SHARED_MEMORY_RULE, type Hint, type LibraryCounts, type TryNeeds,
+  AGENT_GUIDE, CITATION_RULE_SHORT, escapeHintLines, forAgentCompactText, guideLink, makeHint, noSpaceMatchHint, noSpacesHint, NO_SPACES_TEXT,
+  recordLink, renderHintLine, SAVE_RULE, SHARED_MEMORY_RULE, type Hint, type LibraryCounts, type TryNeeds,
 } from "./agent-guide.js"
 import { savedSpaceData, savedSpaceFields, savedSpaceText, type SavedSpace } from "./saved-space.js"
 import { spaceDirectoryLines, type SpaceDirectory } from "./space-directory.js"
 import { gettingStartedFor, type WritesBlocked } from "./error-hints.js"
 import {
-  ADDS, compactInputSchema, keptPreview, redactedMemoryText, invalidParams, READS, REMOVES, RESERVED_METADATA_KEYS_NOTE, servesLane, spacePath, STORED_CONTENT_NOTICE,
+  ADDS, compactInputSchema, emptyRetrievalHint, keptPreview, redactedMemoryText, invalidParams, READS, REMOVES, RESERVED_METADATA_KEYS_NOTE, servesLane, spacePath, STORED_CONTENT_NOTICE,
   type DeveloperMcpTool, type DeveloperToolBehavior, type DeveloperToolContext, type OutputSchema,
 } from "./developer-tools.js"
 import { oauthGrantOf } from "./oauth-scopes.js"
@@ -266,10 +266,10 @@ async function search(context: DeveloperToolContext, input: z.output<typeof SEAR
   const writable = hasCapability(context.auth, "knowledge:write")
   const empty = packIsEmpty(body)
   const missCounts = empty ? counts ?? await libraryCountsFor(context, input.space) : undefined
-  const hint = missCounts === undefined ? undefined : missHint(pendingAdjusted(missCounts, pending), searched, context.guide, mode === "fast")
+  const hint = missCounts === undefined ? undefined : await emptyRetrievalHint(context, pendingAdjusted(missCounts, pending), searched, mode === "fast")
   const lines = [
     ...(hint === undefined ? [] : [renderHintLine(hint)]),
-    rendered === "" ? "Nothing stored matches this query." : rendered,
+    hint?.code === "no_spaces" ? NO_SPACES_TEXT : rendered === "" ? "Nothing stored matches this query." : rendered,
     ...(refs.length === 0 ? [] : ["", `To read more, call mira_read with ref${withSpace ? " and space" : ""} set to one of:`, ...refs]),
     ...(memories.length === 0 || !writable ? [] : [`Memory ids, in the order shown: ${memories.map((memory) => memory.memory_id).join(", ")}`]),
     ...(pending === undefined ? [] : [`${String(pending["entries"])} items in these Spaces are still being processed and may be missing; search again shortly if what you need could be among them.`]),
@@ -663,13 +663,12 @@ const LIST_SPACES = z.object({
   query: z.string().min(1).max(200).optional().describe("Keep the Spaces with this id, or whose name, external id or description contains this text, ignoring case."),
 }).strict()
 
-/** For the agent, below the hint: what an empty list does and does not say, and that the next step is the user's. */
-const NO_SPACES_TEXT = "No Spaces. The sign-in or key works, but this connection can use no Space here. This does not tell whether a Space the user named exists. "
-  + "Relay the hint and stop: do not switch accounts, create a Space or retry unless the user asks."
-
-/** A query that matched nothing, on a connection that does have Spaces. */
+/** A query that matched nothing, on a connection that does have Spaces. The hint above it is for the user. */
 function noMatchText(searched: number, truncated: boolean): string {
-  return `No Space matches this query (searched the ${truncated ? "first " : ""}${String(searched)} this connection can use). Call mira_list_spaces without query to see them.`
+  return `No Space matches this query (searched the ${truncated ? "first " : ""}${String(searched)} this connection can use). `
+    + "Call mira_list_spaces without query to see them. "
+    + "This does not tell whether a Space the user named exists. If the one they need is not in that list, relay the hint and stop: "
+    + "do not switch accounts, create a Space or use another one instead unless the user asks."
 }
 
 async function listSpaces(context: DeveloperToolContext, input: z.output<typeof LIST_SPACES>): Promise<LeanOutcome> {
@@ -730,7 +729,9 @@ async function listSpaces(context: DeveloperToolContext, input: z.output<typeof 
   if (blocked === "account_writes_disabled") lines.push("MCP writes are turned off for this account in the console.")
   // A key may allow writes while every visible Space is shared with the user as a viewer.
   const hasWritableSpace = spaces.some((space) => space.writable_tools.length > 0)
-  const hint = counted === undefined || input.query !== undefined ? undefined : leanGettingStarted(context, counted.total, canWrite, hasWritableSpace, blocked)
+  // `collected` holds Spaces here, so an empty result is a query that matched none of them.
+  const hint = spaces.length === 0 ? noSpaceMatchHint(authSpaceBound(context.auth) !== undefined)
+    : counted === undefined || input.query !== undefined ? undefined : leanGettingStarted(context, counted.total, canWrite, hasWritableSpace, blocked)
   return {
     ok: true,
     text: [...(hint === undefined ? [] : [renderHintLine(hint)]), spaces.length === 0 ? noMatchText(collected.length, cursor !== undefined) : lines.join("\n")].join("\n"),

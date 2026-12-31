@@ -21,7 +21,7 @@ export const HINT_PREFIX = "[mirabase-hint]"
 export const HINT_CODES = [
   "getting_started", "empty_library", "processing", "blocked_by_balance", "not_found", "read_only", "missing_capability",
   "writes_disabled", "memory_pending_approval", "remembered", "saved_file", "rate_limited", "spend_cap", "answer_not_configured",
-  "no_spaces",
+  "no_spaces", "no_space_match",
 ] as const
 export type HintCode = (typeof HINT_CODES)[number]
 
@@ -141,6 +141,10 @@ export const HINT_SAY: Readonly<Record<HintCode, Say>> = {
   no_spaces: {
     en: "The connection to Mirabase works and its sign-in or key was accepted, but it can use no library here. Ask the owner of the library you need to give this account access, or connect with the account that has it. I'll wait for you before I try anything else.",
     zh: "Mirabase 已连上，登录或密钥也已通过，但这个连接在这里没有可用的资料库。请让所需资料库的所有者给这个账户开通访问权限，或改用有权限的账户连接。我会等你决定后再继续。",
+  },
+  no_space_match: {
+    en: "I found no library that matches among those this connection can use. If you need another one, ask its owner to give this account access, or connect with the account that has it.",
+    zh: "在这个连接可用的资料库里，没有找到匹配的。如果你要用别的资料库，请让它的所有者给这个账户开通访问权限，或改用有权限的账户连接。",
   },
 }
 
@@ -330,10 +334,26 @@ const LIMITED_CONNECTION_NOTE: Say = {
  * cannot see. Never for a list that could not be read.
  */
 export function noSpacesHint(limitedToChosenSpaces: boolean): Hint {
-  if (!limitedToChosenSpaces) return makeHint("no_spaces")
-  const { en, zh } = HINT_SAY.no_spaces
-  return makeHint("no_spaces", { say: { en: `${en} ${LIMITED_CONNECTION_NOTE.en}`, zh: `${zh}${LIMITED_CONNECTION_NOTE.zh}` } })
+  return spaceAccessHint("no_spaces", limitedToChosenSpaces)
 }
+
+/**
+ * The connection has Spaces, and none of them matches what the agent looked for. The person may have signed in with another
+ * account than the one that has the Space, so the next step is the same; whether such a Space exists is not said.
+ */
+export function noSpaceMatchHint(limitedToChosenSpaces: boolean): Hint {
+  return spaceAccessHint("no_space_match", limitedToChosenSpaces)
+}
+
+function spaceAccessHint(code: "no_spaces" | "no_space_match", limitedToChosenSpaces: boolean): Hint {
+  if (!limitedToChosenSpaces) return makeHint(code)
+  const { en, zh } = HINT_SAY[code]
+  return makeHint(code, { say: { en: `${en} ${LIMITED_CONNECTION_NOTE.en}`, zh: `${zh}${LIMITED_CONNECTION_NOTE.zh}` } })
+}
+
+/** For the agent, below the hint `no_spaces`: what it does and does not say, and that the next step is the user's. */
+export const NO_SPACES_TEXT = "No Spaces. The sign-in or key works, but this connection can use no Space here. This does not tell whether a Space the user named exists. "
+  + "Relay the hint and stop: do not switch accounts, create a Space or retry unless the user asks."
 
 // ---- Misses -----------------------------------------------------------------------------------------------------------
 
