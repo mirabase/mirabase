@@ -68,6 +68,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- A file hidden by its newer version before its memories were extracted now gets them when it becomes visible again,
+  because the newer file was deleted, purged, moved or rewritten, or turned out to be another document. Before, search
+  found the file but no memory ever came from it. A version whose memories were already extracted is not sent to the
+  model again, and forgotten memories stay forgotten.
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
   out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
   memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.

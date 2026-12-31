@@ -3,7 +3,7 @@ import { recordChange } from "../change-feed/feed.js"
 import type { Engine } from "../engine.js"
 import { clearEntryOrganizationBindings } from "../organization/organization.js"
 import { resetClassificationForMove } from "../ingest/stage-classify.js"
-import { resetDistillationForMove } from "../ingest/stage-distill.js"
+import { resetDistillationForMove, scheduleDistillAfterRelease } from "../ingest/stage-distill.js"
 import { scheduleProjectionRefresh, scheduleProjectionRestore } from "../search-projection/refresh.js"
 import { requiredSpaceId } from "../db/space-truth.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
@@ -31,12 +31,14 @@ type MoveRow = {
  * The entry's `collection_id` is already the target Space when this runs; links whose other side is also in the target
  * Space are kept. Every write that returns an entry to the retrievable set must enqueue its projection intent in the
  * same transaction. The moved entry's own projection is scheduled by the caller's `scheduleProjectionRefresh`.
+ *
+ * Returns the ids of the entries left behind that are visible again; the caller schedules their distillation.
  */
 export async function detachSupersessionAcrossSpaces(
   tx: Transaction,
   engine: Engine,
   input: { readonly tenant: string; readonly entryId: string; readonly targetCollectionId: string | null },
-): Promise<void> {
+): Promise<readonly string[]> {
   const released = await tx.query<{ readonly id: string }>(
     `UPDATE entries other
         SET superseded_by = NULL, updated_at = now()
@@ -54,10 +56,9 @@ export async function detachSupersessionAcrossSpaces(
         AND replacer.collection_id IS DISTINCT FROM $3`,
     [input.tenant, input.entryId, input.targetCollectionId],
   )
-  await scheduleProjectionRestore(tx, engine, {
-    tenant: input.tenant,
-    entryIds: released.rows.map((row) => row.id),
-  })
+  const entryIds = released.rows.map((row) => row.id)
+  await scheduleProjectionRestore(tx, engine, { tenant: input.tenant, entryIds })
+  return entryIds
 }
 
 export type EntrySpaceMoveDomain = {
@@ -143,7 +144,7 @@ export async function moveEntryAcrossSpacesInTransaction(
   if (row.collection_id !== null) recordChange(tx, { entryId: input.entryId, op: "delete", spaceId: row.collection_id })
   if (input.targetCollectionId !== null) recordChange(tx, { entryId: input.entryId, op: "create", spaceId: input.targetCollectionId })
   await domain.clearBindings(tx, engine.tenant, input.entryId)
-  await domain.detachSupersession(tx, engine, {
+  const released = await domain.detachSupersession(tx, engine, {
     tenant: engine.tenant,
     entryId: input.entryId,
     targetCollectionId: input.targetCollectionId,
@@ -167,5 +168,6 @@ export async function moveEntryAcrossSpacesInTransaction(
       versionId: row.current_version_id,
     })
   }
+  await scheduleDistillAfterRelease(tx, engine, { tenant: engine.tenant, entryIds: released })
   return { kind: "moved" }
 }

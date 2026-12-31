@@ -27,6 +27,7 @@ import {
   type CaptureInput,
 } from "./entry-version.js"
 import { enqueueJob } from "../ingest.js"
+import { scheduleDistillAfterRelease } from "../ingest/stage-distill.js"
 import { requestJobCancellation } from "../jobs/fencing.js"
 import { CANCELLABLE_JOB_STAGES } from "../processing/cancel-processing.js"
 import { recordProjectionDelete } from "../search-projection/outbox.js"
@@ -707,7 +708,11 @@ export async function restoreEntryInTransaction(
   recordChange(tx, { entryId, op: "restore" })
 
   const needsReprocess = current.deletion_status !== "cleanup_pending" && current.latest_version_id !== null
-  if (current.deletion_status === "cleanup_pending") await untrashEntryProvenance(tx, engine.tenant, entryId)
+  if (current.deletion_status === "cleanup_pending") {
+    await untrashEntryProvenance(tx, engine.tenant, entryId)
+    // Nothing is published again here. An entry released while it was in the trash still needs its memories.
+    await scheduleDistillAfterRelease(tx, engine, { tenant: engine.tenant, entryIds: [entryId] })
+  }
   if (needsReprocess && current.latest_version_id !== null) {
     // `error` stays until the version is published, as in `retryEntry`: a cleanup that failed left the search data of the
     // text this version replaced, and only the reason keeps search from returning it (`db/replaced-text-sql.ts`).
