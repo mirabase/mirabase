@@ -490,3 +490,11 @@ test("memory consent guidance follows the Space, client and sign-in method", asy
   assert.match(copied.at(-1)!, /select only “Design \(design\)”/u)
   assert.doesNotMatch(copied.at(-1)!, /col_1/u)
 })
+
+test("the setup text scrolls inside its box instead of covering the steps below it", async () => {
+  const { readFile } = await import("node:fs/promises")
+  const css = await readFile(new URL("./pages/agents/connect.css", import.meta.url), "utf8")
+  const rule = /\.x-con-prompt \.x-con-code \{([^}]*)\}/.exec(css)?.[1] ?? ""
+  assert.match(rule, /max-height:/)
+  assert.match(rule, /overflow: auto/)
+})
