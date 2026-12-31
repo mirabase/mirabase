@@ -23,11 +23,23 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+## [0.12.1] - 2027-01-01
+
+A maintenance release made from the tag v0.12.0, not from `main`.
+
+### Breaking changes
+
+None.
+
+### Migrations
+
+None. An installation on 0.12.0 can move to 0.12.1 with a rolling upgrade. From an older release, read
+[0.12.0](#0120---2026-12-26) first.
+
 ### Changed
 
+- The engine image is based on Alpine 3.24, with ffmpeg 8.1.4 and newer LibreOffice, poppler and musl.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
-- The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
-  the clone lines of the README files and `docs/` name `v0.12.0`.
 
 ### Fixed
 
