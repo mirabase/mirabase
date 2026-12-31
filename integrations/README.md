@@ -67,6 +67,7 @@ Not built, and why:
 | [core-loop](../examples/core-loop/) | TypeScript and Python SDKs | Write a file, store a conversation, a context pack for a task, a cited answer | `pnpm start`, `uv run --env-file .env main.py` |
 | [langgraph-to-openai-agents](../examples/langgraph-to-openai-agents/) | Python, LangGraph, OpenAI Agents SDK | A LangGraph agent and an OpenAI Agents SDK agent hand off versioned files; a plan goes back when the research it was based on changes | `uv run run.py` |
 | [open-multi-agent](../examples/open-multi-agent/) | Node, `@open-multi-agent/core`, TypeScript SDK | A `MemoryStore` in one file to copy: agents in two processes share memory, and a reviewer in a third approves an action | `pnpm start` |
+| [orca-shared-space](../examples/orca-shared-space/) | Orca, Claude Code or Codex, `mirabase-team` | Every new Orca worktree joins one Space: its agent starts with the handoffs of the others and signs its work with its own name | `node examples/orca-shared-space/try.mjs` |
 
 `pnpm dev:stack` on its own has no answer or distillation model. The examples set it up with their **stub model**
 ([examples/stub-model](../examples/stub-model/)), which quotes evidence and is not a language model; the READMEs say
