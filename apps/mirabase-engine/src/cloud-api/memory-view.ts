@@ -236,6 +236,11 @@ function entryBranch(params: unknown[], auth: AuthContext, input: {
    * `forgotten`. One hidden together with a newer wording is not listed on its own; it comes back with that one.
    */
   readonly forgotten?: boolean
+  /**
+   * The caller reads every row before it cuts to a page, so `corrected` is joined once. Without it the lookup runs per
+   * returned row, after the list's own LIMIT; run for every entry it would scan `corrected` each time.
+   */
+  readonly joinCorrected?: boolean
 }): string {
   const scope = entryVisibility(params, auth)
   const { at } = input
@@ -267,7 +272,7 @@ function entryBranch(params: unknown[], auth: AuthContext, input: {
       ${input.forgotten === true ? "'forgotten'" : `CASE WHEN ${superseded} THEN 'superseded' ELSE 'confirmed' END`} AS status,
       ${text} AS text, e.memory_pinned AS pinned,
       COALESCE((SELECT min(prior.id) FROM entries prior WHERE prior.tenant = e.tenant AND prior.superseded_by = e.id),
-               corrected.fact_id) AS supersedes,
+               ${input.joinCorrected === true ? "corrected.fact_id" : "(SELECT corrected.fact_id FROM corrected WHERE corrected.entry_id = e.id)"}) AS supersedes,
       e.created_at AS valid_from, ${at === undefined ? "closing.created_at" : `CASE WHEN ${superseded} THEN closing.created_at END`} AS valid_to, e.created_at, e.updated_at
     ${scope.from}
     LEFT JOIN LATERAL (
@@ -275,7 +280,7 @@ function entryBranch(params: unknown[], auth: AuthContext, input: {
     ) AS doc ON TRUE
     LEFT JOIN entry_fresh_text fresh ON fresh.tenant = e.tenant AND fresh.entry_id = e.id
     LEFT JOIN entries closing ON closing.tenant = e.tenant AND closing.id = e.superseded_by
-    LEFT JOIN corrected ON corrected.entry_id = e.id
+    ${input.joinCorrected === true ? "LEFT JOIN corrected ON corrected.entry_id = e.id" : ""}
     WHERE ${clauses.join(" AND ")}`
 }
 
@@ -288,6 +293,12 @@ type FactBranchInput = {
   readonly spaceIds?: readonly string[]
   /** Adds the `cell` and `statement_key` columns used for grouping. */
   readonly grouping?: boolean
+  /**
+   * For a read of many facts: pairs facts and entries with `pairedFactsSql`, leaves out what costs a
+   * lookup per fact (its claim, what it supersedes) and adds `tenant`, so that the caller looks these up only for the
+   * rows it returns. `valid_from` is then the fact's own. Not for a read by `memoryId` or `memoryIds`.
+   */
+  readonly withoutLookups?: boolean
   /** Excludes facts under an effective dormant mark (`RECENT.md`). */
   readonly excludeDormant?: boolean
   /**
@@ -337,14 +348,64 @@ function shiftedStatusSql(): string {
            `
 }
 
+const PAIRED_COLUMNS = {
+  e: ["id", "tenant", "collection_id", "memory_scope", "memory_exclude"],
+  ledger: ["tenant", "entry_id", "version_id", "fact_ids", "resumed_at"],
+  f: ["id", "tenant", "kind", "statement", "status", "review_state", "valid_from", "sources", "created_at"],
+} as const
+
+/**
+ * Every fact of a tenant beside its entry `e` (from `visibleEntries`, a FROM clause with its conditions) and that
+ * entry's `ledger`. `factClauses` are conditions on the fact alone. The caller drops the rows without a fact or without
+ * a visible entry.
+ *
+ * The FULL JOINs are for the plan, not for those rows. The join reads the entry from the fact's id, which no index
+ * serves (`facts.entry_id` has one, but only the operator's backfill fills it on older rows, so a list cannot rely on
+ * it), and the planner cannot estimate the access conditions: it often expects one row and then picks a nested loop,
+ * which reads one side again for every row of the other. PostgreSQL has no nested loop for a FULL JOIN, so this one is
+ * always a hash or merge join, whose time grows with the number of facts. OFFSET 0 keeps the planner from turning it
+ * back into an inner join.
+ */
+function pairedFactsSql(tenant: string, visibleEntries: string, factClauses: readonly string[]): string {
+  const inner = (alias: keyof typeof PAIRED_COLUMNS): string => PAIRED_COLUMNS[alias].map((column) => `${alias}.${column} AS ${alias}_${column}`).join(", ")
+  const outer = (alias: keyof typeof PAIRED_COLUMNS): string =>
+    `CROSS JOIN LATERAL (SELECT ${PAIRED_COLUMNS[alias].map((column) => `pair.${alias}_${column} AS ${column}`).join(", ")}) AS ${alias}`
+  return `FROM (
+      SELECT * FROM (SELECT ${inner("e")} ${visibleEntries}) AS entry_side
+        FULL JOIN (SELECT ${inner("ledger")} FROM entry_distillations ledger WHERE ledger.tenant = ${tenant}) AS ledger_side
+          ON ledger_side.ledger_entry_id = entry_side.e_id
+        FULL JOIN (SELECT ${inner("f")}, split_part(f.id, ':', 2) AS source_entry_id FROM facts f
+                    WHERE ${[`f.tenant = ${tenant}`, `f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%'`, ...factClauses].join(" AND ")}) AS fact_side
+          ON fact_side.source_entry_id = entry_side.e_id
+      OFFSET 0
+    ) AS pair
+    ${outer("e")} ${outer("ledger")} ${outer("f")}`
+}
+
+/** Closing a fact ends its claim at that instant; at an earlier moment that end was not known yet. */
+function claimValidToSql(validTo: string, at: MemoryAsOf | undefined): string {
+  return at === undefined ? validTo : `CASE WHEN ${validTo} <= ${at.moment}::timestamptz THEN ${validTo} END`
+}
+
 function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput): string {
   const scope = entryVisibility(params, auth)
   const { at } = input
   const shifted = at?.transitions === true
   const statement = shifted ? "COALESCE(shift.statement_before, f.statement)" : "f.statement"
-  const clauses = [
+  const lookups = input.withoutLookups !== true
+  const entryClauses = [
     ...scope.where, ...entryScopeClauses(params, input.spaceId),
     ...(input.spaceIds === undefined ? [] : [`e.collection_id = ANY($${params.push([...input.spaceIds])}::text[])`]),
+    // Distilled from text a newer write replaced, whose own processing failed: in no list, search or profile until the
+    // new text is processed. The read by id, and with it every action on the memory, still finds it.
+    ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`]),
+  ]
+  const factClauses = [
+    ...(input.createdWithin === undefined ? [] : [`f.created_at > now() - ${input.createdWithin}`]),
+    ...(at === undefined ? [] : [`f.created_at <= ${at.moment}::timestamptz`]),
+  ]
+  const clauses = [
+    ...(lookups ? entryClauses : ["e.id IS NOT NULL", "f.id IS NOT NULL"]),
     `(f.id = ANY(ledger.fact_ids) AND ${liveFactSql("f")}
       OR f.review_state = 'rejected'
       OR f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' OR f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%')`,
@@ -353,10 +414,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     // read returns them, now or at any moment, until the request is undone. A fact in effect is never `deleted`.
     `NOT (f.status = 'deleted' AND ${withdrawnAtUserRequestSql("f")})`,
     ...(input.excludeDormant === true ? [`NOT ${dormantMarkSql("f", "ledger")}`] : []),
-    // Distilled from text a newer write replaced, whose own processing failed: in no list, search or profile until the
-    // new text is processed. The read by id, and with it every action on the memory, still finds it.
-    ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`]),
-    ...(input.createdWithin === undefined ? [] : [`f.created_at > now() - ${input.createdWithin}`]),
+    ...(lookups ? factClauses : []),
     ...asOfEntryClauses(at, "f.created_at"),
     ...(at === undefined ? [] : [
       // The row keeps its id and `created_at` when a later distillation rewrites the statement under the same id, so
@@ -379,8 +437,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
            WHEN f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%' AND ${openAtSql(at)} THEN 'candidate'
            WHEN f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' AND ${openAtSql(at)} THEN 'confirmed'
            `
-  // Closing a fact ends its claim at that instant; at an earlier moment that end was not known yet.
-  const validTo = at === undefined ? "claim.valid_to" : `CASE WHEN claim.valid_to <= ${at.moment}::timestamptz THEN claim.valid_to END AS valid_to`
+  const validTo = lookups ? claimValidToSql("claim.valid_to", at) : "NULL::timestamptz"
   const closure = at === undefined ? "" : `
     LEFT JOIN LATERAL (
       SELECT bool_and(p.state = 'retired') AS retired_all, max(p.state_changed_at) AS ended_at
@@ -391,12 +448,12 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
       CASE ${openAt}WHEN f.review_state = 'rejected' THEN 'rejected'
            WHEN f.review_state = '${CANDIDATE_REVIEW_STATE}' THEN 'candidate'
            WHEN f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' OR f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%' THEN 'superseded'
-           -- Historical facts the model marked as superseded during distillation ("used to live in Shanghai"): no longer current, so the default list leaves them out.
+           /* Historical facts the model marked as superseded during distillation ("used to live in Shanghai"): no longer current, so the default list leaves them out. */
            WHEN f.status = 'superseded' THEN 'superseded'
            ELSE 'confirmed' END AS status,
-      ${statement} AS text, FALSE AS pinned, ${editSupersedesSql("f")} AS supersedes,
-      COALESCE(claim.valid_from, f.valid_from) AS valid_from, ${validTo}, f.created_at, f.created_at AS updated_at${groupColumns}
-    ${scope.from}
+      ${statement} AS text, FALSE AS pinned, ${lookups ? editSupersedesSql("f") : "NULL::text"} AS supersedes,
+      ${lookups ? "COALESCE(claim.valid_from, f.valid_from)" : "f.valid_from"} AS valid_from, ${validTo} AS valid_to, f.created_at, f.created_at AS updated_at${groupColumns}${lookups ? "" : ", f.tenant"}
+    ${lookups ? `${scope.from}
     JOIN facts f ON f.tenant = e.tenant AND f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%' AND split_part(f.id, ':', 2) = e.id
       ${input.memoryId === undefined ? "" : `AND f.id = $${params.push(input.memoryId)}`}
       ${input.memoryIds === undefined ? "" : `AND f.id = ANY($${params.push([...input.memoryIds])}::text[])`}
@@ -404,7 +461,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     LEFT JOIN LATERAL (
       SELECT c.valid_from, c.valid_to FROM claims c
        WHERE c.tenant = f.tenant AND c.source_fact_id = f.id ORDER BY c.recorded_from DESC LIMIT 1
-    ) AS claim ON TRUE${closure}
+    ) AS claim ON TRUE` : pairedFactsSql(`$${params.push(auth.tenant_id)}`, `${scope.from} WHERE ${entryClauses.join(" AND ")}`, factClauses)}${closure}
     WHERE ${clauses.join(" AND ")}`
 }
 
@@ -437,7 +494,7 @@ export function editSupersedesSql(fact: string): string {
 function correctedCte(params: unknown[], tenant: string): string {
   const live = SUPERSEDED_STATE_PREFIX
   const candidate = SUPERSEDED_CANDIDATE_STATE_PREFIX
-  return `corrected AS (
+  return `corrected AS MATERIALIZED (
     SELECT CASE WHEN review_state LIKE '${live}%' THEN substr(review_state, ${String(live.length + 1)})
                 ELSE substr(review_state, ${String(candidate.length + 1)}) END AS entry_id,
            min(id) AS fact_id
@@ -746,30 +803,52 @@ export function parseCursor(raw: string): { readonly createdAt: string; readonly
 type ListSql = { readonly ctes: readonly string[]; readonly branches: readonly string[] }
 
 /**
- * The grouped fact branch: `fact_rows` are the visible facts, and `fact_groups` collapses them by cell and statement,
- * keeping the row with the smallest id.
+ * The grouped fact branch: the visible facts collapsed by cell, statement and status, each group shown as its member
+ * with the smallest id.
+ *
+ * `statusSql` is the caller's condition on `status`. Status is part of the group, so filtering the facts before they are
+ * grouped returns the same groups as filtering the groups, without normalizing the statements of the others.
+ *
+ * The groups are made in one pass, never by joining the facts to themselves (see `pairedFactsSql`).
  */
-function groupedFactSql(params: unknown[], auth: AuthContext, input: FactBranchInput): ListSql {
+function groupedFactSql(params: unknown[], auth: AuthContext, input: FactBranchInput, statusSql: string): ListSql {
+  const first = (column: string): string => `(array_agg(${column} ORDER BY id))[1] AS ${column}`
   return {
     ctes: [
-      `fact_rows AS (${factBranch(params, auth, { ...input, grouping: true })})`,
       `fact_groups AS (
-        SELECT min(id) AS group_id,
+        SELECT ${["id", "tenant", "entry_id", "scope", "kind", "text", "valid_from", "created_at"].map(first).join(", ")}, space_id, status,
                jsonb_agg(jsonb_build_object('memory_id', id, 'entry_id', entry_id) ORDER BY id) AS sources
-          FROM fact_rows
+          FROM (${factBranch(params, auth, { ...input, grouping: true, withoutLookups: true })}) AS fact_rows
+         WHERE ${statusSql}
          GROUP BY space_id, cell, statement_key, status
       )`,
     ],
-    branches: [`SELECT ${BRANCH_COLUMNS.split(", ").map((column) => `r.${column}`).join(", ")}, g.sources
-      FROM fact_rows r JOIN fact_groups g ON g.group_id = r.id`],
+    branches: [`SELECT ${lookedUpColumnsSql("g", input.at)}, g.sources FROM fact_groups g`],
   }
+}
+
+/** The ungrouped fact branch of a list. */
+function ungroupedFactSql(params: unknown[], auth: AuthContext, input: FactBranchInput): string {
+  return `SELECT ${lookedUpColumnsSql("g", input.at)} FROM (${factBranch(params, auth, { ...input, withoutLookups: true })}) AS g`
+}
+
+/**
+ * `BRANCH_COLUMNS` from rows read `withoutLookups`. The claim and what a fact supersedes are scalar subqueries, which
+ * PostgreSQL works out only for the rows left after the page's LIMIT.
+ */
+function lookedUpColumnsSql(row: string, at: MemoryAsOf | undefined): string {
+  const claim = (column: string): string => `(SELECT c.${column} FROM claims c
+          WHERE c.tenant = ${row}.tenant AND c.source_fact_id = ${row}.id ORDER BY c.recorded_from DESC, c.id LIMIT 1)`
+  return `${row}.id, ${row}.entry_id, ${row}.space_id, ${row}.scope, ${row}.kind, ${row}.status, ${row}.text, FALSE AS pinned,
+        ${editSupersedesSql(row)} AS supersedes, COALESCE(${claim("valid_from")}, ${row}.valid_from) AS valid_from,
+        ${claimValidToSql(claim("valid_to"), at)} AS valid_to, ${row}.created_at, ${row}.created_at AS updated_at`
 }
 
 function ungroupedBranch(branch: string, grouped: boolean): string {
   return grouped ? `SELECT ${BRANCH_COLUMNS}, NULL::jsonb AS sources FROM (${branch}) AS ungrouped` : branch
 }
 
-function listBranches(params: unknown[], auth: AuthContext, query: MemoryListQuery): ListSql {
+function listBranches(params: unknown[], auth: AuthContext, query: MemoryListQuery, statusSql: string): ListSql {
   const { scope, spaceId } = query
   const grouped = query.grouped === true
   if (scope === "account") {
@@ -783,8 +862,8 @@ function listBranches(params: unknown[], auth: AuthContext, query: MemoryListQue
     ? [ungroupedBranch(accountBranch(params, auth, undefined), grouped)] : []
   const entries = ungroupedBranch(entryBranch(params, auth, { spaceId, at }), grouped)
   const moment = asOfCtes(params, auth, at, { spaceId })
-  if (!grouped) return { ctes: moment, branches: [...account, entries, factBranch(params, auth, { spaceId, at })] }
-  const facts = groupedFactSql(params, auth, { spaceId, at })
+  if (!grouped) return { ctes: moment, branches: [...account, entries, ungroupedFactSql(params, auth, { spaceId, at })] }
+  const facts = groupedFactSql(params, auth, { spaceId, at }, statusSql)
   return { ctes: [...moment, ...facts.ctes], branches: [...account, entries, ...facts.branches] }
 }
 
@@ -889,10 +968,10 @@ export async function listDeveloperMemories(engine: Engine, auth: AuthContext, q
   const cte = correctedCte(params, auth.tenant_id)
   if (query.asOf !== undefined) await assertWithinMemoryHistory(scopeEngine(engine, auth).db, auth, query.asOf)
   const forgotten = query.status === "forgotten"
-  const { ctes, branches } = forgotten ? forgottenBranches(params, auth, query) : listBranches(params, auth, query)
+  const statusSql = query.status === undefined ? "status IN ('candidate', 'confirmed')" : `status = $${params.push(query.status)}`
+  const { ctes, branches } = forgotten ? forgottenBranches(params, auth, query) : listBranches(params, auth, query, statusSql)
   if (branches.length === 0) return { data: [] }
-  const clauses = ["text IS NOT NULL"]
-  clauses.push(query.status === undefined ? "status IN ('candidate', 'confirmed')" : `status = $${params.push(query.status)}`)
+  const clauses = ["text IS NOT NULL", statusSql]
   if (query.scope !== undefined) clauses.push(`scope = $${params.push(query.scope)}`)
   if (query.kind !== undefined) clauses.push(`kind = $${params.push(query.kind)}`)
   // A forget request ("forget that my editor is Helix") is recorded as a fact of kind `directive`, listed with what it
@@ -986,7 +1065,7 @@ export async function listRecentMemories(engine: Engine, auth: AuthContext, spac
   // The window is applied before grouping. Filtering by the time of the representative afterwards (smallest id,
   // unrelated to age) would drop a whole group written this week when it contains an older copy with a smaller id.
   // Memory entries are not grouped, so the outer window suffices.
-  const facts = groupedFactSql(params, auth, { spaceId, excludeDormant: true, createdWithin: RECENT_WINDOW_SQL })
+  const facts = groupedFactSql(params, auth, { spaceId, excludeDormant: true, createdWithin: RECENT_WINDOW_SQL }, "status IN ('candidate', 'confirmed')")
   const branches = [ungroupedBranch(entryBranch(params, auth, { spaceId }), true), ...facts.branches]
   const rows = (await scopeEngine(engine, auth).db.query<RecentMemory & { readonly total: number }>(
     `WITH ${[cte, ...facts.ctes].join(",\n")}
@@ -1248,7 +1327,7 @@ export function visibleFactRowsSql(params: unknown[], auth: AuthContext, input: 
 /** The memory-entry branch (memories written directly) of one Space, in the same output shape. */
 export function visibleEntryMemoryRowsSql(params: unknown[], auth: AuthContext, spaceId: string): string {
   const cte = correctedCte(params, auth.tenant_id)
-  return `WITH ${cte} SELECT ${OUTPUT_COLUMNS} FROM (${entryBranch(params, auth, { spaceId })}) AS memory WHERE text IS NOT NULL`
+  return `WITH ${cte} SELECT ${OUTPUT_COLUMNS} FROM (${entryBranch(params, auth, { spaceId, joinCorrected: true })}) AS memory WHERE text IS NOT NULL`
 }
 
 export function developerMemoryOfRow(row: OutputRow): DeveloperMemory {

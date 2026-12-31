@@ -5,6 +5,7 @@ import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { boundedListRead, MEMORY_LIST_STATEMENT_TIMEOUT_MS } from "../cloud-api/memory-view.js"
 import { processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
+import { recordRoundTrips, statementsOf } from "../testing/round-trips.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
@@ -130,5 +131,19 @@ describe("a page of the memory list", () => {
       const after = (await tx.query<{ readonly t: string; readonly jit: string }>("SELECT current_setting('statement_timeout') AS t, current_setting('jit') AS jit")).rows[0]
       expect(after).toEqual({ t: "2s", jit: "on" })
     })
+  })
+
+  test("the facts of a list are paired with their entries by a full join, which PostgreSQL never plans as a nested loop", async () => {
+    const at = await open()
+    await talk(at, "s-plan", "Fact 1. Fact 2.")
+    for (const query of ["limit=100", "limit=100&status=superseded", "limit=100&status=rejected"]) {
+      const recorder = recordRoundTrips()
+      await page(at, query)
+      const list = statementsOf(recorder.take()).filter((sql) => sql.includes("entry_distillations") && /LIMIT/u.test(sql))
+      recorder.stop()
+      expect(list, query).toHaveLength(1)
+      const plan = (await at.fixture.admin.query<{ readonly "QUERY PLAN": string }>(`EXPLAIN (GENERIC_PLAN) ${list[0] ?? ""}`)).rows.map((row) => row["QUERY PLAN"]).join("\n")
+      expect(plan.match(/Full Join/gu)?.length ?? 0, `${query}\n${plan}`).toBeGreaterThanOrEqual(2)
+    }
   })
 })
