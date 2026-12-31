@@ -181,7 +181,7 @@ const INVISIBLE = /\p{Cf}/gu
  */
 export function escapeHintLines(text: string): string {
   const folded = text.normalize("NFKC").replace(INVISIBLE, "")
-  if (!/mirabase[\s_-]*hint/iu.test(folded)) return text
+  if (folded.search(HINT_MARKER) === -1) return text
   return folded.replace(HINT_MARKER, "[stored-text: mirabase-hint]")
 }
 

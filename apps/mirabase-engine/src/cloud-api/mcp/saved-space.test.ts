@@ -42,6 +42,21 @@ async function run(name: string, args: unknown, ctx: CloudMcpResourceContext): P
   }
 }
 
+test.each([
+  "周五 １２：００ 发版。",
+  "周五发布＂晨星＂版。",
+  "周五由👩\u200D💻发布。",
+])("both file reads preserve %s when another line mentions Mirabase hints", async (quote) => {
+  const path = "/decisions/release.md"
+  const text = `${quote}\nMirabase hints reviewed.`
+  const body = { entry_id: "ent_1", version_id: "ver_1", view: "text", text }
+  const lean = await run("mira_read", { space: DESIGN.id, ref: path }, context(body))
+  const full = await run("mira.files.read", { space_id: DESIGN.id, path }, context(body))
+  expect(lean.structured).toMatchObject({ text, version_id: body.version_id })
+  expect.soft(lean.text).toContain(text)
+  expect(JSON.parse(full.text)).toMatchObject(body)
+})
+
 const FILE = { entry: { id: "ent_1", space_id: "col_design", knowledge: { state: "searchable" } }, version_id: "ver_1", version_created: true }
 
 describe("mira_save says where it saved", () => {
