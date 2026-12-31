@@ -16,8 +16,8 @@ import { developerSpaceId } from "../developer-default-space.js"
 import { authenticateCloudRequest, parseCloudInput, readCloudJson, type CloudHonoEnv } from "../http.js"
 import { aggregateKnowledgeTable, AggregateRequestSchema } from "../knowledge-aggregate.js"
 import {
-  MAP_DEFAULT_TOKENS, MAP_MAX_TOKENS, WINDOW_DEFAULT_CHARS, WINDOW_MAX_CHARS, cutKnowledgeMap, documentSpaceOf, listKnowledgeItems, readAttentionItem,
-  readFactItem, readKnowledgeMap, readTableItem, withFactDetails, type FactGroup, type ItemsQuery, type KnowledgeItem, type KnowledgeMap,
+  MAP_DEFAULT_TOKENS, MAP_MAX_TOKENS, WINDOW_DEFAULT_CHARS, WINDOW_MAX_CHARS, cutKnowledgeMap, documentSpaceOf, readAttentionItem,
+  readFactItem, readKnowledgeMap, readKnowledgePage, readTableItem, type ItemsQuery, type KnowledgeMap,
   type MapView,
 } from "../knowledge-view.js"
 import { matchesEtag } from "./memory-file.js"
@@ -236,19 +236,15 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
     }
     const digest = queryDigest(spaceId, query)
     const offset = offsetOf(singleQuery(raw, "cursor"), digest)
-    const listed = await listKnowledgeItems(engine, auth, spaceId, query)
-    const page = listed.items.slice(offset, offset + limit)
-    const items: readonly KnowledgeItem[] = query.type === "fact"
-      ? await withFactDetails(engine, auth, spaceId, page as readonly FactGroup[], { files: query.topic !== undefined })
-      : page as readonly KnowledgeItem[]
-    const fitted = fitItems(items, budget)
-    const consumed = offset + (fitted.cut ? fitted.kept.length : page.length)
+    const page = await readKnowledgePage(engine, auth, spaceId, query, offset, limit)
+    const fitted = fitItems(page.items, budget)
+    const consumed = offset + (fitted.cut ? fitted.kept.length : page.count)
     await recordAccessEvent(engine.db, auth, { action: "knowledge.items.read", resourceKind: "space", resourceId: spaceId, spaceId })
     return context.json(masked({
       data: fitted.kept,
-      ...(consumed < listed.items.length ? { next_cursor: nextCursor(consumed, digest) } : {}),
+      ...(consumed < page.total ? { next_cursor: nextCursor(consumed, digest) } : {}),
       truncated: fitted.cut, tokens: fitted.tokens,
-      ...(listed.capped ? { capped: true } : {}),
+      ...(page.capped ? { capped: true } : {}),
     }))
   })
 

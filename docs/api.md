@@ -22,6 +22,13 @@ The Mirabase REST API lets applications and AI agents store versioned files, sea
 | Exports and imports | `.../exports`, `.../imports` | A Space's files as an archive, and back: files at their full paths, latest version only; an import puts its `path` in front of each archived path, so import at `/` to keep the paths. Memories, content without a path (texts, conversations) and version history stay behind; moving between deployments: [Self-hosting](self-hosting.md#from-the-starter-to-the-one-machine-stack) | Transfers |
 | Operations | `/v2/audit/events`, `/v2/request-logs`, `/v2/usage`, `/v2/limits`, `/v2/queue` | Who did what, recent requests, usage against the deployment's limits, the processing queue | Audit, Request logs, Usage |
 
+For a file fact, `GET /v2/knowledge/items/{id}?view=evidence` reads the statement, evidence and source paths
+from one database snapshot. A page of facts from `GET /v2/spaces/{space_id}/knowledge/items` also uses one
+snapshot for the literal filter (`q`) and the details it returns. Each page is a separate read. This does not
+apply to semantic search (`query`). If extraction finishes during a read, the response can still describe the
+earlier extraction. Read again to see the update. Check the cited version and sentence against the current
+file before relying on a date. A confirmed memory can outlast its source.
+
 ## Authentication
 
 Send the key as a bearer token: `Authorization: Bearer <key>`. `GET /v2/whoami` shows the principal, capabilities and Spaces of the key, the principal's `display_name` and the key's `key_name`. Each operation lists the capability it needs under `x-mirabase-capability`.

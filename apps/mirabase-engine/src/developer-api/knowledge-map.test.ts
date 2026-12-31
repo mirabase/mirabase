@@ -32,9 +32,9 @@ const ITEMS = `${SPACE}/knowledge/items`
 const INDEX = `${SPACE}/files?path=${encodeURIComponent("/.mirabase/knowledge/INDEX.md")}`
 /**
  * Statements per request (key lookup and access event included, the test connection's session-scope switches not:
- * `requestStatementsOf`), pinned so a change shows up in review. Each read that
- * covers a whole Space (documents, fact groups, sheets, the members of a fact) is a transaction of two statements: the
- * settings (timeout, no JIT) and the read. On the production pool that is one round trip more than a plain statement.
+ * `requestStatementsOf`), pinned so a change shows up in review. Each Space-wide query uses a settings statement
+ * (timeout, no JIT) and a read. A fact item or page shares one settings statement across the document and evidence or group
+ * queries and uses the other statement to set the isolation level for a consistent snapshot.
  * `get` with `view=evidence` and a window reads the Space's forget requests (one statement) to mask the windows; with
  * `window=0` it is 10.
  */
