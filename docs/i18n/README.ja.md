@@ -243,7 +243,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 エンジンイメージは Docker Hub でも [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine) として公開されています。Docker Hub のイメージでスターターを起動するには、`mirabase` ディレクトリで次を実行します：
 
 ```bash
-echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
 
@@ -268,7 +268,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 コマンド 1 つで Mirabase を試すには、オールインワンイメージ [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) を使います。エンジン、データベース、小型の埋め込みモデルが 1 つのコンテナで動きます：
 
 ```bash
-docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.8
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.12.0
 docker logs -f mirabase                                               # "Mirabase is ready" が表示されたら Ctrl-C
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
@@ -376,7 +376,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-クローンするのはリリースのタグなので、スターターはそのリリースの公開済みイメージを取得します。コードを変更するには、代わりに `main` をクローンしてください（`--branch` と `--depth` を付けません）。`main` も最新リリースの公開済みイメージを指定します。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかり、12 GB のディスクと 6 GiB のメモリが必要です。代わりに Docker Hub からイメージを取得するには、`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8` を設定してください（手順は上記のとおりです）。[Docker Hub に新しいバージョンがあれば](https://hub.docker.com/r/mirabase/mirabase-engine/tags)、そちらを指定してください。
+クローンするのはリリースのタグなので、スターターはそのリリースの公開済みイメージを取得します。コードを変更するには、代わりに `main` をクローンしてください（`--branch` と `--depth` を付けません）。`main` も最新リリースの公開済みイメージを指定します。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかり、12 GB のディスクと 6 GiB のメモリが必要です。代わりに Docker Hub からイメージを取得するには、`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0` を設定してください（手順は上記のとおりです）。[Docker Hub に新しいバージョンがあれば](https://hub.docker.com/r/mirabase/mirabase-engine/tags)、そちらを指定してください。
 
 </details>
 

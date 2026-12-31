@@ -242,7 +242,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 엔진 이미지는 Docker Hub에도 [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine)으로 게시됩니다. Docker Hub의 이미지로 스타터를 시작하려면 `mirabase` 디렉터리에서 다음을 실행하세요:
 
 ```bash
-echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
 
@@ -267,7 +267,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 명령 하나로 Mirabase를 시험해 보려면 올인원 이미지 [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase)를 사용하세요. 엔진, 데이터베이스, 소형 임베딩 모델이 하나의 컨테이너에서 실행됩니다:
 
 ```bash
-docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.8
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.12.0
 docker logs -f mirabase                                               # "Mirabase is ready"가 출력되면 Ctrl-C
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
@@ -374,7 +374,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-클론하는 것은 릴리스 태그이므로 스타터는 그 릴리스의 게시된 이미지를 받습니다. 코드를 수정하려면 대신 `main`을 클론하세요(`--branch`와 `--depth` 없이). `main`도 최신 릴리스의 게시된 이미지를 가리킵니다. 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸리고 12 GB 디스크와 6 GiB 메모리가 필요합니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8`을 설정하세요(방법은 위와 같습니다). [Docker Hub에 더 새로운 버전이 있으면](https://hub.docker.com/r/mirabase/mirabase-engine/tags) 그 버전을 쓰세요.
+클론하는 것은 릴리스 태그이므로 스타터는 그 릴리스의 게시된 이미지를 받습니다. 코드를 수정하려면 대신 `main`을 클론하세요(`--branch`와 `--depth` 없이). `main`도 최신 릴리스의 게시된 이미지를 가리킵니다. 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸리고 12 GB 디스크와 6 GiB 메모리가 필요합니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0`을 설정하세요(방법은 위와 같습니다). [Docker Hub에 더 새로운 버전이 있으면](https://hub.docker.com/r/mirabase/mirabase-engine/tags) 그 버전을 쓰세요.
 
 </details>
 

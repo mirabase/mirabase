@@ -259,7 +259,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 引擎镜像也发布在 Docker Hub：[`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine)。要用 Docker Hub 上的镜像启动入门环境，请在 `mirabase` 目录中运行：
 
 ```bash
-echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
 
@@ -284,7 +284,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 如需用一条命令试用 Mirabase，[`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) 一体化镜像可在单个容器中同时运行引擎、数据库和一个小型嵌入模型：
 
 ```bash
-docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.8
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.12.0
 docker logs -f mirabase                                               # 等待出现 "Mirabase is ready" 后按 Ctrl-C
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
@@ -390,7 +390,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-克隆的是正式版本的标签，所以入门环境拉取的是该版本已发布的镜像。如果要修改代码，请改为克隆 `main`（不加 `--branch` 和 `--depth`）。`main` 同样指定最新版本已发布的镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local`，并在 `up` 命令后加上 `--build`。构建约需 6 到 15 分钟，视机器和网络而定，并需要 12 GB 磁盘空间和 6 GiB 内存。要改从 Docker Hub 拉取镜像，请设置 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8`（做法见上文）；如果 [Docker Hub 上有更新的版本](https://hub.docker.com/r/mirabase/mirabase-engine/tags)，就用那个版本。
+克隆的是正式版本的标签，所以入门环境拉取的是该版本已发布的镜像。如果要修改代码，请改为克隆 `main`（不加 `--branch` 和 `--depth`）。`main` 同样指定最新版本已发布的镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local`，并在 `up` 命令后加上 `--build`。构建约需 6 到 15 分钟，视机器和网络而定，并需要 12 GB 磁盘空间和 6 GiB 内存。要改从 Docker Hub 拉取镜像，请设置 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0`（做法见上文）；如果 [Docker Hub 上有更新的版本](https://hub.docker.com/r/mirabase/mirabase-engine/tags)，就用那个版本。
 
 </details>
 

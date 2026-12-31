@@ -263,7 +263,7 @@ The first start pulls the engine image (about 600 MB) and downloads a small embe
 The engine image is also published on Docker Hub as [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine). To run the starter with the image from Docker Hub, run this in the `mirabase` directory:
 
 ```bash
-echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
 
@@ -288,7 +288,7 @@ Then connect an agent and open the console, from the `mirabase` directory:
 To try Mirabase with one command, the [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) all-in-one image runs the engine, the database and a small embedding model in one container:
 
 ```bash
-docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.8
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.12.0
 docker logs -f mirabase                                               # wait for "Mirabase is ready", then Ctrl-C
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
@@ -396,7 +396,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-The clone is of the release tag, so the starter pulls that release's published image. To change the code, clone `main` instead (leave out `--branch` and `--depth`). `main` names the published image of the latest release as well. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line. The build takes about 6 to 15 minutes, depending on the machine and the network, and needs 12 GB of disk and 6 GiB of memory. To pull the image from Docker Hub instead, set `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8` (as shown above), or a later version if [Docker Hub lists one](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
+The clone is of the release tag, so the starter pulls that release's published image. To change the code, clone `main` instead (leave out `--branch` and `--depth`). `main` names the published image of the latest release as well. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line. The build takes about 6 to 15 minutes, depending on the machine and the network, and needs 12 GB of disk and 6 GiB of memory. To pull the image from Docker Hub instead, set `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0` (as shown above), or a later version if [Docker Hub lists one](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
 
 </details>
 
