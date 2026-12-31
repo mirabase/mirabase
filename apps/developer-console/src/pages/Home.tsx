@@ -30,7 +30,7 @@ import { placeHref } from "../routes.ts"
 import { writeReason } from "../shell/drop.ts"
 import { heldNow, onSettled, undoHeld, useHeldIds, useSettled } from "../shell/held.ts"
 import { inList, setLivePaused, useLive, useLivePaused } from "../live.ts"
-import { refreshNeeds, useNeeds, useNeedsFailed } from "../shell/needs-store.ts"
+import { refreshNeeds, useNeeds, useNeedsFailed, visitHomeNeeds } from "../shell/needs-store.ts"
 import { askNewSpace } from "../shell/new-space.ts"
 import { askUpload, queueUpload, useUploadQueue } from "../shell/upload-store.ts"
 import { useSpaces } from "../space-store.ts"
@@ -217,9 +217,7 @@ function SpaceHome({ api, session, space, demo }: {
   const retry = useCallback(() => { setTick((n) => n + 1); refreshNeeds() }, [])
   const relist = useCallback(() => { setRelisted((n) => n + 1) }, [])
   const lists = tick + relisted
-  // Home opened again: the needs may be older than what an agent saved meanwhile. The first read is under way itself.
-  const opened = useRef(needs !== undefined || needsFailed)
-  useEffect(() => { if (opened.current) refreshNeeds() }, [])
+  useEffect(visitHomeNeeds, [])
   const visited = useRef(visit.start)
   useEffect(() => {
     if (visited.current === visit.start) return

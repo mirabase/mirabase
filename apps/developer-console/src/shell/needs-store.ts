@@ -36,6 +36,7 @@ let stale = false
 /** At least one list could not be read. */
 let broken = false
 let readAt = 0
+let visitedHome = false
 let due: ReturnType<typeof setTimeout> | undefined
 let watching = false
 const listeners = new Set<() => void>()
@@ -109,6 +110,12 @@ export function refreshNeeds(): void {
   }, 0)
 }
 
+/** The frame may have just loaded both counts before the lazy Home page mounts. */
+export function visitHomeNeeds(): void {
+  if (reading === undefined && (visitedHome || Date.now() - readAt >= NEEDS_FRESH_MS)) refreshNeeds()
+  visitedHome = true
+}
+
 /** Reads the needs again when the tab comes back after `NEEDS_FRESH_MS`; the first `useNeeds` starts it. */
 export function watchTab(): void {
   if (watching || typeof document === "undefined" || typeof document.addEventListener !== "function") return
@@ -124,6 +131,7 @@ export function resetNeeds(): void {
   source = undefined
   reading = undefined
   readAt = 0
+  visitedHome = false
   stale = false
   broken = false
   if (due !== undefined) clearTimeout(due)

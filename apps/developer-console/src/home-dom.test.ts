@@ -606,6 +606,15 @@ test("needs that could not be read say so at once, and Retry reads them again", 
   assert.equal(host.querySelector(".x-home-partial"), null)
 })
 
+test("Home shares the frame's fresh read even when the review check timed out", async () => {
+  const shared = engine()
+  world.fail.add("memoriesEverywhere")
+  await needsStore.loadNeeds(shared as unknown as import("./shell/needs-store.ts").NeedsApi)
+  const host = await mount("owner", { api: shared })
+  assert.equal(calls.filter((call) => call.startsWith("memoriesEverywhere(")).length, 1)
+  assert.ok(button(question(host), "Retry"))
+})
+
 test("Home reads the needs once when it is first opened, and again when it is opened again", async () => {
   const reads = (): number => calls.filter((call) => call.startsWith("memoriesEverywhere(")).length
   const shared = engine()
