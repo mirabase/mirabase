@@ -1,0 +1,147 @@
+name: Docker Hub sync
+
+# Every final release must be on Docker Hub too: the engine image and the all-in-one image, under the digest, the tags
+# and the signature they have on ghcr.io. The release copies them itself (release.yml, jobs dockerhub-engine and
+# dockerhub-all-in-one). This looks again after every release run, once a day and by hand, and copies whatever is
+# missing, so a copy that failed, or a version from before Docker Hub was set up, heals by itself. The rules (only what
+# the release workflow signed for that version, a version tag is never replaced, latest never goes back) are at the top
+# of scripts/publish/dockerhub-sync.mjs, which the release runs too.
+#
+# What stays missing is written into one issue and makes the run fail; the issue closes once nothing is missing. The run
+# also logs in every day when nothing is missing, so an expired token shows before the next release needs it.
+#
+# The credentials are secrets of the environment `dockerhub`, which accepts main and v* tags only (docs/releasing.md,
+# One-time setup, step 12). No pull request starts this workflow, and the job that has them can write nothing on GitHub.
+# Without them it only compares.
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  schedule:
+    - cron: "7 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-hub-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Copy what is missing (${{ matrix.image }})
+    if: github.repository == 'mirabase/mirabase' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [mirabase-engine, mirabase]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: dockerhub
+    permissions:
+      contents: read
+    # One writer per image at a time, with the jobs of release.yml.
+    concurrency:
+      group: dockerhub-${{ matrix.image }}
+      cancel-in-progress: false
+    env:
+      CONFIGURED: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'mirabase' }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # else setup-node runs the pnpm in package.json, which this job does not install
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: env.CONFIGURED == 'true'
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: env.CONFIGURED == 'true'
+        with:
+          cosign-release: v2.5.2 # the format release-image.yml signs in
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        id: login
+        if: env.CONFIGURED == 'true'
+        continue-on-error: true # reported below, with what is missing
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Compare with ghcr.io, and copy what is missing
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LOGIN: ${{ steps.login.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          report="$RUNNER_TEMP/report/$IMAGE.md"
+          mode=
+          [ "$LOGIN" = success ] || mode=--check
+          status=0
+          # $mode is a flag or nothing.
+          # shellcheck disable=SC2086
+          node scripts/publish/dockerhub-sync.mjs --image "$IMAGE" --report "$report" $mode || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "::error::A registry or GitHub could not be read; nothing is concluded. The next run looks again."
+            exit "$status"
+          fi
+          if [ "$LOGIN" = failure ]; then
+            printf '\nDocker Hub refused the login. The token may have expired: make a new one and put it into the environment `dockerhub` (docs/releasing.md, One-time setup, step 12).\n' >>"$report"
+            status=1
+          elif [ "$CONFIGURED" != true ] && [ "$status" != 0 ]; then
+            printf '\nNothing can be copied: the environment `dockerhub` has no DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (docs/releasing.md, One-time setup, step 12).\n' >>"$report"
+          fi
+          cat "$report" >>"$GITHUB_STEP_SUMMARY"
+          echo "$status" >"$RUNNER_TEMP/report/$IMAGE.status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-hub-${{ matrix.image }}
+          path: ${{ runner.temp }}/report
+          if-no-files-found: error
+          retention-days: 7
+
+  issue:
+    name: One issue while something is missing
+    needs: sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: docker-hub-*
+          path: reports
+          merge-multiple: true
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$(cat reports/mirabase-engine.status reports/mirabase.status | sort -u)" = 0 ]; then
+            scripts/quality/tracked-issue.sh close docker-hub-sync "Resolved: Docker Hub has every released image ($RUN_URL)."
+            exit 0
+          fi
+          {
+            echo "Docker Hub does not have everything ghcr.io has, and [the last run]($RUN_URL) could not copy it. Packages, the chart and the images on ghcr.io are not affected."
+            echo
+            cat reports/mirabase-engine.md
+            echo
+            cat reports/mirabase.md
+            echo
+            echo "docker-hub-sync.yml looks again every day and after every release, updates this issue, and closes it once nothing is missing. To try at once: Actions, Docker Hub sync, Run workflow."
+          } >"$RUNNER_TEMP/issue.md"
+          scripts/quality/tracked-issue.sh open docker-hub-sync "Docker Hub is missing a released image" "$RUNNER_TEMP/issue.md"
+          echo "::error::Docker Hub is missing a released image; see the issue."
+          exit 1
