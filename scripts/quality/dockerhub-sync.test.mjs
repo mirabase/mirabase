@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
-import { compareFinals, publishedFinals, RegistryReader, report, syncImage } from '../publish/dockerhub-sync.mjs'
+import { compareFinals, publishedFinals, RegistryReader, report, syncImage, taggedFinals } from '../publish/dockerhub-sync.mjs'
 
 const digestOf = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`
 const ENGINE = 'mirabase/mirabase-engine'
@@ -82,7 +82,7 @@ async function world(t, versions = ['0.11.8', '0.12.0'], name = ENGINE, workflow
       reader: new RegistryReader({ 'ghcr.io': ghcr.url, 'docker.io': hub.url }, 1), run, ...more,
     })
   const onHub = () => Object.fromEntries([...hub.tags].filter(([key]) => !key.endsWith('.sig')).map(([key, digest]) => [key.split(':')[1], versions.find((version) => digests[version] === digest) ?? digest]))
-  return { ghcr, hub, digests, release, signedBy, commands, sync, onHub }
+  return { ghcr, hub, digests, release, signedBy, commands, run, sync, onHub }
 }
 
 test('copies every release that Docker Hub lacks, with its signature and the moving tags, and then has nothing to do', async (t) => {
@@ -97,7 +97,7 @@ test('copies every release that Docker Hub lacks, with its signature and the mov
   assert.equal(firstWrite, 1)
 
   w.commands.length = 0
-  assert.deepEqual(await w.sync(), { problems: [], copied: [], notes: [] })
+  assert.deepEqual(await w.sync(), { problems: [], copied: [], notes: [], unread: undefined })
   assert.deepEqual(w.commands, [])
 })
 
@@ -118,7 +118,7 @@ test('refuses what the release workflow did not sign for exactly that version', 
     w.signedBy.set(w.digests['0.12.0'], signer)
     const { problems } = await w.sync()
     assert.equal(problems.length, 1, signer)
-    assert.match(problems[0], /0\.12\.0 was not copied .* is not signed by release-image\.yml for v0\.12\.0/u)
+    assert.match(problems[0], /0\.12\.0 is not on Docker Hub .* is not signed by release-image\.yml for v0\.12\.0/u)
     // The other release still goes out; latest does not move to an image that is not there.
     assert.deepEqual(w.onHub(), { '0.11.8': '0.11.8', 0.11: '0.11.8' })
   }
@@ -126,6 +126,74 @@ test('refuses what the release workflow did not sign for exactly that version', 
   unsigned.ghcr.tags.delete(`${ENGINE}:${sigTag(unsigned.digests['0.12.0'])}`)
   assert.match((await unsigned.sync()).problems[0], /has no signature/u)
   assert.equal(unsigned.hub.tags.size, 0)
+})
+
+test('a version that is already on Docker Hub needs the signature of the release too, and is verified before a tag moves to it', async (t) => {
+  const signature = (w) => `${ENGINE}:${sigTag(w.digests['0.12.0'])}`
+  const there = async () => {
+    const w = await world(t)
+    await w.sync()
+    w.commands.length = 0
+    for (const tag of ['0.12', 'latest']) w.hub.tags.delete(`${ENGINE}:${tag}`)
+    return w
+  }
+  // No signature on ghcr.io, something under that name on Docker Hub.
+  const unsigned = await there()
+  unsigned.ghcr.tags.delete(signature(unsigned))
+  unsigned.hub.tags.set(signature(unsigned), digestOf('bogus'))
+  assert.match((await unsigned.sync()).problems.join(), /^`ghcr\.io\/mirabase\/mirabase-engine:0\.12\.0` has no signature/u)
+
+  // Another signature than on ghcr.io, which does not verify.
+  const bogus = await there()
+  bogus.hub.tags.set(signature(bogus), digestOf('bogus'))
+  const refuseHub = (command, args) => {
+    if (command === 'cosign' && args[1].startsWith('docker.io/')) throw new Error('no matching signatures')
+    return bogus.run(command, args)
+  }
+  assert.match((await bogus.sync({ run: refuseHub })).problems.join(), /the signature on Docker Hub .* does not verify/u)
+  assert.equal(bogus.hub.tags.get(signature(bogus)), digestOf('bogus'))
+  assert.match((await bogus.sync({ check: true })).notes[0], /another signature manifest than ghcr\.io/u)
+
+  // The same signature on both, but not of the release workflow.
+  const foreign = await there()
+  foreign.signedBy.set(foreign.digests['0.12.0'], identity('0.12.0', 'ci.yml'))
+  const { problems } = await foreign.sync()
+  assert.equal(problems.length, 2)
+  for (const problem of problems) assert.match(problem, /was not moved to 0\.12\.0: .* is not signed by release-image\.yml/u)
+
+  for (const w of [unsigned, bogus, foreign]) {
+    assert.deepEqual(w.onHub(), { '0.12.0': '0.12.0', '0.11.8': '0.11.8', 0.11: '0.11.8' })
+    assert.ok(!w.commands.some((line) => line.startsWith('docker')))
+  }
+
+  // Signed again on ghcr.io since the copy: Docker Hub's signature is another one, and good.
+  const again = await there()
+  again.ghcr.tags.set(signature(again), digestOf('signed again'))
+  assert.deepEqual((await again.sync()).problems, [])
+  assert.equal(again.onHub().latest, '0.12.0')
+})
+
+test('while a release is not published yet, its moving tags are a note at most', async (t) => {
+  const w = await world(t, ['0.11.8', '0.12.0', '0.13.0'])
+  const daily = { finals: ['0.11.8', '0.12.0'], tagged: ['0.11.8', '0.12.0', '0.13.0'] }
+  // ghcr.io's latest is the draft, Docker Hub's not yet.
+  const before = await w.sync(daily)
+  assert.deepEqual(before.problems, [])
+  assert.match(before.notes.join(), /:latest` is 0\.13\.0, whose GitHub release is not published yet/u)
+  assert.equal(w.onHub().latest, undefined)
+  // An older version's job, run again in that time.
+  assert.deepEqual((await w.sync({ ...daily, only: { version: '0.12.0', digest: w.digests['0.12.0'] } })).problems, [])
+  // The release run has moved Docker Hub's as well: nothing to say.
+  assert.deepEqual((await w.sync({ ...daily, only: { version: '0.13.0', digest: w.digests['0.13.0'] } })).problems, [])
+  assert.deepEqual(await w.sync(daily), { problems: [], copied: [], notes: [], unread: undefined })
+  // ghcr.io's went back by hand: Docker Hub's draft is not taken for a stranger's image, and stays.
+  w.ghcr.tags.set(`${ENGINE}:latest`, w.digests['0.12.0'])
+  const back = await w.sync(daily)
+  assert.deepEqual(back.problems, [])
+  assert.match(back.notes.join(), /is 0\.13\.0, newer than/u)
+  // An image that no git tag stands for is still a problem.
+  w.ghcr.tags.set(`${ENGINE}:latest`, digestOf('unknown'))
+  assert.match((await w.sync(daily)).problems.join(), /is no published release/u)
 })
 
 test('never replaces a version tag that points at another digest', async (t) => {
@@ -218,10 +286,25 @@ test('reads again when a registry is busy, stops when it stays so, and names a r
   w.ghcr.failing = 2
   assert.deepEqual((await w.sync()).problems, [])
   w.ghcr.failing = 100
-  await assert.rejects(w.sync(), /HTTP 503/u)
+  const busy = await w.sync()
+  assert.match(busy.unread, /HTTP 503/u)
+  assert.doesNotMatch(report('mirabase-engine', busy), /has every released version/u)
   w.ghcr.failing = 0
   w.hub.denied.add(ENGINE)
-  await assert.rejects(w.sync(), /`docker\.io\/mirabase\/mirabase-engine` cannot be read logged out/u)
+  assert.match((await w.sync()).problems.join(), /`docker\.io\/mirabase\/mirabase-engine` cannot be read logged out/u)
+})
+
+test('keeps what it found when the reading stops halfway', async (t) => {
+  const w = await world(t)
+  w.hub.tags.set(`${ENGINE}:0.12.0`, digestOf('someone else’s'))
+  const reader = new RegistryReader({ 'ghcr.io': w.ghcr.url, 'docker.io': w.hub.url }, 1)
+  const digest = reader.digest.bind(reader)
+  reader.digest = (host, name, reference) => (host === 'docker.io' && reference === '0.11.8' ? Promise.reject(new Error('HTTP 503')) : digest(host, name, reference))
+  const result = await w.sync({ reader })
+  assert.equal(result.unread, 'HTTP 503')
+  const text = report('mirabase-engine', result)
+  assert.match(text, /could not be read, so this is not complete: HTTP 503/u)
+  assert.match(text, /never replaced/u)
 })
 
 test('takes only published final releases of the repository', async (t) => {
@@ -233,6 +316,13 @@ test('takes only published final releases of the repository', async (t) => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
   assert.deepEqual(await publishedFinals('o/r', undefined, `http://127.0.0.1:${server.address().port}`), ['0.12.0', '0.11.8'])
+})
+
+test('takes the final versions of the git tags, also those without a published release', async (t) => {
+  const server = createServer((request, response) => response.end(JSON.stringify(['v0.13.0', 'v0.13.0-rc.1', 'sdk-go/v0.13.0', 'v0.12.0'].map((name) => ({ name })))))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  assert.deepEqual(await taggedFinals('o/r', undefined, `http://127.0.0.1:${server.address().port}`), ['0.13.0', '0.12.0'])
 })
 
 const workflow = (file) => readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8')

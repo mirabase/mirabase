@@ -10,20 +10,24 @@
 // The rules, in the order they are applied to a version:
 //
 // - A version tag on Docker Hub that points at another digest than on ghcr.io is never replaced: it is reported.
-// - Nothing is copied before cosign has verified it on ghcr.io, by digest, as signed by this repository's release
-//   workflow for that image, run for the tag of exactly that version (certificate identity
-//   …/release-image.yml@refs/tags/vX.Y.Z, or release-image-all-in-one.yml). Another version's signature does not count.
+// - Nothing is copied, and X.Y and latest are not moved, before cosign has verified the image on ghcr.io, by digest, as
+//   signed by this repository's release workflow for that image, run for the tag of exactly that version (certificate
+//   identity …/release-image.yml@refs/tags/vX.Y.Z, or release-image-all-in-one.yml). Another version's signature does
+//   not count. A version that is already there counts as done only with the signature manifest ghcr.io has; when Docker
+//   Hub has another one, cosign must verify it there.
 // - It copies the index by digest, with no rebuild (imagetools copies a single index unchanged), and the signature
 //   manifest as it is, so `cosign verify` works with the Docker Hub name; nothing is signed here. Each tag must then
 //   read, logged out, as the same digest, and the signature must verify there.
 // - X.Y and latest follow ghcr.io: they move to the version ghcr.io's own tag names, once that version is on Docker Hub,
 //   and never to an older version than the one Docker Hub's tag names. A tag on an image that is no release is reported,
-//   not moved.
+//   not moved. When ghcr.io's names a version that is tagged in git and not published yet, its own release run moves
+//   Docker Hub's: a note, not a problem.
 //
 // --check copies nothing and needs no login: what is missing is reported instead.
 //
 // Exit status: 0 when Docker Hub has everything, 1 when something is missing or was refused (the report says what), 2
-// when a registry or GitHub could not be read (nothing is concluded). Reads are anonymous, as a user pulls. Copying
+// when nothing of that was found, but a registry or GitHub could not be read to the end. The report is written each time,
+// with what was found before the reading stopped. Reads are anonymous, as a user pulls. Copying
 // needs docker with buildx logged in to Docker Hub, and cosign 2 (cosign 3 looks for another signature format).
 // GITHUB_REPOSITORY, GITHUB_TOKEN (read) and DOCKERHUB_NAMESPACE (default `mirabase`) come from the environment.
 import { spawnSync } from 'node:child_process'
@@ -119,30 +123,53 @@ export class RegistryReader {
   }
 }
 
-/** The published final releases of the repository: no draft, no pre-release, tag vX.Y.Z. */
-export async function publishedFinals(repository, token, api = 'https://api.github.com') {
-  const versions = []
+/** Every entry of a list of the repository in GitHub's API. */
+async function listed(what, repository, token, api) {
+  const all = []
   for (let page = 1; ; page++) {
-    const response = await fetch(`${api}/repos/${repository}/releases?per_page=100&page=${page}`, {
+    const response = await fetch(`${api}/repos/${repository}/${what}?per_page=100&page=${page}`, {
       headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       signal: AbortSignal.timeout(30_000),
     })
-    if (!response.ok) throw new Error(`the releases of ${repository}: HTTP ${response.status}`)
-    const releases = await response.json()
-    for (const release of releases) {
-      const version = /^v(.+)$/u.exec(release.tag_name)?.[1] ?? ''
-      if (!release.draft && !release.prerelease && FINAL.test(version)) versions.push(version)
-    }
-    if (releases.length < 100) return versions
+    if (!response.ok) throw new Error(`the ${what} of ${repository}: HTTP ${response.status}`)
+    const entries = await response.json()
+    all.push(...entries)
+    if (entries.length < 100) return all
   }
+}
+
+const finalOf = (tag) => /^v([0-9]+\.[0-9]+\.[0-9]+)$/u.exec(tag)?.[1]
+
+/** The published final releases of the repository: no draft, no pre-release, tag vX.Y.Z. */
+export async function publishedFinals(repository, token, api = 'https://api.github.com') {
+  const releases = await listed('releases', repository, token, api)
+  return releases.filter(({ draft, prerelease }) => !draft && !prerelease).map(({ tag_name: tag }) => finalOf(tag)).filter(Boolean)
+}
+
+/** Every vX.Y.Z tagged in git, published or not. Drafts are not in the list of releases a read-only token gets. */
+export async function taggedFinals(repository, token, api = 'https://api.github.com') {
+  return (await listed('tags', repository, token, api)).map(({ name }) => finalOf(name)).filter(Boolean)
 }
 
 /**
  * Brings Docker Hub up to ghcr.io for one image. `only` is { version, digest } in a release, undefined for every
- * version in `finals`. `run(command, args)` runs docker and cosign and throws when they fail. Returns { problems, copied,
- * notes }: messages for a person, the tags that were written, and what is worth a line but no action.
+ * version in `finals`, the published ones. `tagged` are the final versions with a git tag, published or not.
+ * `run(command, args)` runs docker and cosign and throws when they fail. Returns { problems, copied, notes, unread }:
+ * messages for a person, the tags that were written, what is worth a line but no action, and why the reading stopped
+ * before the end (undefined when it did not).
  */
-export async function syncImage({ repository, namespace, image, finals, only, check, reader, run }) {
+export async function syncImage(options) {
+  const result = { problems: [], copied: [], notes: [], unread: undefined }
+  try {
+    await syncInto(result, options)
+  } catch (error) {
+    if (error instanceof Refused) result.problems.push(error.message)
+    else result.unread = error.message
+  }
+  return result
+}
+
+async function syncInto(result, { repository, namespace, image, finals, tagged = [], only, check, reader, run }) {
   const workflow = IMAGES[image]
   if (workflow === undefined) throw new Error(`unknown image ${image}`)
   const owner = repository.split('/')[0].toLowerCase()
@@ -150,7 +177,6 @@ export async function syncImage({ repository, namespace, image, finals, only, ch
   const target = { host: 'docker.io', name: `${namespace}/${image}` }
   const ref = ({ host, name }) => `${host}/${name}`
   const read = (where, reference) => reader.digest(where.host, where.name, reference)
-  const result = { problems: [], copied: [], notes: [] }
 
   const verify = (where, digest, version) =>
     run('cosign', [
@@ -158,6 +184,17 @@ export async function syncImage({ repository, namespace, image, finals, only, ch
       '--certificate-identity', `https://github.com/${repository}/.github/workflows/${workflow}@refs/tags/v${version}`,
       '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
     ])
+  // On ghcr.io, once per version.
+  const verified = new Set()
+  const verifySource = (digest, version) => {
+    if (verified.has(version)) return
+    try {
+      verify(source, digest, version)
+    } catch (error) {
+      throw new Refused(`\`${ref(source)}:${version}@${digest}\` is not signed by ${workflow} for v${version}. ${error.message}`)
+    }
+    verified.add(version)
+  }
   // Writes one tag and reads it back; a new tag can take a moment to be served.
   const copy = async (tag, digest, options = []) => {
     run('docker', ['buildx', 'imagetools', 'create', ...options, '-t', `${ref(target)}:${tag}`, `${ref(source)}@${digest}`])
@@ -203,7 +240,16 @@ export async function syncImage({ repository, namespace, image, finals, only, ch
     const signature = `${digest.replace(':', '-')}.sig`
     const signed = await read(source, signature)
     const signedOnHub = await read(target, signature)
-    if (have === digest && signedOnHub !== undefined) {
+    if (signed === undefined) {
+      result.problems.push(`\`${ref(source)}:${version}\` has no signature. Nothing of it was copied.`)
+      continue
+    }
+    if (have === digest && signedOnHub === signed) {
+      onHub.add(version)
+      continue
+    }
+    if (check && have === digest && signedOnHub !== undefined) {
+      result.notes.push(`\`${ref(target)}:${version}\` has another signature manifest than ghcr.io. --check does not verify it.`)
       onHub.add(version)
       continue
     }
@@ -212,39 +258,50 @@ export async function syncImage({ repository, namespace, image, finals, only, ch
       continue
     }
     try {
-      if (signed === undefined) throw new Refused(`\`${ref(source)}:${version}\` has no signature.`)
-      try {
-        verify(source, digest, version)
-      } catch (error) {
-        throw new Refused(`\`${ref(source)}:${version}@${digest}\` is not signed by ${workflow} for v${version}. ${error.message}`)
-      }
+      verifySource(digest, version)
       // The signature first: the version tag then never stands there without one. It is a single manifest, which
       // imagetools would wrap in an index without this option.
       if (signedOnHub === undefined) await copy(signature, signed, ['--prefer-index=false'])
       if (have === undefined) await copy(version, digest)
-      verify(target, digest, version)
+      try {
+        verify(target, digest, version)
+      } catch (error) {
+        throw new Refused(`the signature on Docker Hub (\`${ref(target)}:${signature}\`) does not verify; one that is already there is not replaced. ${error.message}`)
+      }
       onHub.add(version)
     } catch (error) {
-      result.problems.push(`${version} was not copied to Docker Hub, or not completely: ${error.message}`)
+      result.problems.push(`${version} is not on Docker Hub as it is on ghcr.io: ${error.message}`)
     }
   }
 
   const tags = only === undefined ? [...new Set(versions.map(lineOf)), 'latest'] : FINAL.test(only.version) ? [lineOf(only.version), 'latest'] : []
   const versionOf = (digest) => versions.find((version) => published.get(version) === digest)
+  // The final version behind a digest that is no published release: one whose release run has not ended, or stopped.
+  const unpublished = async (digest) => {
+    for (const version of tagged.filter((one) => !versions.includes(one)).sort(compareFinals).reverse())
+      if ((await read(source, version)) === digest) return version
+    return undefined
+  }
   for (const tag of tags) {
     const digest = await read(source, tag)
     if (digest === undefined) continue
+    const have = await read(target, tag)
     const version = versionOf(digest)
+    const coming = version === undefined ? await unpublished(digest) : undefined
+    if (coming !== undefined && (tag === 'latest' || lineOf(coming) === tag)) {
+      if (have !== digest) result.notes.push(`\`${ref(source)}:${tag}\` is ${coming}, whose GitHub release is not published yet. Its own release run moves Docker Hub's \`${tag}\`.`)
+      continue
+    }
+    // Also when Docker Hub has the same: an image that no version stands for is under the tag on both.
     if (version === undefined || (tag !== 'latest' && lineOf(version) !== tag)) {
       result.problems.push(`\`${ref(source)}:${tag}\` (${digest}) is no published release${tag === 'latest' ? '' : ` of ${tag}`}; Docker Hub's \`${tag}\` was left alone.`)
       continue
     }
-    const have = await read(target, tag)
     if (have === digest) continue
     // Not on Docker Hub yet: reported above, or the task of that version's own run.
     if (!onHub.has(version)) continue
     if (have !== undefined) {
-      const current = versionOf(have)
+      const current = versionOf(have) ?? (await unpublished(have))
       if (current === undefined) {
         result.problems.push(`\`${ref(target)}:${tag}\` is ${have}, which is no published release. It was not moved: find out who pushed it.`)
         continue
@@ -259,18 +316,19 @@ export async function syncImage({ repository, namespace, image, finals, only, ch
       continue
     }
     try {
+      verifySource(digest, version)
       await copy(tag, digest)
     } catch (error) {
       result.problems.push(`Docker Hub's \`${tag}\` was not moved to ${version}: ${error.message}`)
     }
   }
-  return result
 }
 
 /** The report of one image, in Markdown. */
-export function report(image, { problems, copied, notes }) {
+export function report(image, { problems, copied, notes, unread }) {
   const out = [`#### ${image}`, '']
-  if (problems.length === 0) out.push('Docker Hub has every released version, and `X.Y` and `latest` are where ghcr.io has them.', '')
+  if (unread !== undefined) out.push(`A registry or GitHub could not be read, so this is not complete: ${unread}`, '')
+  else if (problems.length === 0) out.push('Docker Hub has every released version, and `X.Y` and `latest` are where ghcr.io has them.', '')
   for (const [title, lines] of [['To fix', problems], ['Copied', copied.map((line) => `\`${line}\``)], ['Notes', notes]])
     if (lines.length > 0) out.push(`${title}:`, '', ...lines.map((line) => `- ${line}`), '')
   return out.join('\n')
@@ -296,30 +354,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: dockerhub-sync.mjs --image mirabase-engine|mirabase [--version X.Y.Z[-rc.N] --digest sha256:…] [--check] [--report FILE]')
     process.exit(2)
   }
-  let text
-  let failed
+  let result
   try {
-    const result = await syncImage({
+    const finals = await publishedFinals(repository, process.env.GITHUB_TOKEN)
+    result = await syncImage({
       repository,
       image,
       namespace: process.env.DOCKERHUB_NAMESPACE || 'mirabase',
-      finals: await publishedFinals(repository, process.env.GITHUB_TOKEN),
+      finals,
+      tagged: await taggedFinals(repository, process.env.GITHUB_TOKEN),
       only: version === undefined ? undefined : { version, digest },
       check: args.includes('--check'),
       reader: new RegistryReader(),
       run: runCommand,
     })
-    text = report(image, result)
-    failed = result.problems.length > 0
   } catch (error) {
-    if (!(error instanceof Refused)) {
-      console.error(`Docker Hub sync of ${image}: could not read a registry or GitHub, nothing concluded: ${error.message}`)
-      process.exit(2)
-    }
-    text = report(image, { problems: [error.message], copied: [], notes: [] })
-    failed = true
+    result = { problems: [], copied: [], notes: [], unread: error.message }
   }
+  const text = report(image, result)
   if (option('--report') !== undefined) writeFileSync(option('--report'), text)
   process.stdout.write(text)
-  process.exit(failed ? 1 : 0)
+  process.exitCode = result.problems.length > 0 ? 1 : result.unread !== undefined ? 2 : 0
 }

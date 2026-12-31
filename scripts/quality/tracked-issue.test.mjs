@@ -1,7 +1,7 @@
 // node --test scripts/quality/*.test.mjs
 //
-// scripts/quality/tracked-issue.sh keeps one issue per subject, and the last step of apk-pins-refresh.yml uses it when
-// the repository App is not set up. `gh` is a stand-in with a list of issues; git is real, against a local repository.
+// scripts/quality/tracked-issue.sh keeps one issue per subject; the last step of apk-pins-refresh.yml uses it when the
+// repository App is not set up, and docker-hub-sync.yml for what is missing and for what it could not read. `gh` is a stand-in with a list of issues; git is real, against a local repository.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -23,7 +23,10 @@ const file = process.env.FAKE_ISSUES
 const issues = JSON.parse(readFileSync(file, 'utf8'))
 const [group, verb, third] = args
 if (group === 'api' && args.some((a) => a.includes('/users/'))) console.log(41898282)
-else if (group === 'api') {
+else if (group === 'api' && verb.includes('/actions/workflows/docker-hub-sync.yml/runs?event=schedule&status=completed')) {
+  const workflow_runs = process.env.FAKE_RUNS.split(',').filter(Boolean).map((conclusion) => ({ conclusion }))
+  process.stdout.write(execFileSync('jq', ['-r', option('--jq')], { input: JSON.stringify({ workflow_runs }) }))
+} else if (group === 'api') {
   const url = args.find((a) => a.startsWith('repos/mirabase/mirabase/issues?'))
   if (!url || !url.includes('state=open') || !url.includes('creator=github-actions%5Bbot%5D')) throw new Error('unexpected ' + args)
   const open = issues.filter((i) => i.state === 'open' && i.user.login === '${BOT}')
@@ -135,4 +138,79 @@ test('apk-pins-refresh.yml: without the App it pushes the branch and keeps one i
   assert.equal(box.issues()[0].state, 'closed')
   assert.equal(run('old\n', 'No pin moves.\n\nNeeds a hand edit:\n\n- x\n').status, 1)
   assert.deepEqual(box.issues().map(({ state }) => state), ['closed', 'open'])
+})
+
+/** The script of a named step of docker-hub-sync.yml. */
+function syncStep(name) {
+  const text = readFileSync(join(root, '.github/workflows/docker-hub-sync.yml'), 'utf8')
+  const step = text.slice(text.indexOf(`- name: ${name}\n`)).split(/\n(?= {6}- | {2}\w)/u)[0]
+  return step.slice(step.indexOf('        run: |\n') + '        run: |\n'.length).replace(/^ {10}/gmu, '')
+}
+
+test('docker-hub-sync.yml: a status and a report come out of every comparison, an expired token with it', (t) => {
+  const box = setup(t, [])
+  // The comparison: a stand-in that exits as told and writes its report, or fails before it could.
+  writeFileSync(join(box.dir, 'bin/node'), '#!/bin/sh\n[ -z "$REPORT" ] || printf "%s\\n" "$REPORT" >"$5"\necho "$@" >"$RUNNER_TEMP/args"\nexit "$EXIT"\n', { mode: 0o755 })
+  const run = (env) => {
+    const result = spawnSync('bash', ['-e', '-c', syncStep('Compare with ghcr.io, and copy what is missing')], {
+      cwd: root, encoding: 'utf8',
+      env: { ...box.env, IMAGE: 'mirabase', RUNNER_TEMP: box.dir, GITHUB_STEP_SUMMARY: join(box.dir, 'summary'), CONFIGURED: 'true', LOGIN: 'success', REPORT: 'the report', ...env },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const read = (name) => readFileSync(join(box.dir, name), 'utf8')
+    const out = { status: read('report/mirabase.status').trim(), report: read('report/mirabase.md'), check: read('args').includes('--check') }
+    rmSync(join(box.dir, 'report'), { recursive: true })
+    return out
+  }
+  assert.deepEqual(run({ EXIT: '0' }), { status: '0', report: 'the report\n', check: false })
+  assert.deepEqual(run({ EXIT: '2' }), { status: '2', report: 'the report\n', check: false })
+  const expired = run({ EXIT: '2', LOGIN: 'failure' })
+  assert.deepEqual([expired.status, expired.check], ['1', true])
+  assert.match(expired.report, /^the report\n\nDocker Hub refused the login/u)
+  assert.match(run({ EXIT: '1', LOGIN: 'skipped', CONFIGURED: 'false' }).report, /has no DOCKERHUB_USERNAME/u)
+  assert.match(run({ EXIT: '1', LOGIN: 'skipped' }).report, /could not set up its tools/u)
+  // Node itself failed: exit 1, and no report.
+  const crashed = run({ EXIT: '1', REPORT: '' })
+  assert.equal(crashed.status, '2')
+  assert.match(crashed.report, /did not run to its end/u)
+})
+
+test('docker-hub-sync.yml: reports what one image lacks although the other could not be read, and a registry that stays unreadable', (t) => {
+  const box = setup(t, [])
+  mkdirSync(join(box.dir, 'scripts'))
+  symlinkSync(join(root, 'scripts/quality'), join(box.dir, 'scripts/quality'))
+  // Statuses of the two images (undefined: its job left nothing), and how the last daily runs ended, newest first.
+  const run = (engine, allInOne, runs = 'success') => {
+    rmSync(join(box.dir, 'reports'), { recursive: true, force: true })
+    for (const [image, status] of [['mirabase-engine', engine], ['mirabase', allInOne]]) {
+      if (status === undefined) continue
+      mkdirSync(join(box.dir, 'reports'), { recursive: true })
+      writeFileSync(join(box.dir, `reports/${image}.status`), `${status}\n`)
+      writeFileSync(join(box.dir, `reports/${image}.md`), `${image} says ${status}\n`)
+    }
+    const result = spawnSync('bash', ['-e', '-c', syncStep('Open, update or close the issues')], {
+      cwd: box.dir, encoding: 'utf8', env: { ...box.env, RUNNER_TEMP: box.dir, RUN_URL: 'https://run', FAKE_RUNS: runs },
+    })
+    assert.equal(result.stderr, '')
+    return [result.status, ...box.issues().filter(({ state }) => state === 'open').map(({ title }) => title)]
+  }
+  const missing = 'Docker Hub is missing a released image'
+  const unread = 'Docker Hub cannot be compared with ghcr.io'
+  assert.deepEqual(run(0, 0), [0])
+  assert.deepEqual(run(2, 0), [1]) // one bad day: red, no issue
+  assert.deepEqual(run(2, 1), [1, missing])
+  assert.match(box.issues()[0].body, /mirabase-engine says 2\n\nmirabase says 1/u)
+  assert.deepEqual(run(0, 2, 'cancelled,success'), [1, missing]) // not closed, not rewritten
+  assert.match(box.issues()[0].body, /mirabase says 1/u)
+  assert.deepEqual(run(undefined, undefined, 'cancelled,failure'), [1, missing, unread])
+  assert.match(box.issues()[1].body, /Not looked at/u)
+  assert.deepEqual(run(1, 0, 'failure'), [1, missing]) // all read again
+  assert.deepEqual(run(0, 0, 'failure'), [0])
+})
+
+test('docker-hub-sync.yml: the report is uploaded and the issues are looked after also when a step before failed', () => {
+  const text = readFileSync(join(root, '.github/workflows/docker-hub-sync.yml'), 'utf8')
+  assert.match(text, /name: Compare with ghcr\.io, and copy what is missing\n {8}if: \$\{\{ !cancelled\(\) \}\}/u)
+  assert.match(text, /uses: actions\/upload-artifact@.*\n {8}if: \$\{\{ !cancelled\(\) \}\}/u)
+  assert.match(text, /needs: sync\n(?: {4}#.*\n)* {4}if: \$\{\{ !cancelled\(\) && needs\.sync\.result != 'skipped' \}\}/u)
 })

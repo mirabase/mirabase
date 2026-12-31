@@ -610,21 +610,24 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
 ## Docker Hub
 
 ghcr.io stays the reference; Docker Hub has copies. `scripts/publish/dockerhub-sync.mjs` makes them, and its first lines
-state the rules: it copies only a digest that cosign verifies as signed by the release workflow for that very version, never
-replaces a version tag that has another digest, and moves `X.Y` and `latest` only forward and only to what ghcr.io's
-own tags name. The signature is copied unchanged, so the `cosign verify` command of the release notes works with the
-Docker Hub name, and `gh attestation verify oci://docker.io/mirabase/mirabase-engine@<digest> --repo mirabase/mirabase`
+state the rules: it copies only a digest that cosign verifies as signed by the release workflow for that very version, and
+verifies it again before `X.Y` or `latest` moves to a version that was there already. It never replaces a version tag
+that has another digest, and moves `X.Y` and `latest` only forward and only to what ghcr.io's own tags name. The
+signature is copied unchanged, so the `cosign verify` command of the release notes works with the Docker Hub name, and `gh attestation verify oci://docker.io/mirabase/mirabase-engine@<digest> --repo mirabase/mirabase`
 works on either name. It runs in two places:
 
 - **In the release**, for its own version, right after the image has its tags. When it fails, the release run is red and
   everything else is out. "Re-run failed jobs" tries again and then adds "Also on Docker Hub" to the release notes.
 - **In `docker-hub-sync.yml`**, after every release run, every day and by hand, for every published final release (not
   for drafts or release candidates). While something is missing or was refused, the run is red and one issue, "Docker
-  Hub is missing a released image", says what; it closes by itself. This does not edit the release notes.
+  Hub is missing a released image", says what; it closes by itself. This does not edit the release notes. While a release
+  is still a draft, `latest` on ghcr.io may already name it: that is a note in the run, not a problem. When a registry
+  or GitHub cannot be read, the run is red, what was found all the same is reported, and no issue is closed for it; from
+  the second day on, a second issue, "Docker Hub cannot be compared with ghcr.io", says so.
 
-What it refuses needs a person: a version tag with another digest, or a `latest` on an image that is no release, was
-pushed by someone else. Find out who, rotate the token, and only then delete that tag on Docker Hub; the next run copies
-the right one.
+What it refuses needs a person: a version tag with another digest, a `latest` on an image that is no release, or a
+signature on Docker Hub that does not verify, was pushed by someone else. Find out who, rotate the token, and only then
+delete that tag on Docker Hub; the next run copies the right one.
 
 To see what is missing from your machine, without any login:
 
