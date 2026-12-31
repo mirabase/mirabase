@@ -131,4 +131,5 @@ codex mcp remove team-context
 
 Stop the server with Ctrl-C. `docker compose -f compose.quickstart.yml down -v`, from the repository root, deletes the
 starter with all its data. Then delete the two key files, `~/.config/mirabase/agent-release-writer.env` and
-`agent-release-reader.env`.
+`agent-release-reader.env`. If you set `MIRABASE_EMBEDDING=hash`, remove it from `.env`: with it, search matches shared
+words, not meaning.
