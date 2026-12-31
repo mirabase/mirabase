@@ -3,12 +3,14 @@ name: Published versions
 # Every day, compares what main points at with what the registries serve, the way a fresh clone sees it, and keeps one
 # issue open while they differ:
 # - scripts/quality/published-versions.mjs: every default engine image (Compose files, AWS template, chart, all-in-one
-#   base) exists on ghcr.io; Docker Hub's `latest` is the latest GitHub release, and the README files name that release
-#   once Docker Hub has it; the integrations' lower bounds on the SDK are versions PyPI and npm serve;
+#   base) exists on ghcr.io; the README files name the latest GitHub release once Docker Hub has it; the Helm chart, the
+#   Homebrew cask and the installation pages of mirabase.io are on that release; the integrations' lower bounds on the
+#   SDK are versions PyPI and npm serve. (A release that is missing on Docker Hub is docker-hub-sync.yml's to copy and
+#   to report);
 # - scripts/quality/node-security-pin.mjs: the engine image's Node is not older than the newest Node security release
 #   of its line.
 # Read-only: it changes nothing in the repository or the registries. The issue is opened, updated and closed by the
-# workflow (one issue, found by the marker in its body). A registry or nodejs.org that cannot be read fails the run
+# workflow (one issue, scripts/quality/tracked-issue.sh). A registry or nodejs.org that cannot be read fails the run
 # without touching the issue.
 
 on:
@@ -65,16 +67,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          marker='<!-- published-versions -->'
-          issue=$(gh issue list --state open --app github-actions --limit 100 --json number,body \
-            --jq "[.[] | select(.body | contains(\"$marker\"))][0].number // empty")
           if [ "$PUBLISHED" = 0 ] && [ "$NODE" = 0 ]; then
             echo "main and the registries agree."
-            [ -z "$issue" ] || gh issue close "$issue" --comment "Resolved: main and the registries agree ($RUN_URL)."
+            scripts/quality/tracked-issue.sh close published-versions "Resolved: main and the registries agree ($RUN_URL)."
             exit 0
           fi
           {
-            echo "$marker"
             echo "The daily check (.github/workflows/published-versions.yml) found main and the registries out of step. Last run: $RUN_URL"
             echo
             if [ "$PUBLISHED" != 0 ]; then
@@ -91,11 +89,7 @@ jobs:
             fi
             echo "This issue is updated every day and closed by the same check once nothing differs."
           } > "$RUNNER_TEMP/issue.md"
-          if [ -n "$issue" ]; then
-            gh issue edit "$issue" --body-file "$RUNNER_TEMP/issue.md"
-          else
-            gh issue create --title "Published versions differ from main" --body-file "$RUNNER_TEMP/issue.md"
-          fi
+          scripts/quality/tracked-issue.sh open published-versions "Published versions differ from main" "$RUNNER_TEMP/issue.md"
           exit 1
       - name: A registry could not be read
         if: steps.published.outputs.status == '2' || steps.node.outputs.status == '2'
