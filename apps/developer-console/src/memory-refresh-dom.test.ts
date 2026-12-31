@@ -30,7 +30,7 @@ async function decide(host: HTMLElement, key: string): Promise<void> {
   await kit.click(line.querySelector(".x-row-link") as unknown as Element)
   await kit.until("the open memory", () => host.querySelector('[data-testid="inspector"] button[data-verb]') !== null)
   await kit.press(key)
-  await kit.until("the settled row", () => kit.rows(host)[0]?.dataset["mark"] === "settled")
+  await kit.until("the settled row", () => kit.rows(host)[0]?.dataset["mark"] === (key === "y" ? "confirmed" : "settled"))
   await kit.held.flushHeld()
 }
 
@@ -116,7 +116,7 @@ test("a decision whose lists could not be read again stays marked as decided, an
   await decide(host, "y")
   await kit.until("the line that says so", () => host.querySelector(".x-mem-unread") !== null)
   // The row is what the page last read, and the page knows it was confirmed since: it does not offer it again.
-  assert.equal(kit.rows(host)[0]?.dataset["mark"], "settled")
+  assert.equal(kit.rows(host)[0]?.dataset["mark"], "confirmed")
   assert.equal(host.querySelector('[data-testid="inspector"] button[data-verb="confirm"]'), null)
   await kit.press("n")
   await kit.held.flushHeld()

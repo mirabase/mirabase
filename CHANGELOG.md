@@ -68,6 +68,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: a memory you just confirmed stays readable. Only rejected memories are struck through.
 - Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
   longer looks up claim dates and superseded memories for every fact in the Space.
 - Console: Home loads files and memories independently. When one list times out, the other stays visible, the message names what could not be read, and Retry reads it again. A failed check no longer looks like an empty Space or like nothing to review.

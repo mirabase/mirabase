@@ -63,16 +63,16 @@ test("a letter acts only on a row the person moved to, on ticked rows, or on the
   assert.equal(kit.rows(host).some((line) => line.dataset["mark"] !== undefined), false)
   const first = await focusRow(host, 0)
   await kit.press("y", first)
-  await kit.until("the settled row", () => first.dataset["mark"] === "settled")
+  await kit.until("the settled row", () => first.dataset["mark"] === "confirmed")
   await kit.held.flushHeld()
   assert.equal(reviews(calls).length, 1)
 })
 
-test("Y holds a confirmation: nothing is sent, the row stays struck through, the focus moves to the next row", async () => {
+test("Y holds a confirmation: nothing is sent, the row stays readable, the focus moves to the next row", async () => {
   const { host, calls } = await listed("/memory?status=candidate")
   const first = await focusRow(host, 0)
   await kit.press("y", first)
-  await kit.until("the settled row", () => first.dataset["mark"] === "settled")
+  await kit.until("the settled row", () => first.dataset["mark"] === "confirmed")
   assert.equal(reviews(calls).length, 0, "the call is held, not sent")
   assert.match(first.textContent ?? "", /Confirmed/u)
   assert.match(first.textContent ?? "", /Undo/u)
@@ -93,7 +93,7 @@ test("a row whose decision was made offers no further one, by key or by tick, un
   const { host, calls } = await listed("/memory?status=candidate")
   const first = await focusRow(host, 0)
   await kit.press("y", first)
-  await kit.until("the settled row", () => first.dataset["mark"] === "settled")
+  await kit.until("the settled row", () => first.dataset["mark"] === "confirmed")
   // Back on the decided row: N would send a second, contradicting decision.
   await focusRow(host, 0)
   await kit.press("n", kit.rows(host)[0] as unknown as Element)
@@ -113,7 +113,7 @@ test("a batch that fails halfway is read again: what was decided is decided, the
   for (const tick of [...host.querySelectorAll('tbody input[type="checkbox"]')]) await kit.click(tick)
   const before = listReads(calls)
   await kit.click(host.querySelector('.x-selectionbar button[data-verb="confirm"]') as unknown as Element)
-  await kit.until("three settled rows", () => kit.rows(host).filter((line) => line.dataset["mark"] === "settled").length === 3)
+  await kit.until("three settled rows", () => kit.rows(host).filter((line) => line.dataset["mark"] === "confirmed").length === 3)
   await kit.held.flushHeld()
   // The first was confirmed on the server, the second was refused, the third was never sent.
   await kit.until("the two that are still to review", () => kit.texts(host).join("|") === "The launch is on Friday|Six people are on the team")
@@ -127,7 +127,7 @@ test("a run of decisions is one reading again, when the last of them is sent", a
   const { host, calls } = await listed("/memory?status=candidate")
   const before = listReads(calls)
   await kit.press("y", await focusRow(host, 0))
-  await kit.until("the first settled", () => kit.rows(host)[0]?.dataset["mark"] === "settled")
+  await kit.until("the first settled", () => kit.rows(host)[0]?.dataset["mark"] === "confirmed")
   // The next decision sends the one before; the list is not read under the person who is still deciding.
   await kit.press("n", await focusRow(host, 1))
   await kit.until("the first request", () => reviews(calls).length === 1)
