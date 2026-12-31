@@ -123,6 +123,9 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first with both edges added"], ["Archived plan", "first with both edges added"],
     ["Approved plan", "first with early review"], ["Archived plan", "first with early review"],
     ["Approved plan", "first with late review"], ["Archived plan", "first with late review"],
+    ["Approved plan", "first after restore"], ["Archived plan", "first after restore"],
+    ["Approved plan", "first after a second restore"], ["Archived plan", "first after a second restore"],
+    ["Approved plan", "first during restore"], ["Archived plan", "first during restore"],
     ["Approved plan", "first with archive revert"],
     ["Approved plan", "first after both changed"], ["Archived plan", "first after both changed"],
     ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
@@ -138,9 +141,11 @@ describe("knowledge items in the context pack", () => {
     const citeArchive = order === "first with reflow"
     const cited = citeArchive ? archived : approved
     const statement = (quote: string) => (citeArchive ? "Archived release: " : "Approved release: ") + quote
+    let extractions = 0
     const at = await open(ON, {
       configured: true,
       extractFacts: (prompt) => {
+        extractions++
         const event = promptEvent(prompt)
         const pattern = citeArchive ? /# Archived plan 📝\s+(Ship March [37]\.)/u : /# Approved plan ✅\s+(Ship March [36]\.)/u
         const quote = pattern.exec(event.text)?.[1]
@@ -206,20 +211,37 @@ describe("knowledge items in the context pack", () => {
       )
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
-    const readDecision = review || preface ? await decisionReader(at) : undefined
+    const restore = order.endsWith("restore")
+    const readDecision = review || preface || restore ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
     if (readDecision) expect(decision).toMatchObject([{ memory_id: expect.any(String), quote: old, status: review ? "candidate" : "confirmed" }])
+    const location = async () => (await at.fixture.admin.query(
+      `SELECT state, version_id, written_version_id, observation_id, span_method, byte_start, byte_end
+         FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'`, [entry],
+    )).rows
     const confirm = async () => {
-      const location = async () => (await at.fixture.admin.query(
-        `SELECT state, version_id, written_version_id, observation_id, span_method, byte_start, byte_end
-           FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'`, [entry],
-      )).rows
       const before = await location()
       await ok(await send(at, "POST", `/v2/memories/${encodeURIComponent(decision[0]!.memory_id)}/review`, { decision: "confirm" }))
       expect.soft(await location()).toEqual(before)
     }
-    if (readDecision && !order.endsWith("late review")) {
+    const calls = extractions
+    if (readDecision && restore) {
+      const before = await location()
+      // In the second cycle, delete again before the first restore's jobs have run.
+      const cycles = order.endsWith("second restore") ? 2 : 1
+      for (let i = 0; i < cycles; i++) {
+        await ok(await send(at, "DELETE", `/v2/entries/${entry}`))
+        await processUntilIdle(at.fixture.engine)
+        expect(await readDecision(old)).toEqual([])
+        await ok(await send(at, "POST", `/v2/entries/${entry}/restore`))
+      }
+      if (!order.endsWith("during restore")) {
+        await processUntilIdle(at.fixture.engine)
+        expect(await readDecision(old)).toMatchObject(decision)
+        expect.soft(await location()).toEqual(before)
+      }
+    } else if (readDecision && !order.endsWith("late review")) {
       await confirm()
       expect(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
     }
@@ -274,6 +296,7 @@ describe("knowledge items in the context pack", () => {
     }
 
     await publish()
+    if (restore) expect(extractions).toBe(calls)
     if (order.endsWith("late review")) await confirm()
     await check("published")
     await processUntilIdle(at.fixture.engine)

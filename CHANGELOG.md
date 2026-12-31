@@ -94,7 +94,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   Current recall now omits it while extraction is pending if the original window and unchanged text show that
   the remaining copy came from elsewhere in the file. It tracks citations across quick reverts, additions
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
-  Confirming a candidate also keeps its original citation, even if the reviewer responds after the edit (#640).
+  Confirming a candidate also keeps its original citation, even if the reviewer responds after the edit.
+  Restoring the source file from the trash keeps the citation on the same copy of the sentence (#640).
 
 ## [0.12.0] - 2026-12-26
 

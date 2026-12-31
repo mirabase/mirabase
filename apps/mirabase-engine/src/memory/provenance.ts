@@ -112,9 +112,9 @@ const CITED_CTE = `
             AND COALESCE(own.item->>'rawEventId', own.item->>'entry_id') = split_part(p.id, ':', 2))
   )`
 
-// Confirmation must preserve both a located quote and a displaced one. Otherwise the upsert can move the
+// Review and restore must preserve both a located quote and a displaced one. Otherwise the upsert can move the
 // citation to another copy, or the anchoring pass can relabel its range as a first match.
-const SOURCE_WINDOW = "p.origin = 'source' AND p.state IN ('live', 'stale') AND p.span_method IS NOT DISTINCT FROM 'window'"
+const SOURCE_WINDOW = "p.origin = 'source' AND p.state <> 'retired' AND p.span_method IS NOT DISTINCT FROM 'window'"
 
 /**
  * Writes the rows of these facts from their `sources`, locating each quote in the text of the source entry's current
@@ -136,6 +136,12 @@ export async function syncFactProvenance(
   // `written_version_id` (migration 0140) is set only when the row is inserted: an existing row keeps the version it
   // was first written from (`readMemoryWriters`), so the update below leaves it alone.
   const ids = [...new Set(factIds)]
+  // A queued restore can publish while the file is back in the trash. The upsert must still
+  // mark the row trashed, without replacing its window with the first copy in the document.
+  const location = (column: "version_id" | "byte_start" | "byte_end" | "span_method") => {
+    const next = column === "span_method" ? "NULL" : `EXCLUDED.${column}`
+    return options.keepWindows ? `CASE WHEN EXCLUDED.state = 'trashed' AND ${SOURCE_WINDOW} THEN p.${column} ELSE ${next} END` : next
+  }
   await db.query(
     `WITH ${CITED_CTE}, anchored AS (
        SELECT DISTINCT ON (c.id, e.id, c.quote)
@@ -158,10 +164,10 @@ export async function syncFactProvenance(
             CASE WHEN a.deleted THEN 'trashed' ELSE 'live' END, 'written', a.version_id
        FROM anchored a
      ON CONFLICT (tenant, memory_kind, memory_id, entry_id, quote_hash) DO UPDATE
-       SET version_id = EXCLUDED.version_id,
-           byte_start = EXCLUDED.byte_start,
-           byte_end = EXCLUDED.byte_end,
-           span_method = NULL,
+       SET version_id = ${location("version_id")},
+           byte_start = ${location("byte_start")},
+           byte_end = ${location("byte_end")},
+           span_method = ${location("span_method")},
            origin = 'source',
            via_memory_id = NULL,
            state = CASE WHEN EXCLUDED.state = 'trashed' THEN 'trashed'
@@ -174,7 +180,7 @@ export async function syncFactProvenance(
                                   WHEN p.state = 'stale' AND EXCLUDED.byte_start IS NULL THEN 'stale'
                                   ELSE 'live' END) THEN p.state_changed_at
              ELSE now() END${options.keepWindows ? `
-     WHERE EXCLUDED.state = 'trashed' OR NOT (${SOURCE_WINDOW})` : ""}`,
+     WHERE EXCLUDED.state = 'trashed' OR p.state = 'trashed' OR NOT (${SOURCE_WINDOW})` : ""}`,
     [tenant, ids],
   )
   // Refined, not overwritten: a source the rewritten fact no longer cites keeps its row as `retired` (`restated`), so

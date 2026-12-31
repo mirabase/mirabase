@@ -676,7 +676,8 @@ export async function reconcileEntryMemoriesOnPublish(
         ...(claim === undefined ? {} : { predicate: claim.predicate, polarity: claim.polarity, modality: claim.modality, explicitness: claim.explicitness }),
       }
     })
-    if (revived.length > 0) await ingestFacts(engine, revived)
+    // Publication already handled the citations. Restoring the same facts supplies no new extraction window.
+    if (revived.length > 0) await ingestFacts(engine, revived, { provenance: "keep-windows" })
     await clearSuspendedStatus(engine.db, engine.tenant, ids)
     const partition = input.relinkCell === true ? attributePartition((await engine.db.query<{ readonly collection_id: string | null; readonly memory_scope: string | null }>(
       "SELECT collection_id, memory_scope FROM entries WHERE tenant = $1 AND id = $2",

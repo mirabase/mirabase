@@ -374,7 +374,7 @@ async function reviewFact(
     const inTx = engineInTransaction(scoped, tx)
     if (decision === "confirm") {
       // Review changes the status of the same sources. It supplies no new evidence about which copy was cited.
-      await ingestFacts(inTx, [revivedFact(fact, "confirmed")], { provenance: "confirm" })
+      await ingestFacts(inTx, [revivedFact(fact, "confirmed")], { provenance: "keep-windows" })
       // A confirmed "forget X" takes effect now, as it would have at distillation (`MIRABASE_MEMORY_DIRECTIVES=apply`).
       // Confirming an ordinary memory is the user's own decision and retires nothing.
       if (fact.kind === "directive" && directiveMode(engine.env) === "apply") {
