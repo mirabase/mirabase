@@ -347,7 +347,7 @@ export function FileInspector(p: FileInspectorProps) {
   if (wanted !== "edit" || editing.current?.id !== id) editing.current = undefined
   if (wanted === "edit" && entry !== undefined && entry.file !== null && isEditable(entry.file) && may("edit")) editing.current = entry
   const edited = editing.current
-  const refusedForm = wanted !== undefined && edited === undefined && entry !== undefined && p.verbs.items.some((item) => item.id === entry.id) && !may(wanted)
+  const refusedForm = wanted !== undefined && p.verbs.ready && edited === undefined && entry !== undefined && p.verbs.items.some((item) => item.id === entry.id) && !may(wanted)
   useEffect(() => { if (refusedForm) step({ ...base, tab }) }, [refusedForm])
 
   // ---- The editor takes the whole width ----

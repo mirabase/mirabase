@@ -28,6 +28,16 @@ const FILES = [
 
 const stateOf = (name: string): string => text(rowOf(name).querySelector("td:not(.x-cell-name):not(.x-cell-check)") as unknown as HTMLElement)
 
+// First in this file: only here have the verbs of a file not been read yet, as on a reload of the page.
+test("a reload with the editor open keeps it open: a form is not refused before its verbs are known", async () => {
+  kit.reset("/files?space=col_1&open=file:ent_a&do=edit")
+  const { api } = kit.engine({ entries: FILES })
+  await kit.mount("en", Files, { api, ...PAGE_PROPS })
+  await until("the rows", () => rowNames().length > 0)
+  await until("the verbs", () => document.querySelector(".x-list .x-icon-button") !== null)
+  assert.equal(new URLSearchParams(location.search).get("do"), "edit")
+})
+
 test("the State column shows the stage, then the failure; a file that is ready says nothing", async () => {
   kit.reset("/files?view=flat")
   const { api } = kit.engine({ entries: FILES })
