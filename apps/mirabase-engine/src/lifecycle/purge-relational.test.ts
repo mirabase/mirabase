@@ -37,6 +37,8 @@ function fakeEngine(statements: Statement[]): Engine {
     // The worker uses a process-wide engine whose tenant is not the tenant of the purged entry.
     tenant: "process-default",
     env: {},
+    // No model: released entries get no distillation here (developer-api/released-file-memories.test.ts covers it).
+    distiller: { configured: false },
     db: { transaction: async <T>(work: (inner: Transaction) => Promise<T>) => work(tx) },
   } as unknown as Engine
 }

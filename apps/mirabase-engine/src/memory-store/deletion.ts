@@ -25,10 +25,21 @@ export async function retireAccountMemoryForEntry(
   engine: Engine,
   sourceEntryId: string,
 ): Promise<readonly string[]> {
+  return retireClosure(tx, engine, { sourceEntryIds: [sourceEntryId], memoryIds: [] })
+}
+
+/** Retires the given memories, those anchored in or derived from the source entries, and everything derived from them. */
+async function retireClosure(
+  tx: Transaction,
+  engine: Engine,
+  roots: { readonly sourceEntryIds: readonly string[]; readonly memoryIds: readonly string[] },
+): Promise<readonly string[]> {
+  const params = [engine.tenant, [...roots.sourceEntryIds], [...roots.memoryIds]]
   const closureSql = `WITH RECURSIVE affected(id,entry_id) AS (
       SELECT m.id,m.entry_id FROM account_memory_items m
        WHERE m.tenant=$1 AND m.status<>'forgotten' AND (
-         m.entry_id=$2 OR m.provenance->>'entry_id'=$2 OR COALESCE(m.provenance->'entry_ids','[]'::jsonb) ? $2
+         m.id=ANY($3::text[]) OR m.entry_id=ANY($2::text[]) OR m.provenance->>'entry_id'=ANY($2::text[])
+         OR COALESCE(m.provenance->'entry_ids','[]'::jsonb) ?| $2::text[]
        )
       UNION
       SELECT m.id,m.entry_id FROM account_memory_items m JOIN affected prior ON prior.entry_id IS NOT NULL
@@ -36,7 +47,7 @@ export async function retireAccountMemoryForEntry(
          m.provenance->>'entry_id'=prior.entry_id OR COALESCE(m.provenance->'entry_ids','[]'::jsonb) ? prior.entry_id
        )
     ) SELECT m.* FROM account_memory_items m JOIN affected ON affected.id=m.id ORDER BY m.id`
-  const snapshot = (await tx.query<AccountMemoryRow>(closureSql, [engine.tenant, sourceEntryId])).rows
+  const snapshot = (await tx.query<AccountMemoryRow>(closureSql, params)).rows
   if (snapshot.length === 0) return []
   try {
     const anchors = snapshot.flatMap((row) => (row.entry_id === null ? [] : [row.entry_id]))
@@ -57,10 +68,8 @@ export async function retireAccountMemoryForEntry(
         engine.tenant,
         anchors,
       ])
-    const rows = (
-      await tx.query<AccountMemoryRow>(`${closureSql} FOR UPDATE OF m NOWAIT`, [engine.tenant, sourceEntryId])
-    ).rows
-    return retireRows(tx, engine.tenant, rows)
+    const rows = (await tx.query<AccountMemoryRow>(`${closureSql} FOR UPDATE OF m NOWAIT`, params)).rows
+    return await retireRows(tx, engine.tenant, rows)
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "55P03") {
       throw new EngineError(
@@ -136,6 +145,31 @@ async function retireRows(
   return [...new Set(entryIds)].sort()
 }
 
+/**
+ * Forgets a memory together with the older ones it replaced, directly or through another replacement. A replaced
+ * memory is no longer in effect, but its text stays readable as history; what the user asked to forget must not remain
+ * there. The rows share one list of entries to purge, so repeating the request after a failed purge covers them all.
+ * An already forgotten link is followed but not retired again (`retireClosure` skips it).
+ * The caller holds the principal's account memory lock, so no replacement is written meanwhile.
+ */
+async function retireWithPredecessors(tx: Transaction, engine: Engine, row: AccountMemoryRow): Promise<readonly string[]> {
+  const chain = (
+    await tx.query<{ readonly id: string; readonly entry_id: string | null }>(
+      `WITH RECURSIVE chain(id,entry_id) AS (
+        SELECT m.id,m.entry_id FROM account_memory_items m WHERE m.tenant=$1 AND m.principal_id=$2 AND m.id=$3
+        UNION
+        SELECT older.id,older.entry_id FROM account_memory_items older JOIN chain ON older.superseded_by=chain.id
+         WHERE older.tenant=$1 AND older.principal_id=$2
+      ) SELECT id,entry_id FROM chain ORDER BY id`,
+      [row.tenant, row.principal_id, row.id],
+    )
+  ).rows
+  return retireClosure(tx, engine, {
+    sourceEntryIds: chain.flatMap((memory) => (memory.entry_id === null ? [] : [memory.entry_id])),
+    memoryIds: chain.map((memory) => memory.id),
+  })
+}
+
 async function removeMemory(
   engine: Engine,
   auth: AuthContext,
@@ -175,8 +209,9 @@ async function removeMemory(
         ])
       }
     }
-    const anchors =
-      row.entry_id === null
+    const anchors = !undo
+      ? await retireWithPredecessors(tx, scoped, row)
+      : row.entry_id === null
         ? await retireRows(tx, auth.tenant_id, [row])
         : await retireAccountMemoryForEntry(tx, scoped, row.entry_id)
     for (const entryId of anchors) await deleteEntryInTransaction(tx, scoped, { entryId, mode: "purge" })

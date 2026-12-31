@@ -82,6 +82,15 @@ Template for each release. Keep the headings in this order and leave out the emp
   of the listed ones. An administrator's key was always described so, but the engine lets it into a Space only as the
   owner or a member.
 - Console: the links from Home to keys that expire, and a key prefix pasted into search, also find keys that agents use.
+- Forgetting an account memory that was corrected also erases the older wordings it replaced. Before, they stayed stored
+  and could still be read by their id. If another write holds one of them, the request answers `409 conflict` and forgets
+  nothing. Undo is unchanged: it withdraws the correction and brings the previous wording back. Older wordings of
+  memories forgotten before this version are not erased by it.
+- A file hidden by its newer version before its memories were extracted now gets them when it becomes visible again,
+  because the newer file was deleted, purged, moved or rewritten, or turned out to be another document. Before, search
+  found the file but no memory ever came from it. A version whose memories were already extracted is not sent to the
+  model again, and forgotten memories stay forgotten. Files that became visible before this version are not extracted
+  by it.
 - MCP: an error about wrong arguments names the missing and the unknown keys together, with the key to use instead: `task`
   where a call to `mira.context` sent `query`, `space_ids` where it sent `space_id`. Before, it named only the first problem.
 - MCP: when a precondition fails, the text of `mira.files.write`, `mira.files.edit`, `mira.files.delete` and

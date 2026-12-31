@@ -15,7 +15,7 @@ import { evalSkipsClassification, type EvalWriteTarget } from "../tuning/eval-tu
 import { scheduleClassificationAfterPublish } from "./stage-classify.js"
 import { scheduleCuesAfterPublish } from "./stage-cue.js"
 import { entryRetiredForProcessing } from "./stage-deletion.js"
-import { scheduleDistillAfterPublish } from "./stage-distill.js"
+import { scheduleDistillAfterPublish, scheduleDistillAfterRelease } from "./stage-distill.js"
 import { releaseSupersededBy } from "./stage-relate.js"
 import { clearSummaryIfContentChanged, scheduleSummarizeAfterPublish } from "./stage-summarize.js"
 import type { JobRow } from "./job-row.js"
@@ -185,7 +185,7 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     }
     // After a version switch, release what this entry superseded under its previous text; relate decides again for the
     // new version.
-    await releaseSupersededBy(tx, engine, { tenant: job.tenant, entryId: job.entry_id, keepMemoryCorrections: true })
+    const released = await releaseSupersededBy(tx, engine, { tenant: job.tenant, entryId: job.entry_id, keepMemoryCorrections: true })
     // "Applies when" cues for a memory whose writer gave none. Before the return below: account memories are the main
     // users of cues.
     await scheduleCuesAfterPublish(tx, engine, cueJob)
@@ -216,5 +216,6 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
       entryId: job.entry_id,
       versionId: job.version_id,
     })
+    await scheduleDistillAfterRelease(tx, engine, { tenant: job.tenant, entryIds: released })
   })
 }
