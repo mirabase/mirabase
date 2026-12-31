@@ -128,6 +128,9 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first during restore"], ["Archived plan", "first during restore"],
     ["Approved plan", "first with archive revert"],
     ["Approved plan", "first after both changed"], ["Archived plan", "first after both changed"],
+    ["Approved plan", "first after adding a copy"], ["Archived plan", "first after adding a copy"],
+    ["Approved plan", "last after adding a copy"], ["Archived plan", "last after adding a copy"],
+    ["Approved plan", "last with preface after adding a copy"], ["Archived plan", "last with preface after adding a copy"],
     ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
     ["Approved plan", "first after shortening to one prompt"], ["Archived plan", "first after shortening to one prompt"],
     ["Archived plan", "last with reflow"],
@@ -156,17 +159,22 @@ describe("knowledge items in the context pack", () => {
         return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
       },
     })
-    // Separate the two copies into different extraction windows and retrieval passages.
+    // Normally each copy starts in its own extraction window. A short initial file can instead
+    // have just one occurrence until an edit adds a second, identical sentence.
+    const addCopy = order.endsWith("adding a copy")
+    const wrap = order.endsWith("with preface after adding a copy")
     const shorten = order.includes("after shortening")
-    const shorter = order.endsWith("one prompt") ? 21 : 80
+    const shorter = addCopy || order.endsWith("one prompt") ? 21 : 80
     const plan = (archive: string, release: string, lines = 118) => {
       const background = Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
       const a = `# Archived plan 📝\n\n${archive}`
       const b = `# Approved plan ✅\n\n${release}` + (shorten ? "\n\nRelease owner signs off." : "")
-      return (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
+      return (wrap ? "前言 🪐.\n\n" : "") + (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
     }
     const path = "/decisions/release.md"
-    const original = plan(old, old)
+    // If the old file ends at the quote, a new archive can have the same suffix.
+    const original = wrap ? `# Approved plan ✅\n\n${old}`
+      : addCopy ? plan("Ship March 7.", old, shorter) : plan(old, old)
     const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf(citeArchive ? "# Archived" : "# Approved"))))
     const review = order.endsWith(" review")
     const writer = review ? await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) : at.admin
@@ -174,7 +182,8 @@ describe("knowledge items in the context pack", () => {
     const source = await at.fixture.admin.query(
       "SELECT byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
     )
-    expect(source.rows).toEqual([{ byte_start: start, span_method: "window" }])
+    if (addCopy) expect(extractions).toBe(1)
+    expect(source.rows).toEqual([{ byte_start: start, span_method: addCopy ? "first_match" : "window" }])
 
     const client = fileClient(at.app, () => at.admin.token)
     const publish = async () => {
@@ -183,16 +192,17 @@ describe("knowledge items in the context pack", () => {
     const preface = order.endsWith("both edges added") ? "前言 🪐.\n\n" : ""
     const note = preface !== "" || order === "first with intervening edit" ? "\n\nNotes." : ""
     const gap = order.endsWith("after both changed")
-    if (shorten) {
-      // The approval stays in the unchanged suffix, but the next extraction sees both dates together.
+    if (shorten || addCopy) {
+      // The approval stays in an unchanged prefix or suffix. The next prompt sees both copies.
       const text = plan(old, old, shorter)
       const shortened = await client.write(path, text)
       const position = async () => (await at.fixture.admin.query(
         "SELECT version_id, byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
       )).rows
-      const expected = [{ version_id: shortened.version_id, byte_start: Buffer.byteLength(text.slice(0, text.lastIndexOf(old))), span_method: "window" }]
+      const expected = [{ version_id: shortened.version_id, byte_start: Buffer.byteLength(text.slice(0, text.indexOf(old, text.indexOf("# Approved")))), span_method: "window" }]
       await publish()
-      expect(await position()).toEqual(expected)
+      if (addCopy) expect.soft(await position()).toEqual(expected)
+      else expect(await position()).toEqual(expected)
       await processUntilIdle(at.fixture.engine)
       expect.soft(await position()).toEqual(expected)
     }
@@ -212,7 +222,7 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const readDecision = review || preface || restore ? await decisionReader(at) : undefined
+    const readDecision = review || preface || restore || addCopy ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
     if (readDecision) expect(decision).toMatchObject([{ memory_id: expect.any(String), quote: old, status: review ? "candidate" : "confirmed" }])
@@ -241,7 +251,7 @@ describe("knowledge items in the context pack", () => {
         expect(await readDecision(old)).toMatchObject(decision)
         expect.soft(await location()).toEqual(before)
       }
-    } else if (readDecision && !order.endsWith("late review")) {
+    } else if (readDecision && !addCopy && !order.endsWith("late review")) {
       await confirm()
       expect(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
     }
@@ -258,7 +268,7 @@ describe("knowledge items in the context pack", () => {
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data).toEqual([])
     }
-    const edit = await client.write(path, preface + plan(archived, approved, shorten ? shorter : 118) + (reflow ? "\n\nReviewed today." : note))
+    const edit = await client.write(path, preface + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note))
     const check = async (stage: "published" | "distilled") => {
       const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
       expect(ledger.rows).toEqual([{ version_id: stage === "published" ? (interim ?? edit).previous_version_id : edit.version_id }])
@@ -296,7 +306,7 @@ describe("knowledge items in the context pack", () => {
     }
 
     await publish()
-    if (restore) expect(extractions).toBe(calls)
+    if (restore || addCopy) expect(extractions).toBe(calls)
     if (order.endsWith("late review")) await confirm()
     await check("published")
     await processUntilIdle(at.fixture.engine)

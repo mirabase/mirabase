@@ -497,6 +497,8 @@ export async function reanchorEntryProvenance(
      ), sources AS (
        SELECT p.memory_id, p.quote_hash, p.version_id, p.document_hash, p.byte_start, p.byte_end, p.state,
               p.origin = 'source' AND p.span_method = 'window' AS anchored,
+              p.origin = 'source' AND p.state = 'live' AND p.span_method = 'first_match'
+                AND p.version_id = p.written_version_id AS initial_match,
               convert_to(NULLIF(COALESCE(q.quote, o.quote), ''), 'UTF8') AS quote
          FROM memory_provenance p
          LEFT JOIN quoted q ON q.memory_id = p.memory_id AND q.quote_hash = p.quote_hash
@@ -520,8 +522,14 @@ export async function reanchorEntryProvenance(
                                      reverse(${lineText("substr(doc.body, l.pos + 1)")}))
                       OR ${replacedLine}
                     ))) THEN 'displaced'
-                   WHEN substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) THEN 'prefix'
-                   WHEN substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) THEN 'suffix'
+                   -- A short file may end at the quote. A new copy at EOF can then match the
+                   -- entire suffix even when the original file survives intact elsewhere.
+                   WHEN l.initial_match AND wrapped.pad >= 0 THEN
+                     CASE WHEN position(prev.body IN substr(doc.body, wrapped.pad + 2)) = 0 THEN 'wrapped' END
+                   -- Both edges match different copies and the whole file did not survive.
+                   WHEN NOT l.anchored AND edges.same_prefix AND edges.same_suffix THEN NULL
+                   WHEN edges.same_prefix THEN 'prefix'
+                   WHEN edges.same_suffix THEN 'suffix'
                    -- A revert can remove a preface and a footer added in separate edits. The entire restored
                    -- document must occur just once in the previous text and contain the verified citation.
                    WHEN restored.pad > 0 AND l.byte_start >= restored.pad
@@ -537,12 +545,23 @@ export async function reanchorEntryProvenance(
          LEFT JOIN LATERAL (
            SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
              FROM documents d
-            WHERE l.anchored AND d.version_id = l.version_id
+            WHERE d.version_id = l.version_id
+              -- A short file has no extraction windows. Its first match is conclusive only
+              -- if the quote occurred exactly once in the original version. Look one byte
+              -- past its start for overlapping matches. Only pay for this when a copy appears.
+              AND (l.anchored OR (l.initial_match AND l.pos IS NOT NULL
+                   AND position(l.quote IN substr(doc.body, l.pos + 2)) > 0
+                   AND position(l.quote IN convert_to(d.content, 'UTF8')) = l.byte_start + 1
+                   AND position(l.quote IN substr(convert_to(d.content, 'UTF8'), l.byte_start + 2)) = 0))
               AND ${documentHashSql("d")} = l.document_hash
               AND l.byte_end = l.byte_start + l.width
               AND substr(convert_to(d.content, 'UTF8'), l.byte_start + 1, l.width) = l.quote
             LIMIT 1
          ) prev ON TRUE
+         CROSS JOIN LATERAL (
+           SELECT substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) AS same_prefix,
+                  substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) AS same_suffix
+         ) edges
          LEFT JOIN LATERAL (
            SELECT position(doc.body IN prev.body) - 1 AS pad
             WHERE $4 AND l.pos IS NOT NULL AND octet_length(prev.body) > octet_length(doc.body)
