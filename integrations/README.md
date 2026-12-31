@@ -63,6 +63,7 @@ Not built, and why:
 | [per-user-memory](../examples/per-user-memory/) | Node, Vercel AI SDK | A Space per end user via `ext:` ids, so one user's memories are not recalled for another; distilled memories | `pnpm start` |
 | [research-assistant](../examples/research-assistant/) | Python, LlamaIndex | Cited answers, retriever, reader, versioned report file | `uv run --env-file .env research.py` |
 | [mcp-setup](../examples/mcp-setup/) | MCP | Configs for four clients, smoke test (MCP and REST see the same version), prompt pack | `pnpm start` |
+| [multica-agents](../examples/multica-agents/) | Node, Multica CLI | One scoped key per agent, with a dry run and rotation | `node connect.mjs --space default --all --dry-run` |
 | [coding-agent-memory](../examples/coding-agent-memory/) | Node, TypeScript SDK | Project memory for a coding agent: a Space per repository, decision records as versioned files, pinned preferences, cited "why did we choose X?" | `pnpm start` |
 | [core-loop](../examples/core-loop/) | TypeScript and Python SDKs | Write a file, store a conversation, a context pack for a task, a cited answer | `pnpm start`, `uv run --env-file .env main.py` |
 | [langgraph-to-openai-agents](../examples/langgraph-to-openai-agents/) | Python, LangGraph, OpenAI Agents SDK | A LangGraph agent and an OpenAI Agents SDK agent hand off versioned files; a plan goes back when the research it was based on changes | `uv run run.py` |

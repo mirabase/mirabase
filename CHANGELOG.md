@@ -56,6 +56,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate` reads the chat export of Open WebUI (`openwebui`, or `open-webui`): each chat becomes a conversation under its user, on the branch being shown, and attachments whose text is in the export become text Entries. Other branches, reasoning, tool calls and system prompts are left out and counted in the plan.
 - `mirabase-migrate pull openwebui`: a separate, read-only command that saves the memories and the files of your own knowledge bases from an Open WebUI instance to a folder, with your API key from `OPENWEBUI_API_KEY`. Pass the folder to `mirabase-migrate` to import it: memories become memories, and knowledge files become files under `/imports/openwebui/<knowledge base>/`, with the text of PDF and Word documents as `.txt` files. With `--space-per-user`, files of two users that share a path keep their names, whether the users are imported together or one at a time. If an earlier import of multiple exports with `--space-per-user` renamed such a file, the next import adds it again under its own name, and the renamed copy stays.
 
+- Examples: `examples/multica-agents` connects Multica agents to one Space with separate names and keys, and rotates
+  a key without changing the agent's identity. It stops before changes if a saved Space reference resolves to a different ID.
+
 ### Changed
 
 - Console: Agents and Reviews follow the Space chosen in the sidebar. Agents lists what reaches that Space, with its

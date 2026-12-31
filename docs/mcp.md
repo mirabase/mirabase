@@ -814,6 +814,8 @@ Codex stores the variable name in its user settings. Keep the key outside Git an
 
 ### Multica
 
+For a team, [connect several agents at once](../examples/multica-agents/) with the Multica CLI. Preview the changes with `--dry-run`, give reviewers read-only access and rotate one agent's key at a time. The steps below connect an agent by hand.
+
 Give each Multica agent its own Mirabase key in its own MCP entry, so each agent's writes carry its own name: the principal's `display_name` in activity and the change feed and, from engine 0.11.5, the key's name in `written_by` ([Several agents in one Space](api.md#several-agents-in-one-space)).
 
 1. **One key per Multica agent.** Follow [Give the agent its own key](#give-the-agent-its-own-key) once for each agent. Set the key's `"name"` to the agent's name (for example `"frontend"`) and add `"display_name": "Frontend"` to the `POST /v2/principals` body. On the starter, run `./scripts/self-host.sh agent --starter --name frontend --space ext:acme-web` to issue the key into `~/.config/mirabase/agent-frontend.env`, then set the principal's `display_name` with the root key. The parentheses keep the root key out of your shell. On the one-machine stack, replace the `docker compose …` command with `./scripts/self-host.sh client-env`:

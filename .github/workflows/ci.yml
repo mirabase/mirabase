@@ -245,6 +245,7 @@ jobs:
       - name: Offline examples
         run: |
           node --test examples/timneh-preview/preview.test.mjs
+          node --test examples/multica-agents/test/
           node --test examples/subagent-handoff/test/hook.test.mjs
           node --test examples/concurrent-edits/run.test.mjs
           python3 -m unittest discover -s examples/session-handoff
