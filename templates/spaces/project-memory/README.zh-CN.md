@@ -91,7 +91,7 @@ templates/spaces/install.sh project-memory --starter --empty --space ext:my-repo
 
 > 这个 Space 里的文件还是空表。请阅读这个仓库的代码、文档和 git 历史，告诉我每个文件你打算写什么，每条写明出处。我同意之后再写。
 
-Agent 会直接修改文件。Mirabase 保留每个文件的旧版本和作者，删除的文件进回收站。想先审批它对已有文件的修改，在命令里加上 `--access review`；这样进度和交接的每次更新也要等你批准。
+新建的 Agent 默认可以直接修改文件。想先审批它对他人文件的修改，创建 Agent 时加上 `--access review`。再次运行安装器并复用密钥时，权限保持不变。Mirabase 保留每个文件的旧版本和作者，删除的文件进回收站。
 
 不要放密钥和客户资料：能打开这个 Space 的人都看得到。
 

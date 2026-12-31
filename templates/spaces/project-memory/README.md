@@ -100,9 +100,9 @@ Connect your agent in that repository with the lines it prints, then say:
 > The files in the Space are empty forms. Read this repository, its docs and its git history. Show me what you would write
 > into them, each point with where you found it. Write it when I agree.
 
-The agent changes files directly. Mirabase keeps the earlier versions of each file, with who wrote them, and deleted files
-go to the trash. To approve each change to an existing file first, add `--access review` to the command. Every update of
-the progress and the hand-off then waits for you too.
+By default, a new agent changes files directly. To require approval for changes to other people's files, add
+`--access review` when creating the agent. Running the installer again with the same key leaves access unchanged.
+Mirabase keeps the earlier versions of each file, with who wrote them, and deleted files go to the trash.
 
 Do not put keys or customer data in it. Everyone who can open the Space can read them.
 

@@ -189,6 +189,31 @@ test('a second run changes nothing and asks again', async (t) => {
   assert.ok(out.includes(ANSWER))
 })
 
+test('a kept key does not inherit the access shown for a new agent', async (t) => {
+  const api = await engine(t)
+  const { run, key } = setup(t)
+  const first = await run(['_blank', '--access', 'write'], env(api))
+  assert.equal(first.status, 0, first.out)
+  assert.match(first.out, /helper: reads and writes/u)
+  const before = readFileSync(key, 'utf8')
+  const calls = api.calls.length
+
+  // The template defaults to review. Neither that nor a new --access flag changes an existing membership.
+  const preview = await run(['_blank', '--dry-run', '--access', 'read'], env(api))
+  assert.equal(api.calls.length, calls)
+  const again = await run(['_blank'], env(api))
+  const override = await run(['_blank', '--access', 'read'], env(api))
+  for (const { status, out } of [preview, again, override]) {
+    assert.equal(status, 0, out)
+    assert.doesNotMatch(out, /reads only|wait for a person|reads and writes/u)
+    assert.match(out, /helper.*access unchanged/u)
+  }
+  assert.match(again.out, /Manage access/u)
+  assert.equal(readFileSync(key, 'utf8'), before)
+  assert.equal(api.agents.size, 1)
+  assert.deepEqual([...api.space('ext:blank').members.values()], [{ role: 'editor', write_mode: 'direct' }])
+})
+
 test('--empty installs the empty structure, asks nothing, and is not mixed up with the sample', async (t) => {
   const api = await engine(t)
   const { run } = setup(t)
@@ -280,6 +305,7 @@ test('--dry-run sends nothing and writes nothing', async (t) => {
   assert.equal(status, 0, out)
   assert.deepEqual(api.calls, [])
   assert.deepEqual(readdirSync(home), [])
+  assert.match(out, /helper: .*wait for a person/u)
   for (const words of ['ext:blank', '/decisions/0001-send-on-tuesday.md', 'Which day does the newsletter go out']) assert.ok(out.includes(words), words)
 })
 

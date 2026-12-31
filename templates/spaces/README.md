@@ -50,8 +50,11 @@ options. The ones to know:
 | `--space ext:NAME` | Chooses another Space |
 | `--empty --space ext:NAME` | Installs the empty structure in place of the sample files, for a project of your own. project-memory has one |
 | `--folder DIR` | Syncs your own notes in place of the sample files, with the [Mirabase CLI](../../docs/sdks.md), newer than 0.11.8. New files of the Space come into the folder too |
-| `--access review` | Every change an agent makes to a file of someone else waits for you, whatever the template says |
+| `--access review` | A new agent needs approval to change someone else's files. It can add files and edit its own directly |
 | `--lang zh-CN` | Asks the first question in this language, when the template has one |
+
+When reusing a key, the installer checks that it opens the Space and leaves access unchanged. Neither the template
+nor `--access` changes an existing agent's permissions. Check **Manage access** on the console's Spaces page.
 
 On Mirabase Cloud a key that may not create agents still installs the files. Pass `--no-agents`, and the installer prints
 the lines for signing in from your client.

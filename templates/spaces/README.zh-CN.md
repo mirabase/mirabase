@@ -42,8 +42,10 @@ templates/spaces/install.sh <模板> --cloud             # Mirabase Cloud，密�
 | `--space ext:名字` | 换一个 Space |
 | `--empty --space ext:名字` | 不装示例文件，只装空的结构，用于你自己的项目。目前 project-memory 有 |
 | `--folder 目录` | 用你自己的笔记代替示例文件，需要比 0.11.8 新的 [Mirabase CLI](../../docs/sdks.md)。双向同步：Space 里的新文件也会写进这个文件夹 |
-| `--access review` | 不管模板怎么写，Agent 对别人文件的每处修改都先等你批准 |
+| `--access review` | 新建的 Agent 修改他人的文件需要审批。它可以直接新建文件、修改自己的文件 |
 | `--lang zh-CN` | 模板里有中文问题时，第一个问题用中文提 |
+
+复用密钥时，安装器会检查它能否打开这个 Space。模板和 `--access` 都不会修改已有 Agent 的权限。可在控制台的 Spaces 页面选择 **Manage access** 查看。
 
 在 Mirabase Cloud 上，不能新建 Agent 的密钥也能装好文件：加上 `--no-agents`，安装器会打印在客户端里登录的命令。
 

@@ -20,7 +20,7 @@
 #   --empty              the template's empty structure instead of the sample files, for a project of your own; needs
 #                        --space, and only templates with a folder empty/ have it
 #   --agents A,B         only these of the template's agents
-#   --access LEVEL       read, review or write for every agent, instead of what the template says
+#   --access LEVEL       read, review or write for each new agent. Existing agents keep their access
 #   --no-agents          create no agent and no key
 #   --ask "QUESTION"     ask this instead of the template's first question
 #   --lang LANGUAGE      ask the first question in this language (zh-CN), when the template has one
@@ -250,8 +250,13 @@ if [ "$DRY" = yes ]; then
     sample_files | sed 's|^\.|             |'
   fi
   for name in $AGENT_NAMES; do
-    say "Agent      $name: $(access_text "$(agent_access "$name")")"
-    say "             key           $(short "$(key_file "$name")")$([ ! -e "$(key_file "$name")" ] || echo " (exists: checked and kept)")"
+    file=$(key_file "$name")
+    if [ -e "$file" ]; then
+      say "Agent      $name (existing key file, access unchanged if reused)"
+    else
+      say "Agent      $name: $(access_text "$(agent_access "$name")")"
+    fi
+    say "             key           $(short "$file")"
     say "             instructions  $(short "$(instructions_file "$name")")"
   done
   if [ -n "$ASK" ]; then say "Question   $ASK"
@@ -787,8 +792,7 @@ connect_agent() {
       warn "the key in $(short "$file") does not open this Space. If you revoked it, delete the file and run this again"
       return 1
     fi
-    if [ -n "$ACCESS" ]; then say "Agent      $name (key kept, with the access it had: change that on the console's Spaces page, under Manage access)"
-    else say "Agent      $name: $(access_text "$access") (key kept)"; fi
+    say "Agent      $name (key kept, access unchanged). Check Manage access on the console's Spaces page."
   else
     if ! api "$ADMIN_KEY" POST /v2/principals "$(jq -nc --arg name "$name ($SLUG)" --argjson caps "$caps" '{kind: "agent", display_name: $name, grant_capabilities: $caps}')" \
       || ! agent_id=$(field .id); then
