@@ -576,7 +576,8 @@ export async function scheduleDistillAfterPublish(
  * withdrawn, as in every distillation (`writeEntryDistillation`).
  *
  * Call it after the last write to entries and memories of the transaction: it takes the tenant's pacing lock, which
- * publish takes after those rows.
+ * publish takes after those rows. Restoring a tree from the trash is the exception: it takes the lock at the first file
+ * and then locks the others, and refuses a busy row instead of waiting for it.
  */
 export async function scheduleDistillAfterRelease(
   tx: Transaction,

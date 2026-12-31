@@ -70,11 +70,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Forgetting an account memory that was corrected also erases the older wordings it replaced. Before, they stayed stored
   and could still be read by their id. If another write holds one of them, the request answers `409 conflict` and forgets
-  nothing. Undo is unchanged: it withdraws the correction and brings the previous wording back.
+  nothing. Undo is unchanged: it withdraws the correction and brings the previous wording back. Older wordings of
+  memories forgotten before this version are not erased by it.
 - A file hidden by its newer version before its memories were extracted now gets them when it becomes visible again,
   because the newer file was deleted, purged, moved or rewritten, or turned out to be another document. Before, search
   found the file but no memory ever came from it. A version whose memories were already extracted is not sent to the
-  model again, and forgotten memories stay forgotten.
+  model again, and forgotten memories stay forgotten. Files that became visible before this version are not extracted
+  by it.
 - Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
   key's name beside it.
 - Console: several connections of one client by the same person are one line on the Agents page. The line opens to each

@@ -95,6 +95,7 @@ const RELEASES: readonly (readonly [string, (world: World, older: string, newer:
   ["deleted", (world) => world.files.remove(NEWER)],
   ["purged", (world, _older, newer) => world.send("DELETE", `/v2/entries/${newer}?mode=purge`)],
   ["rewritten", (world) => world.add(NEWER, OTHER_TEXT)],
+  ["emptied", (world) => world.add(NEWER, " \n")],
   ["moved to another Space", async (world, _older, newer) => {
     await world.fixture.admin.query(
       `INSERT INTO collections (tenant, id, name, owner_principal_id) SELECT tenant, 'col-archive', 'Archive', owner_principal_id FROM collections WHERE id = $1`, [TREE_SPACE])
