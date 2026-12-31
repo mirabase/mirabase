@@ -14,6 +14,7 @@ export const bundled: { readonly [language in LazyLanguage]?: LocaleFile } = {}
 const files: Readonly<Record<LazyLanguage, () => Promise<{ readonly default: LocaleFile }>>> = {
   zh: () => import("./zh.json"),
   es: () => import("./es.json"),
+  vi: () => import("./vi.json"),
 }
 
 /** Reads a language's file. Rejects when the chunk cannot be fetched (offline, a tab opened before an update). */

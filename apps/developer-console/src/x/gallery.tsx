@@ -333,7 +333,7 @@ function Parts() {
 function Gallery() {
   const params = new URLSearchParams(location.search)
   const show = params.get("show") ?? "all"
-  const wanted = (["en", "zh", "es"] as const).find((name) => name === params.get("lang")) ?? "en"
+  const wanted = (["en", "zh", "es", "vi"] as const).find((name) => name === params.get("lang")) ?? "en"
   const [language, setLanguage] = useState<Language>(languageReady(wanted) ? wanted : "en")
   useEffect(() => {
     document.documentElement.dataset.theme = params.get("theme") === "dark" ? "dark" : "light"

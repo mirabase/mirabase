@@ -106,6 +106,7 @@ const LANGUAGE_KEYWORDS: Readonly<Record<Language, string>> = {
   en: "en english inglés 英文 英语",
   zh: "zh chinese chino 中文 汉语",
   es: "es spanish español espanol 西班牙语",
+  vi: "vi vietnamese tiếng việt vietnamita 越南语",
 }
 
 const THEMES: readonly { readonly choice: ThemeChoice; readonly label: "pal.theme.light" | "pal.theme.dark" | "pal.theme.system"; readonly keywords: string }[] = [

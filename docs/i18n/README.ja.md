@@ -107,7 +107,7 @@ Claude Code が `launch.md` のリリース日を金曜日から月曜日に変�
 </details>
 <!-- badges:end -->
 
-<p align="center"><a href="../../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="../../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.vi.md">Tiếng Việt</a></p>
 
 <p align="center"><a href="https://mirabase.io">ウェブサイト</a> · <a href="https://mirabase.io/developers">ドキュメント</a> · <a href="https://mirabase.io/compare">比較</a> · <a href="https://mirabase.io/pricing">料金</a> · <a href="https://mirabase.io/roadmap">ロードマップ</a> · <a href="https://mirabase.io/roadmap/overview">エンジニアリング概要</a></p>
 

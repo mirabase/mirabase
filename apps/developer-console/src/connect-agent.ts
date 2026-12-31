@@ -184,6 +184,6 @@ export async function issueAgentKey(
     allowed_space_ids: request.space_ids,
     ...(input.expiresInDays === undefined ? {} : { expires_at: new Date(now.getTime() + input.expiresInDays * 86_400_000).toISOString() }),
   })
-  if (issued.token === undefined) throw new Error("The key was created, but its value is not in the response. Revoke it in Agents and create another.")
+  if (issued.token === undefined) throw new ApiError(500, "key_value_missing", "The key was created, but its value is not in the response. Revoke it in Agents and create another.")
   return { name, token: issued.token, keyId: issued.id, personal: true }
 }

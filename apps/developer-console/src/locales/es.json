@@ -573,6 +573,7 @@
     "error.payment_provider_unavailable": "No se pudo contactar con el proveedor de pagos. Inténtalo más tarde.",
     "error.receipt_not_available": "El proveedor de pagos aún no ha emitido este documento. Inténtalo más tarde.",
     "error.unexpected": "Algo salió mal. Recarga la página e inténtalo de nuevo.",
+    "error.key_value_missing": "La clave se creó, pero su valor no está en la respuesta. Revócala en Agentes y crea otra.",
     "page.loadFailed": "No se pudo cargar esta página.",
     "page.reload": "Recargar página",
     "error.invalid_state": "Ese enlace de inicio de sesión caducó. Empieza de nuevo.",

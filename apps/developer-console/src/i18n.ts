@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo } from "react"
 
 import { bundled, readLocale } from "#locales"
 
-export type Language = "en" | "zh" | "es"
+export type Language = "en" | "zh" | "es" | "vi"
 
 const en = {
   "brand.product": "Mirabase",
@@ -578,6 +578,7 @@ const en = {
   "error.payment_provider_unavailable": "The payment provider could not be reached. Try again later.",
   "error.receipt_not_available": "The payment provider has not issued this document yet. Try again later.",
   "error.unexpected": "Something went wrong. Reload the page and try again.",
+  "error.key_value_missing": "The key was created, but its value is not in the response. Revoke it in Agents and create another.",
   "page.loadFailed": "This page could not be loaded.",
   "page.reload": "Reload page",
   "error.invalid_state": "That sign-in link expired. Start again.",
@@ -1706,7 +1707,7 @@ export function localeTable(language: Language, section: keyof LocaleFile): Read
  */
 export function tablesOf<Key extends string>(section: keyof LocaleFile, english: Readonly<Record<Key, string>>): Readonly<Record<Language, Readonly<Record<Key, string>>>> {
   const of = (language: LazyLanguage) => (localeTable(language, section) ?? english) as Readonly<Record<Key, string>>
-  return { en: english, get zh() { return of("zh") }, get es() { return of("es") } }
+  return { en: english, get zh() { return of("zh") }, get es() { return of("es") }, get vi() { return of("vi") } }
 }
 
 /** The message tables, for the tests that compare the languages. */
@@ -1771,15 +1772,15 @@ export function lookup(language: Language, key: string, fallback: string): strin
 const STORAGE_KEY = "mirabase-console-language"
 
 /**
- * The console is written in the languages of mirabase.io: English, 中文 and Español, listed in that order by the globe
+ * The console is written in English, 中文, Español and Tiếng Việt, listed in that order by the globe
  * in the top bar and by the command palette. Every message table (`i18n.ts`, `layers/strings.ts`,
  * `observe/strings.ts`) has all three, with the same keys and placeholders (`i18n-parity.test.ts`): English here,
  * the others in `locales/` (`locales/README.md`).
  */
-export const LANGUAGES: readonly Language[] = ["en", "zh", "es"]
+export const LANGUAGES: readonly Language[] = ["en", "zh", "es", "vi"]
 
 /** Each language by its own name, as the language menu lists it. */
-export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: "English", zh: "中文", es: "Español" }
+export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: "English", zh: "中文", es: "Español", vi: "Tiếng Việt" }
 
 /** The `lang` attribute of a language: on `<html>`, and on text written in a language other than the page's. */
 export function htmlLang(language: Language): string {
@@ -1788,7 +1789,7 @@ export function htmlLang(language: Language): string {
 
 /** The locale `Intl` formats numbers and dates with in a language. */
 export function localeOf(language: Language): string {
-  return language === "zh" ? "zh-CN" : language === "es" ? "es-ES" : "en-US"
+  return language === "zh" ? "zh-CN" : language === "es" ? "es-ES" : language === "vi" ? "vi-VN" : "en-US"
 }
 
 /** A count as the language writes it: `12,345` in English and Chinese, `12.345` in Spanish. */
@@ -1831,8 +1832,8 @@ export function languageOfTag(tag: string | null | undefined): Language | undefi
 }
 
 /**
- * The language to start in: `?lang=en|zh|es` in the address, then the choice stored earlier, then the browser's
- * language (`zh*` is Chinese, `es*` Spanish, anything else English).
+ * The language to start in: `?lang=en|zh|es|vi` in the address, then the choice stored earlier, then the browser's
+ * language (`zh*` is Chinese, `es*` Spanish, `vi*` Vietnamese, anything else English).
  */
 export function chooseLanguage({ param, stored, browser }: {
   readonly param?: string | null | undefined
@@ -1841,7 +1842,7 @@ export function chooseLanguage({ param, stored, browser }: {
 }): Language {
   const fromParam = languageOfTag(param)
   if (fromParam !== undefined) return fromParam
-  if (stored === "en" || stored === "zh" || stored === "es") return stored
+  if (stored === "en" || stored === "zh" || stored === "es" || stored === "vi") return stored
   return languageOfTag(browser) ?? "en"
 }
 
