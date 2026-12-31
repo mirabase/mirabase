@@ -7,6 +7,7 @@ import { createAccessApi, type AccessKey, type Principal, type SpaceMember } fro
 import { createApi, type McpConnection, type Session, type Space } from "./api.ts"
 import { readAgents } from "./agents-model.ts"
 import { logKeyIds, readAgentSources, rowName, rowOfKey, rowOfRef, rowsOf } from "./pages/agents/sources.ts"
+import { clustersOf } from "./pages/agents/agents-view.ts"
 
 const SPACES = [{ id: "s1", name: "Product" }, { id: "s2", name: "Research" }] as unknown as readonly Space[]
 const SESSION = { principal_id: "prn_me", role: "owner" } as Session
@@ -156,4 +157,16 @@ test("an agent that uses a key a person named is listed under its client's name,
     ["key_own", "My own client", undefined, undefined],
     ["key_team", "Claude Code", "Acme team", true],
   ], "two keys of one client stay two rows, told apart by the key's name; an unknown client keeps the key's name")
+})
+
+test("one client used by one person is one line; another person's, another client's and an agent of its own stay apart", () => {
+  const row = (id: string, name: string, personId: string | undefined, extra: Record<string, unknown> = {}) =>
+    ({ id, open: "key", kind: "key", group: "agent", name, status: "active", keys: [], access: { level: "read", spaces: "all" }, ...(personId === undefined ? {} : { personId }), ...extra }) as unknown as Parameters<typeof clustersOf>[0][number]
+  const lines = (list: readonly ReturnType<typeof row>[]) => clustersOf(list, "en").map((cluster) => cluster.map((item) => item.id))
+  assert.deepEqual(lines([
+    row("a", "Claude Code", "prn_me"), row("b", "Cursor", "prn_me"), row("c", "claude code", "prn_me", { kind: "signin" }), row("d", "Claude Code", "prn_dana"),
+  ]), [["a", "c"], ["b"], ["d"]])
+  assert.deepEqual(lines([row("a", "Claude Code", undefined), row("b", "Claude Code", undefined)]), [["a"], ["b"]], "whose they are is not known")
+  assert.deepEqual(lines([row("a", "Bot", "prn_me", { kind: "principal" }), row("b", "Bot", "prn_me", { kind: "principal" })]), [["a"], ["b"]])
+  assert.deepEqual(lines([row("a", "ci", "prn_me", { group: "key" }), row("b", "ci", "prn_me", { group: "key" })]), [["a"], ["b"]], "keys no agent uses are listed one by one")
 })

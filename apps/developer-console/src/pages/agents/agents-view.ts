@@ -76,6 +76,20 @@ export function filterRows<T extends AgentSource>(rows: readonly T[], filters: A
   })
 }
 
+/** The rows of one client used by one person, in the order they came. A row that shares its name with none is alone. */
+export function clustersOf<T extends AgentSource>(rows: readonly T[], language: Language): readonly (readonly T[])[] {
+  const clusters = new Map<string, T[]>()
+  for (const row of rows) {
+    // Whose it is must be known to put two rows together: two people's agents are never one.
+    const key = row.group !== "agent" || row.kind === "principal" || row.personId === undefined ? `row:${row.id}`
+      : JSON.stringify([rowName(row, language).toLocaleLowerCase(), row.personId, row.status])
+    const cluster = clusters.get(key)
+    if (cluster === undefined) clusters.set(key, [row])
+    else cluster.push(row)
+  }
+  return [...clusters.values()]
+}
+
 /** A Space with the folder its reads are held to: `Product docs /eng`. */
 function spaceText(space: AccessSpace, say: Say): string {
   const name = space.name ?? say("where.many", { n: 1 })
