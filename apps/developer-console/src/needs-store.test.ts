@@ -102,6 +102,28 @@ test("files arrive while review is pending; a review failure leaves the files vi
   assert.equal(recovered?.review[0]?.id, "m1")
 })
 
+test("a refresh over complete lists keeps the exact counts until both lists arrived", async () => {
+  const delayed = delayedPage()
+  let again = false
+  const client = {
+    entriesEverywhere: async () => ({ data: again ? [entry("e1", "a"), entry("e2", "a")] : [entry("e1", "a")] }),
+    memoriesEverywhere: () => again ? delayed.promise : Promise.resolve({ data: [memory("m1", "a")] }),
+  } as unknown as NeedsApi
+  await loadNeeds(client)
+  again = true
+  const loading = loadNeeds(client)
+  await tick()
+  const during = needsNow(client)
+  assert.ok(during)
+  assert.equal(during.complete, true)
+  assert.ok(!during.reviewPending)
+  assert.deepEqual(needCount(during, "a"), { failed: { n: 1, exact: true }, review: { n: 1, exact: true } })
+  delayed.resolve({ data: [] })
+  const after = await loading
+  assert.ok(after)
+  assert.deepEqual(needCount(after, "a"), { failed: { n: 2, exact: true }, review: { n: 0, exact: true } })
+})
+
 test("memories arrive before files and stay current if a later file read fails", async () => {
   const delayed = delayedPage()
   let retry = false

@@ -100,6 +100,28 @@ export async function readFeed(api: FeedApi, spaceId: string, withActors: boolea
   return { ...current, superseded, actors }
 }
 
+/**
+ * A newer read over the lists on screen. A list that failed keeps its last rows, and older text and actor names stay
+ * until the read that fills them in: a refresh must not take away what did not change.
+ */
+export function mergeFeed(shown: FeedLists | undefined, read: FeedLists): FeedLists {
+  if (shown === undefined) return read
+  const next: FeedLists = read.unavailable === "entries" ? { ...read, entries: shown.entries, actors: shown.actors }
+    : read.unavailable === "memories" ? { ...read, memories: shown.memories, superseded: shown.superseded } : read
+  if (!read.enriching) return next
+  // The memories on screen are the old text of the ones that replace them now.
+  const superseded = [...shown.superseded, ...shown.memories]
+  if (read.unavailable === "entries" || shown.actors === undefined) return { ...next, superseded }
+  // A name belongs to the version it was read with; a file that changed since waits for the new one.
+  const versions = new Map(shown.entries.map((entry) => [entry.id, entry.updated_at]))
+  const actors = new Map<string, string>()
+  for (const entry of read.entries) {
+    const name = shown.actors.get(entry.id)
+    if (name !== undefined && versions.get(entry.id) === entry.updated_at) actors.set(entry.id, name)
+  }
+  return { ...next, superseded, actors }
+}
+
 /** The feed's lists for a Space. What was read before in this tab is drawn at once; `tick` reads again. */
 export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: boolean, tick: number): FeedData {
   const errorText = useErrorText()
@@ -114,12 +136,17 @@ export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: b
     const controller = new AbortController()
     const { signal } = controller
     let preview: ReturnType<typeof setTimeout> | undefined
+    const show = (lists: FeedLists): void => {
+      setFound((now) => ({
+        for: spaceId, data: { state: "ready", ...mergeFeed(now.for === spaceId && now.data.state === "ready" ? now.data : undefined, lists) },
+      }))
+    }
     readFeed(api, spaceId, withActors, (lists) => {
       // Avoid drawing half the list for a single frame when both pages arrive together.
       if (signal.aborted) return
       if (!lists.pending) {
         clearTimeout(preview)
-        setFound({ for: spaceId, data: { state: "ready", ...lists } })
+        show(lists)
         return
       }
       if (preview !== undefined) return
@@ -130,9 +157,8 @@ export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: b
     }, signal).then((lists) => {
       clearTimeout(preview)
       if (signal.aborted) return
-      const data: FeedData = { state: "ready", ...lists }
       if (!lists.unavailable) keptWrite(`home-feed:${spaceId}`, lists)
-      setFound({ for: spaceId, data })
+      show(lists)
     }, (caught: unknown) => {
       clearTimeout(preview)
       if (signal.aborted) return

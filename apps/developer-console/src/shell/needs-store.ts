@@ -69,11 +69,16 @@ async function read(api: NeedsApi): Promise<Needs | undefined> {
   reading = turn
   readAt = Date.now()
   const previous = needs
+  const settled = previous !== undefined && !previous.failedPending && !previous.reviewPending
+    && !previous.failedUnavailable && !previous.reviewUnavailable
   // Undefined while waiting, null on failure. Publish the other list as soon as it arrives.
   let failed: Page<Entry> | null | undefined
   let review: Page<Memory> | null | undefined
   function publish(): void {
     if (reading !== turn) return
+    // A routine refresh over two settled lists lands as one: exact counts must not turn into "3+" while it runs.
+    const waiting = failed === undefined || review === undefined
+    if (waiting && failed !== null && review !== null && settled) return
     broken = failed === null || review === null
     if (failed || review || previous) {
       needs = {
