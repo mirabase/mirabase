@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -31,7 +31,7 @@ test("the prompt fetches the skill the released installer does not bring, and ne
         const prompt = agentPrompt(method, { ...base, client, language })
         assert.equal(prompt.split(INSTALL_COMMAND).length, client === "codex" ? 2 : 1, "Claude Code has a command of its own")
         assert.equal(prompt.includes(`--auth ${method} --host codex `), client === "codex")
-        assert.ok(prompt.includes(`test -e ${file} || curl -fsSL --create-dirs -o ${file} \\\n  ${SKILL_URL}`), `${client} ${language}`)
+        assert.ok(prompt.includes(`test -e ${file} || { curl -fsSL --create-dirs -o ${file}.part \\\n  ${SKILL_URL} \\\n  && mv ${file}.part ${file}; }`), `${client} ${language}`)
         assert.ok(!prompt.includes(skill.slice(0, 60)))
         assert.match(prompt, /mira\.whoami/u)
         assert.match(prompt, /mira_list_spaces/u)
@@ -49,22 +49,28 @@ test("the prompt fetches the skill the released installer does not bring, and ne
   }
 })
 
-test("the skill command downloads the file once and keeps one that is there", () => {
+test("the skill command downloads the file once, keeps one that is there and never one that was cut off", () => {
   const folder = mkdtempSync(join(tmpdir(), "skill-"))
   try {
-    writeFileSync(join(folder, "curl"), "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && file=$2; shift; done\nmkdir -p \"$(dirname \"$file\")\"; echo fetched >> \"$file\"\n", { mode: 0o755 })
-    const command = /^test -e .*\n.*$/mu.exec(agentPrompt("oauth", { ...base, client: "codex" }))?.[0] ?? ""
-    const run = () => spawnSync("bash", ["-c", command], { env: { ...process.env, HOME: folder, PATH: `${folder}:${process.env["PATH"] ?? ""}` } }).status
+    writeFileSync(join(folder, "curl"), "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && file=$2; shift; done\nmkdir -p \"$(dirname \"$file\")\"; if [ -n \"$CUT\" ]; then printf par > \"$file\"; exit 18; fi; echo fetched >> \"$file\"; echo run >> \"$HOME/runs\"\n", { mode: 0o755 })
+    const command = /^test -e .*\n.*\n.*$/mu.exec(agentPrompt("oauth", { ...base, client: "codex" }))?.[0] ?? ""
+    const file = join(folder, ".agents/skills/mirabase/SKILL.md")
+    const run = (cut = "") => spawnSync("bash", ["-c", command], { env: { ...process.env, HOME: folder, CUT: cut, PATH: `${folder}:${process.env["PATH"] ?? ""}` } }).status
+    assert.equal(run("1"), 18, "the agent sees the failure")
+    assert.equal(existsSync(file), false)
+    rmSync(`${file}.part`)
     assert.deepEqual([run(), run()], [0, 0])
-    assert.equal(readFileSync(join(folder, ".agents/skills/mirabase/SKILL.md"), "utf8"), "fetched\n")
+    assert.equal(readFileSync(file, "utf8"), "fetched\n")
+    assert.equal(readFileSync(join(folder, "runs"), "utf8"), "run\n")
   } finally { rmSync(folder, { recursive: true }) }
 })
 
-test("a prompt is short: under 2,300 characters with sign-in, under 4,000 with a key", () => {
+test("a prompt is short: under 2,300 characters with sign-in, under 4,000 with a key, and 200 more for any client", () => {
   for (const language of ["zh", "en", "es"] as const) for (const client of [undefined, "claude-code", "codex", "cursor", "vscode", "windsurf", "other"]) {
     const setup = { ...base, client, language, spaceName: "Docs", expectedKeyId: "key_0a1b2c3d4e5f6071" }
-    assert.ok(agentPrompt("oauth", setup).length < 2_300 + (client === undefined ? 200 : 0), `${client} ${language}`)
-    assert.ok(agentPrompt("key", setup).length < 4_000, `${client} ${language}`)
+    const more = client === undefined ? 200 : 0
+    assert.ok(agentPrompt("oauth", setup).length < 2_300 + more, `${client} ${language}`)
+    assert.ok(agentPrompt("key", setup).length < 4_000 + more, `${client} ${language}`)
   }
 })
 
@@ -325,4 +331,50 @@ test("the key check sends the header without the key in curl's arguments", (t) =
       assert.equal(stdout, `args: -sS --config - ${apiUrl}/v2/whoami\ninput: header = "Authorization: Bearer mb_test_abc"\n`, shell)
     }
   } finally { rmSync(folder, { recursive: true }) }
+})
+
+/** The line the person pastes into the new session, which sees nothing else of the prompt. */
+const resumeLine = (prompt: string) => /^(?:Check my Mirabase|用 mira|Comprueba mi conexión).*$/mu.exec(prompt)?.[0] ?? ""
+
+test("the line for the new session carries the opt-in, the Space and the key, or says to write nothing", () => {
+  for (const [language, optIn, nothing, stop] of [
+    ["en", /I opt in .*After mira\.whoami confirms my identity and write access, associate this project with col_1 as the Mirabase skill describes/u, /Do not write anything\.$/u, /Space col_1 is visible\. If it is not, stop\./u],
+    ["zh", /我选择为当前项目自动提取记忆.*核实我的身份和写入权限后.*关联到 col_1/u, /不要写入任何内容。$/u, /能看到 Space col_1。看不到就停下。/u],
+    ["es", /Acepto la memoria automática.*confirme mi identidad y el permiso de escritura, asocia este proyecto con col_1/u, /No escribas nada\.$/u, /Space col_1 es visible\. Si no lo es, detente\./u],
+  ] as const) for (const method of ["oauth", "key"] as const) for (const client of [undefined, "codex", "claude-code"]) {
+    const setup = { ...base, client, language, access: "write", expectedKeyId: "key_123" } as const
+    const plain = resumeLine(agentPrompt(method, setup))
+    assert.match(plain, nothing, `${method} ${client} ${language}`)
+    assert.match(plain, stop)
+    assert.doesNotMatch(plain, optIn)
+    assert.equal(/key\.id .*key_123/u.test(plain), method === "key")
+    const remembering = resumeLine(agentPrompt(method, { ...setup, projectMemory: true }))
+    assert.match(remembering, optIn)
+    assert.match(remembering, stop)
+    assert.doesNotMatch(remembering, nothing)
+  }
+  assert.match(resumeLine(agentPrompt("key", { ...base, client: "other", tools: "minimal", expectedKeyId: "key_123" })), /with mira_list_spaces and confirm that Space col_1 is visible\. If it is not, stop\. Do not write anything\.$/u)
+})
+
+test("the person learns what to choose before anything can open the sign-in page, and has the line before a new session", () => {
+  for (const [language, choose, add] of [["en", "On the sign-in page", "add mirabase in"], ["zh", "在登录页", "添加 mirabase"], ["es", "En la página de inicio de sesión", "añade mirabase"]] as const) {
+    for (const client of [undefined, "other"]) {
+      const prompt = agentPrompt("oauth", { ...base, client, language })
+      assert.ok(prompt.indexOf(choose) > 0 && prompt.indexOf(choose) < prompt.indexOf(add), `${client} ${language}`)
+    }
+    const claude = agentPrompt("oauth", { ...base, client: "claude-code", language })
+    assert.ok(claude.indexOf(resumeLine(claude)) < claude.indexOf("Authenticate"), language)
+  }
+})
+
+test("with a key, an entry without one or one that answers as another key stops the setup", () => {
+  for (const [language, browser, other] of [
+    ["en", /another server or does not use a key, stop/u, /must also report key\.id = key_123\. If not, stop\./u],
+    ["zh", /其他服务器，或不使用 Key，停下/u, /key\.id 也必须是 key_123，否则停下。/u],
+    ["es", /otro servidor o no usa una clave, detente/u, /también debe mostrar key\.id = key_123\. Si no, detente\./u],
+  ] as const) for (const client of [undefined, "codex", "claude-code", "cursor", "other"]) {
+    const prompt = agentPrompt("key", { ...base, client, language, expectedKeyId: "key_123" })
+    assert.match(prompt, browser)
+    assert.match(prompt, other)
+  }
 })

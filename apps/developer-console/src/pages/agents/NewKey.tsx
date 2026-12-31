@@ -68,7 +68,7 @@ export function NewKey(props: NewKeyProps) {
     <section className="x-con-panel" aria-label={s("newKey.title")} data-replace={replace} data-from={from}>{children}</section>
   )
 
-  if (!allowed) return <Inspector icon="key" title={s("newKey.title")}>{box(<p className="x-con-text">{s("keysDenied")}</p>)}</Inspector>
+  if (!allowed) return <Inspector icon="key" title={s("newKey.title")}>{box(<><p className="x-con-text">{s("keysDenied")}</p><SignInOffer api={api} /></>)}</Inspector>
 
   const key = base.state === "found" ? base.key : undefined
   if (issued !== undefined) return (

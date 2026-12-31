@@ -103,9 +103,8 @@ test("with sign-in every client gets the address alone, and the entry is not spe
     const addresses = code.match(/https?:\/\/[^\s"'\\]+/gu) ?? []
     assert.deepEqual([...new Set(addresses)], ["https://api.test/mcp"], start)
     assert.doesNotMatch(code, /Bearer|Authorization/u, start)
-    const steps = start === "claude" || start === "chatgpt"
-    if (!steps) await until("the Space", () => host.querySelector("select") !== null)
-    assert.equal(host.querySelectorAll('select, [data-option="read"]').length, steps ? 0 : 2, `${start}: no control that would do nothing`)
+    await until("the Space", () => host.querySelector("select") !== null)
+    assert.equal(host.querySelectorAll('select, [data-option="read"]').length, 2, `${start}: the Space and the access, once`)
     assert.ok(page.split('"mcpServers"').length <= 2, `${start}: one entry`)
     assert.equal(engine.requests.some((request) => request.includes("/v2/api-keys")), false, start)
     if (start === "vscode") assert.ok(page.includes("Add to ~/.copilot/mcp-config.json"))
@@ -502,13 +501,50 @@ test("another client starts read-only again; the way to connect does not carry w
   assert.deepEqual(asked, [])
 })
 
-test("with sign-in, no Space to name or none that could be read still gives a prompt; the person chooses there", async () => {
-  for (const setup of [{ noTarget: true, spaces: [SPACE, { ...SPACE, id: "design", name: "Design" }] }, { spaces: [] }, { spacesFail: true }]) {
-    const { host } = await open({ start: "codex", signIn: true, ...setup })
+test("with sign-in and no Space to name the person chooses on the sign-in page", async () => {
+  for (const setup of [{ spaces: [SPACE, { ...SPACE, id: "design", name: "Design" }] }, { spacesFail: true }]) {
+    const { host } = await open({ start: "codex", signIn: true, noTarget: true, ...setup })
     await ready(host)
     await click(control("Copy prompt for your agent", host))
     assert.match(copied.at(-1)!, /select the Spaces and make sure “Limit access to read-only” is checked/u)
     assert.doesNotMatch(copied.at(-1)!, /must be visible/u)
+  }
+})
+
+test("with sign-in and no Space at all there is nothing to copy or to choose yet", async () => {
+  for (const start of ["codex", "claude"]) {
+    const { host } = await open({ start, signIn: true, noTarget: true, spaces: [] })
+    await until("the reason", () => text(host).includes("Create a Space first."))
+    assert.doesNotMatch(text(host), /On the sign-in page|View prompt/u)
+    if (start === "codex") assert.ok(control("Copy prompt for your agent", host).hasAttribute("disabled"))
+  }
+})
+
+test("with sign-in the Space the person came from is never dropped without a word", async () => {
+  const gone = await open({ start: "claude-code", signIn: true, spaces: [{ ...SPACE, id: "design", name: "Design" }] })
+  await until("the unavailable Space", () => text(gone.host).includes("The previous one is unavailable."))
+  assert.ok(control("Copy prompt for your agent", gone.host).hasAttribute("disabled"))
+  assert.doesNotMatch(text(gone.host), /On the sign-in page/u)
+  await select(gone.host, "Space", "design")
+  await ready(gone.host)
+  await click(control("Copy prompt for your agent", gone.host))
+  assert.match(copied.at(-1)!, /“Design \(design\)” must be visible/u)
+  // The list could not be read: the ID is known, so the agent still checks for it.
+  const failed = await open({ start: "claude-code", signIn: true, spacesFail: true })
+  await until("the reason", () => /The Spaces could not be read/u.test(text(failed.host)))
+  await ready(failed.host)
+  await click(control("Copy prompt for your agent", failed.host))
+  assert.match(copied.at(-1)!, /“col_1” must be visible\. If it is not, stop\. Never use another Space/u)
+})
+
+test("Claude and ChatGPT have no prompt, so the panel itself says what to choose on the sign-in page", async () => {
+  for (const start of ["claude", "chatgpt"]) {
+    const { host } = await open({ start, signIn: true })
+    await until("the Space", () => host.querySelector("select") !== null)
+    assert.match(text(host), /select only “Docs” and make sure “Limit access to read-only” is checked/u)
+    await click(host.querySelector('[data-option="write"]')!)
+    assert.match(text(host), /select only “Docs”, clear “Limit access to read-only” and select “Write”/u)
+    assert.equal(has("Copy prompt for your agent", host), false)
   }
 })
 

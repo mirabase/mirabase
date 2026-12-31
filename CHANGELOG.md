@@ -62,7 +62,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Console: a new or rotated key starts hidden, and you can copy it while it is hidden. A shown key hides again after 60 seconds, or when you switch tabs or apps.
 - Console: where agents can sign in, **Connect agent** now leads with it. You choose the client, the Space and read-only
   (the default) or read and write, and copy one prompt that says what to choose on the sign-in page. An API key is one
-  link below. **New API key** points agents to the sign-in. On a deployment without sign-in the key stays the way.
+  link below. Claude and ChatGPT cannot take a prompt, so there the panel itself says what to choose. **New API key**
+  points agents to the sign-in. On a deployment without sign-in the key stays the way.
 - Console: the setup prompts are shorter and hold only the steps of the chosen client. They download the Mirabase skill
   for Codex and Claude Code from a fixed commit instead of carrying its text, and keep a skill that is already there.
 - Console: while it waits, the panel says whether it waits for a sign-in or for the first request with a key. Then it

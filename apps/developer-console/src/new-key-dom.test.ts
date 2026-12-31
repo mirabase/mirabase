@@ -377,4 +377,11 @@ test("on Mirabase Cloud the form offers browser sign-in first; a self-hosted eng
   assert.equal(new URLSearchParams(location.search).get("new"), null)
   const replacing = await open({ replace: "key_1", api: { ...engine.api, baseUrl: "https://api.mirabase.io" } })
   assert.doesNotMatch(text(replacing.host), /For an agent\?/u)
+  // Someone who may not create keys needs the other way most.
+  const member = { ...SESSION, role: "member" }
+  const denied = await open({ session: member, api: { ...engine.api, baseUrl: "https://api.mirabase.io" } })
+  assert.match(text(denied.host), /An Owner or Admin can create API keys\..*For an agent\?/u)
+  await click(control("Sign in instead, no key needed", denied.host))
+  assert.equal(new URLSearchParams(location.search).get("connect"), "1")
+  assert.doesNotMatch(text((await open({ session: member })).host), /For an agent\?/u)
 })

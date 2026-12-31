@@ -21,13 +21,13 @@ type Props = {
   readonly method?: "key" | "oauth"
   /** With sign-in: what the person chose to grant on the sign-in page. */
   readonly access?: PromptAccess
-  /** The Spaces are being read: the prompt could not name the chosen one yet. */
-  readonly reading?: boolean
+  /** With sign-in: there is no Space to name yet, so there is nothing to copy or to say about the sign-in page. */
+  readonly waiting?: boolean
   readonly canWrite?: boolean
 }
 
 /** No token prop. Copying setup instructions cannot dismiss the one-time key warning, and brings it back after the key was copied. */
-export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, replacedKeyId, client, tools, method = "key", access = "read", reading = false, canWrite = false }: Props) {
+export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, replacedKeyId, client, tools, method = "key", access = "read", waiting = false, canWrite = false }: Props) {
   const { language } = useI18n()
   const s = useStrings(CONNECT_STRINGS)
   const copiedText = useContext(CopiedContext)
@@ -47,7 +47,7 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, replace
   const copied = result?.text === prompt ? result.ok : undefined
   return (
     <section className="x-con-prompt">
-      {oauth ? <p>{signInChoices(language, label, access)}</p> : (
+      {oauth ? !waiting && <p>{signInChoices(language, label, access)}</p> : (
         <>
           <NamedCode label={s("prompt.setKey")} code={readKeyCommand(keyVariable(expectedKeyId))} />
           <p className="x-con-text">{s("prompt.setKeyHint")}</p>
@@ -70,14 +70,16 @@ export function CopyAgentSetup({ apiUrl, spaceId, spaces, expectedKeyId, replace
           <span>{s("prompt.memory")}<span className="x-con-hint">{s("prompt.memoryHint", { space: label ?? target })}</span></span>
         </label>
       )}
-      <button type="button" className="x-button" data-primary={oauth ? "true" : undefined} disabled={reading} onClick={() => {
+      <button type="button" className="x-button" data-primary={oauth ? "true" : undefined} disabled={waiting} onClick={() => {
         void copyText(prompt, "text", { notify, language }).then((ok) => { setResult({ text: prompt, ok }); if (ok) copiedText(prompt) })
       }}><i className="x-icon" data-icon="copy" data-size="12" aria-hidden="true" />{s("prompt.copy")}</button>
       {copied !== undefined && <p className="x-con-hint" role="status">{s(copied ? "prompt.copied" : "prompt.fallback")}</p>}
-      <details key={copied === false ? "fallback" : "preview"} open={copied === false}>
-        <summary>{s("prompt.preview")}</summary>
-        <pre className="x-con-code" tabIndex={0}>{prompt}</pre>
-      </details>
+      {!waiting && (
+        <details key={copied === false ? "fallback" : "preview"} open={copied === false}>
+          <summary>{s("prompt.preview")}</summary>
+          <pre className="x-con-code" tabIndex={0}>{prompt}</pre>
+        </details>
+      )}
     </section>
   )
 }

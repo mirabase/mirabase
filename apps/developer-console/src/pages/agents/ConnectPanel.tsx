@@ -14,6 +14,7 @@ import { isAwaitingApproval, type Capability, type Space } from "../../api.ts"
 import {
   agentAddress, AgentKeysUnavailable, issueAgentKey, keyNames, methodsFor, ROLE_CAPABILITIES, suggestKeyName, type AgentRole, type ConnectMethod,
 } from "../../connect-agent.ts"
+import { signInChoices } from "../../agent-prompt.ts"
 import { AGENT_CLIENT_IDS, connectClient, connectGuide, localText, mcpAddress, type ConnectClient, type ConnectMode, type LocalText } from "../../connect-clients.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { browserStorage, MCP_TOOL_TOKENS_K, mcpToolChoices, mcpUrl, readMcpToolChoice, rememberMcpToolChoice, type McpToolChoice } from "../../mcp-toolsets.ts"
@@ -103,6 +104,9 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
 
   const target = pickedSpace ?? props.spaceId
   const space = spaces?.find((item) => item.id === target)
+  // With sign-in the Space is named in what the person copies. One that could not be looked up stays the target, so the
+  // agent still stops when it is not visible; one that is gone, or no Space at all, has to be settled first.
+  const settled = spaces === undefined ? spacesError !== undefined : space !== undefined || (spaces.length > 0 && (target === undefined || more === true))
   // Write access is a choice for this client and Space, independent of the Space's contents.
   const reviews = edition.hasRoute("/reviews") && !noReview
   const role: AgentRole = writeGrant?.start === start && writeGrant.spaceId === space?.id ? writeGrant.role : "viewer"
@@ -288,8 +292,8 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             <>
               <section aria-label={s("step.access")}>{chooser}</section>
               <CopyAgentSetup
-                key={`setup-${start}-${access}`} method="oauth" apiUrl={apiUrl} client={start === "other" ? undefined : client?.id} spaceId={space?.id} spaces={spaces}
-                access={access} reading={spaces === undefined && spacesError === undefined} canWrite={!awaiting}
+                key={`setup-${start}-${access}`} method="oauth" apiUrl={apiUrl} client={start === "other" ? undefined : client?.id} spaceId={target} spaces={spaces}
+                access={access} waiting={!settled} canWrite={!awaiting}
               />
             </>
           )}
@@ -311,7 +315,13 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             <p className="x-con-note">{t("connectAgent.unsupported", { name: localText(client.name, language) })}</p>
           )}
 
-          {!promptForSignIn && chosen === "oauth" && client !== undefined && <SignInStep client={client} apiUrl={apiUrl} />}
+          {!promptForSignIn && chosen === "oauth" && client !== undefined && (
+            <>
+              <section aria-label={s("step.access")}>{chooser}</section>
+              {settled && <p>{signInChoices(language, space?.name ?? target, access)}</p>}
+              <SignInStep client={client} apiUrl={apiUrl} />
+            </>
+          )}
           {signIn && !withKey && start !== "code" && <WaitForSignIn key={start} api={api} principalId={session.principal_id} spaces={spaces} onConnected={onIssued} onOpenAgent={onOpenAgent} />}
           {promptForSignIn && start === "other" && <UniversalMcp url={mcpAddress(apiUrl)} oauth />}
           {promptForSignIn && client !== undefined && <SignInStep client={client} apiUrl={apiUrl} />}
