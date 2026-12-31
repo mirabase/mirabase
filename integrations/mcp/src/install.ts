@@ -768,7 +768,8 @@ function antigravityStep(file: string, options: InstallOptions): InstallStep {
   const before = read(file);
   let root: unknown;
   try {
-    root = JSON.parse(before ?? "{}");
+    // An empty file is an empty configuration, as in `editJson`.
+    root = before === undefined || before.trim() === "" ? {} : JSON.parse(before);
   } catch {
     return manual("The configuration is not plain JSON. It was left unchanged.");
   }

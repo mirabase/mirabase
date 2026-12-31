@@ -72,6 +72,12 @@ test.each(["{", '{"mcpServers":[]}', '{"mcpServers":{"mirabase":{"headers":{"aut
   expect(read()).toBe(before);
 });
 
+test.each(["", "\n"])("an empty configuration file gets the entry", (before) => {
+  seed(before);
+  expect(install(env, options)[0]?.status).toBe("written");
+  expect(JSON.parse(read())).toEqual({ mcpServers: { mirabase: { serverUrl } } });
+});
+
 test("explicit lean setting and project location stay independent of home", () => {
   install(env, { ...options, tools: "lean", project: true });
   const project = join(env.cwd, ".agents", "mcp_config.json");

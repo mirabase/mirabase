@@ -218,8 +218,7 @@ export function developerMcpPaths(features: Pick<DeveloperMcpFeatures, "toolsets
 
 /**
  * Chooses the tool list for a request. `/mcp/lean` and `/mcp/full` go by path. On `/mcp` a static key always gets the
- * full list, and an OAuth connection gets the toolset fixed at authorization (`lean` by default). With toolsets off
- * there is only the full list.
+ * full list, and an OAuth connection gets the toolset of its grant. With toolsets off there is only the full list.
  */
 function toolsetFor(path: DeveloperMcpPath, auth: AuthContext, features: DeveloperMcpFeatures): "lean" | "full" {
   if (features.toolsets !== true) return "full"

@@ -2,9 +2,10 @@
 // Mirabase legacy MCP HTTP+SSE → Streamable HTTP. Node.js 22+, no dependencies.
 // Explicit start only: set MIRABASE_MCP_URL and run node this-file.mjs --start.
 // Local clients must supply their own Bearer header on BOTH GET and POST.
+import { realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const CAP = 16 * 1024 * 1024
 const record = x => x !== null && typeof x === 'object' && !Array.isArray(x)
@@ -238,7 +239,12 @@ function listen(url) {
   })
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+// Compare real paths: Node resolves links (such as /tmp on macOS) for the module, not for argv.
+function launched() {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { return false }
+}
+
+if (launched()) {
   if (Number(process.versions.node.split('.')[0]) < 22 || process.argv.length !== 3 || process.argv[2] !== '--start') {
     process.stderr.write('Use Node.js 22+ and launch explicitly with --start.\n')
     process.exitCode = 1

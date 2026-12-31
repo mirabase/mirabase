@@ -4,6 +4,9 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer, request } from 'node:http'
 import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -178,4 +181,15 @@ test('only the Console toolsets are sent, preserving comma encoding and full ups
     assert.ok(seen.every(x=>x.path===path))
     conn.close()
   }
+})
+
+test('starts when a folder in its path is a link',async t=>{
+  const folder=mkdtempSync(join(tmpdir(),'mira-sse-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  symlinkSync(dirname(app),join(folder,'linked'),'junction')
+  // Without an address the bridge says what is missing. Silence would mean that it never started.
+  const env={...process.env}; delete env.MIRABASE_MCP_URL
+  const {err,code}=await start(env,[join(folder,'linked','mirabase-legacy-sse.mjs'),'--start']).closed
+  assert.equal(code,1)
+  assert.match(err,/MIRABASE_MCP_URL/)
 })

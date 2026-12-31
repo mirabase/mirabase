@@ -14,7 +14,7 @@ The quickest way for the tools on your computer is the installer. It asks which 
 npx @mirabase/mcp install
 ```
 
-The console’s **Connect agent** and **New API key** panels offer a setup prompt. Paste the prompt into your agent. It contains no credential. Approve access in your browser or enter the key in the local terminal when prompted. For an unlisted tool, choose **Other agents**. Checking access uses `mira.whoami` or `mira_list_spaces` and does not create files or memories.
+The console’s **Connect agent** and **New API key** panels offer a setup prompt. Paste the prompt into your agent. It contains no credential. Approve access in your browser or enter the key in the local terminal when prompted. For an unlisted MCP client, choose **Universal MCP**. For direct API or SDK access, choose **Other agents**. Checking access uses `mira.whoami` or `mira_list_spaces` and does not create files or memories.
 
 The prompt includes a [Mirabase skill](../integrations/mcp/skills/mirabase/SKILL.md) for Codex and Claude Code. Start a new session to load it. For shared project memory, each member uses their own connection and opts in for a project and Space. The agent can save a short summary of decisions, owners and next steps, subject to write access and review. Saving conversations requires separate consent.
 

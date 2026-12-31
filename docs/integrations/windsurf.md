@@ -65,7 +65,7 @@ Connect [Claude Code](claude-code.md), [Codex](codex.md) or [Cursor](cursor.md) 
 
 ## Questions
 
-**Which tools does the agent get?** After a sign-in at `/mcp`, six: search, read, save, forget, list Spaces and history. `/mcp/full` gives every tool. With an API key, `/mcp` already lists every tool the key may call.
+**Which tools does the agent get?** At `/mcp`, every tool the sign-in or the API key may use, named `mira.*`. `/mcp/lean` gives six: search, read, save, forget, list Spaces and history. An older sign-in at `/mcp` can still list the six short tools until you sign in again.
 
 **Can I keep Windsurf to one project's files?** Yes. Select only that Space when you approve the sign-in, or issue the key with `--space ext:<repository>`.
 

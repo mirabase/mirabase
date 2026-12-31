@@ -36,7 +36,7 @@ API、SDK、MCP 和这些文档中用到的术语。API 名称用 `code` 格式�
 | 任务（Job） | 对 Entry 的后台工作，例如解析、索引或提炼。`GET /v2/jobs/{job_id}` 返回它的状态。 |
 | 知识库（Knowledge base） | Mirabase 根据你的文件构建、用于检索的内容：带偏移的分块、嵌入（向量）、全文索引和摘要。它来自各个版本，并随版本变化而重建。 |
 | 知识条目（Knowledge item） | 从文档中提取的一条事实，并保留支持它的那句原文。属于可选的知识层（`MIRABASE_KNOWLEDGE_MAP`，自部署和 Mirabase Cloud 上都默认开启）。 |
-| 精简 MCP 端点（`/mcp/lean`） | 固定六个工具的 MCP 端点，供上下文余量很小的 Agent 使用，工具名很短，如 `mira_search`。在 Cloud 上登录后访问 `/mcp` 同样得到精简工具集；用 Key 访问 `/mcp` 则列出所有工具集，所以到达 `mira.*` 的方式不止 `/mcp/full` 一种。见 [MCP](../mcp.md#toolsets)。 |
+| 精简 MCP 端点（`/mcp/lean`） | 固定六个工具的 MCP 端点，供上下文余量很小的 Agent 使用，工具名很短，如 `mira_search`。用 Key 访问 `/mcp`，或在 Cloud 上新登录 `/mcp`，都会列出所有工具集（`mira.*`）；较早的登录可能仍是精简工具集，重新批准连接后更新。见 [MCP](../mcp.md#toolsets)。 |
 | 词法检索（Lexical search） | 在文本中匹配查询词的搜索，也叫全文检索。 |
 | LLM | 大语言模型。Mirabase 用它来生成回答、提炼记忆和写摘要。 |
 | Main | 一个 Space 当前的文件树，不属于任何分支。 |

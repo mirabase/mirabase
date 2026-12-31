@@ -62,7 +62,7 @@ Teammates on [Cursor](cursor.md), [Claude Code](claude-code.md) or [Codex](codex
 - **`${input:...}` for the key.** VS Code's Copilot sessions do not load a server whose key is asked for this way. Name a variable in `.mcp.json`, as above.
 - **VS Code 1.141 or older.** It does not fill in `${AGENT_KEY}` in `.mcp.json`. Use `.vscode/mcp.json`, with `servers` in place of `mcpServers` and `${env:AGENT_KEY}` in place of `${AGENT_KEY}`.
 - **A remote window (SSH, WSL, a dev container).** The agent runs on the remote machine: put `~/.copilot/mcp-config.json` and `AGENT_KEY` there.
-- **The short tool list with instructions for the full one.** After a sign-in, `/mcp` gives six tools (`mira_search`, `mira_save` and others). Use `/mcp/full` for the `mira.*` tools.
+- **The short tool list with instructions for the full one.** `/mcp/lean` gives six tools (`mira_search`, `mira_save` and others). Use `/mcp` for the `mira.*` tools. An older sign-in at `/mcp` can still list the six short tools until you sign in again.
 
 ## Questions
 
