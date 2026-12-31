@@ -106,7 +106,6 @@ export async function carriedFactMemories<M extends { readonly id: string; reado
   readonly hits: readonly CarriedHit[]
   /** Check current passages against their source windows. Do not apply to historical reads. */
   readonly checkWindows?: boolean
-  readonly onExcluded?: (chunkId: string, ids: ReadonlySet<string>) => void
   readonly read: (factIds: readonly string[]) => Promise<ReadonlyMap<string, M>>
 }): Promise<ReadonlyMap<string, M>> {
   if (input.hits.length === 0) return new Map()
@@ -139,10 +138,7 @@ export async function carriedFactMemories<M extends { readonly id: string; reado
   }
   if (input.checkWindows && chosen.size > 0) {
     const excluded = await excludedAttachments(input.engine, [...chosen].map(([chunkId, memory]) => ({ chunkId, factId: memory.id })))
-    for (const [chunkId, ids] of excluded) {
-      chosen.delete(chunkId)
-      input.onExcluded?.(chunkId, ids)
-    }
+    for (const chunkId of excluded.keys()) chosen.delete(chunkId)
   }
   return chosen
 }

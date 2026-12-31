@@ -64,6 +64,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   It also keeps the passage if a supporting quote crosses a chunk boundary, including when the next
   chunk joins paragraphs with a blank line. The same applies when rewritten line breaks make a quote
   appear only in the chunk text or more than once there.
+  A shared opening sentence no longer transfers a memory from a different chunk during context packing.
   The original passages remain available (#719).
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial

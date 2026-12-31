@@ -197,6 +197,32 @@ describe("knowledge items in the context pack", () => {
     }
   })
 
+  test("a shared opening sentence cannot put an approval on a passage with a different date", async () => {
+    const quote = "Ship March 3."
+    const statement = "Approved release: " + quote
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const memoryFacts = event.text.includes("Approved plan") ? [{
+          id: "release", kind: "decision", statement, polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [{ rawEventId: event.id, quote }],
+        }] : []
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    // The approved chunk starts with a sentence that occurs in the archive too.
+    const background = "Background for the release team with neutral observations.\n".repeat(118)
+    await write(at, "/decisions/release.md", "# Archived plan 📝\n\nShip March 7.\n\n" + background
+      + "\n# Approved plan ✅\n\n[Release:\n" + quote + "\n](/plan)")
+    const { items } = await pack(at, "Archived plan", { space_ids: [TREE_SPACE], budget_tokens: 8_000 })
+    const archive = items.find((item) => item.text.includes("Archived plan"))
+    expect(archive?.text).toContain("Ship March 7.")
+    expect(archive?.text).not.toContain(quote)
+    expect.soft(archive?.memory).toBeUndefined()
+    expect(items.find((item) => item.text.includes(quote))?.memory?.text).toBe(statement)
+  })
+
   test("after an edit a second quote in the approved plan cannot support the archive", async () => {
     const date = "The release is on Monday."
     const signoff = "The board signed off."

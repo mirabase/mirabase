@@ -1307,10 +1307,8 @@ async function finishContextPack(input: {
   const partial = input.partial || (plan.semantic && authorized.length > 0 && !rerankApplied && rerankerConfigured(engine.reranker))
   // The distilled memory each result chunk carries: the one whose projection was hit, or one the chunk itself carries
   // (`carried-facts.ts`).
-  const excludedFacts = new Map<string, ReadonlySet<string>>()
   const factMemories = request.factMemories === undefined ? undefined : await carriedFactMemories({
     engine, query: task, read: request.factMemories, checkWindows: request.asOf === undefined,
-    onExcluded: (chunkId, ids) => excludedFacts.set(chunkId, ids),
     hits: projected.map((hit) => ({ chunkId: hit.chunk_id, factId: hit.projection?.kind === "fact" ? hit.projection.fact_id : undefined })),
   })
   signal?.throwIfAborted()
@@ -1380,7 +1378,7 @@ async function finishContextPack(input: {
     floorRemoved: input.floorRemoved, selectedBy: input.selectedBy,
     ...(input.placeCertain === true ? { placeFillsSource: true } : {}),
     partial, ledger,
-    ...(factMemories === undefined ? {} : { factMemories, endedMemoryIds, excludedFacts }),
+    ...(factMemories === undefined ? {} : { factMemories, endedMemoryIds, requireCarriedChunk: request.asOf === undefined }),
     ...(knowledge.marks.size === 0 ? {} : { knowledgeMarks: knowledge.marks }),
     // Packs again without the per-entry share; off by default (`entry-share-lift.ts`). When off, the key is not passed
     // and packing is unchanged.
