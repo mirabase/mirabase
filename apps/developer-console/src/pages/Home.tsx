@@ -36,6 +36,7 @@ import { askNewSpace } from "../shell/new-space.ts"
 import { askUpload, queueUpload, useUploadQueue } from "../shell/upload-store.ts"
 import { useSpaces } from "../space-store.ts"
 import { useVisit } from "../visit.ts"
+import { decisionWord } from "../x/decision.ts"
 import { followLink, spaceHref, useAddress } from "../x/open.ts"
 import { PageBar } from "../x/PageBar.tsx"
 import type { PageProps } from "../x/types.ts"
@@ -140,12 +141,12 @@ function Note({ last }: { readonly last: string }) {
   const s = useStrings(HOME_STRINGS)
   const paused = useLivePaused()
   const waiting = [...useHeldIds()][0]
-  const verb = useSettled().get(waiting ?? "")?.verb
+  const word = decisionWord(useSettled().get(waiting ?? ""))
   const held = waiting === undefined ? undefined : heldNow()
   if (held === undefined) return <span className="x-home-bar-note" data-testid="home-bar-note">{paused ? s("home.paused") : last}</span>
   return (
     <span className="x-home-bar-note" data-testid="home-bar-note" data-phone="true">
-      {verb === "confirm" ? t("x.status.confirmed") : verb === "reject" ? t("status.rejected") : verb === "correct" ? s("home.corrected") : held.label}
+      {word === undefined ? held.label : t(word)}
       <button type="button" className="x-link" onClick={() => { undoHeld(held.id) }}>{t("x.undo")}</button>
     </span>
   )

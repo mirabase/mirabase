@@ -119,6 +119,8 @@ export type NoticeInput = {
   /** `bad` stays until closed and names the next step. */
   readonly tone?: "ok" | "bad"
   readonly undo?: () => void
+  /** The button that resolves it (`Open`), for a notice that is about something elsewhere. */
+  readonly action?: { readonly label: string; readonly run: () => void }
   /** A notice with the id of the one shown replaces it in place. */
   readonly id?: string
 }
@@ -127,7 +129,7 @@ export type NoticeInput = {
 export type Held = {
   /** `<kind>:<record id>`, or any id of the caller's for a batch. */
   readonly id: string
-  /** What the row says while the call is held (`Confirmed`). */
+  /** The name of the decision, for a notice (`Confirm`). */
   readonly label: string
   /** The record ids of a batch; `[record id]` of `id` when absent. */
   readonly ids?: readonly string[]
@@ -135,10 +137,13 @@ export type Held = {
   readonly verb?: string
   /** The new text of a held correction: the record shows it, so a typing mistake is seen while Undo is offered. */
   readonly newText?: string
-  /** Sends the call. `keepalive` is set when the page is going away: the request must outlive it. */
-  readonly send: (how?: { readonly keepalive: boolean }) => Promise<void>
-  /** Called when `send` fails; without it the frame shows a notice with the reason. */
-  readonly failed?: (error: unknown) => void
+  /**
+   * Sends the call. `keepalive` is set when the page is going away: the request must outlive it. A batch tells
+   * `answered` each record the server has settled, so that a run that stops part-way says which were done.
+   */
+  readonly send: (how?: { readonly keepalive: boolean }, answered?: (id: string) => void) => Promise<void>
+  /** Called when `send` fails, with the records settled before that; without it the frame shows a notice with the reason. */
+  readonly failed?: (error: unknown, answered: readonly string[]) => void
 }
 
 /** What a verb's `run` is given. */
@@ -160,4 +165,6 @@ export type VerbContext = {
    * the calls of a batch all at once (`forEachItem` of `x/registry.ts`): nothing after an `await` runs any more.
    */
   readonly keepalive?: boolean
+  /** A held call of several records tells here each one the server has settled (`Held.send`). */
+  readonly answered?: (id: string) => void
 }

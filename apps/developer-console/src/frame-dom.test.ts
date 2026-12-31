@@ -523,23 +523,37 @@ const confirmOf = (id: string, send: () => Promise<void> = async () => undefined
 test("a held decision is said to a screen reader with the key that takes it back; the same words twice are said twice", async () => {
   const host = await mount(1440)
   await act(async () => { held.hold(confirmOf("mem_1")) })
-  assert.match(text(live(host)), /^1 memory confirmed\. Undo with (⌘ Z|Ctrl Z)\.$/u)
+  assert.match(text(live(host)), /^Confirming 1 memory\. Undo with (⌘ Z|Ctrl Z)\.$/u)
   const before = live(host).firstElementChild
   await act(async () => { held.hold(confirmOf("mem_2")) })
-  assert.match(text(live(host)), /^1 memory confirmed\./u)
+  assert.match(text(live(host)), /^Confirming 1 memory\./u)
   assert.ok(live(host).firstElementChild !== before, "the live region changed, so it is heard")
   assert.equal(live(host).getAttribute("role"), "status")
   await act(async () => { held.undoHeld("mem_2") })
-  assert.equal(text(live(host)), "Undone.")
+  assert.equal(text(live(host)), "Undone. 1 memory confirmed.", "what was undone, and the one before it, which was sent")
   await act(async () => { held.hold({ ...confirmOf("bulk", undefined, ["a", "b", "c"]), verb: "reject" }) })
-  assert.match(text(live(host)), /^3 memories rejected\./u)
+  assert.match(text(live(host)), /^Rejecting 3 memories\./u)
   await act(async () => { held.undoHeld("a") })
   act(() => { root?.unmount() })
   root = undefined
   const zh = await mount(1440, {}, "zh")
   await act(async () => { held.hold({ ...confirmOf("mem_1"), verb: "reject" }) })
-  assert.match(text(live(zh)), /^已否决 1 条记忆。/u)
+  assert.match(text(live(zh)), /^正在否决 1 条记忆。/u)
   await act(async () => { held.undoHeld("mem_1") })
+})
+
+test("a decision is said as made only when the server has answered, and never when it failed", async () => {
+  const host = await mount(1440)
+  let answer: (() => void) | undefined
+  await act(async () => { held.hold(confirmOf("mem_1", () => new Promise<void>((resolve) => { answer = resolve }))) })
+  await act(async () => { void held.flushHeld() })
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20) }) })
+  assert.doesNotMatch(text(live(host)), /confirmed/u, "sent, and not answered")
+  await act(async () => { answer?.(); await new Promise((resolve) => { setTimeout(resolve, 20) }) })
+  assert.equal(text(live(host)), "1 memory confirmed.")
+  await act(async () => { held.hold(confirmOf("mem_2", () => Promise.reject(new Error("no")))) })
+  await act(async () => { await held.flushHeld() })
+  assert.doesNotMatch(text(live(host)), /confirmed/u)
 })
 
 test("the counts beside the pages are read again once the decisions were sent", async () => {

@@ -12,6 +12,7 @@ import { lifeStateOf } from "../../layers/memory-life.ts"
 import { undoHeld, type Settled } from "../../shell/held.ts"
 import { sourceIds, type Memory } from "../../space-data.ts"
 import { ageText, formatDateTime, formatTimestamp } from "../../time.ts"
+import { decisionWord } from "../../x/decision.ts"
 import { List, type Column } from "../../x/List.tsx"
 import { fileName } from "../../x/paths.ts"
 import { SourceStamp } from "../../x/SourceStamp.tsx"
@@ -50,7 +51,7 @@ export function MemoryList(p: MemoryListProps) {
     if (found === undefined) return null
     return (
       <span className="x-mem-settled">
-        <span>{found.verb === "confirm" ? t("x.status.confirmed") : found.verb === "reject" ? t("status.rejected") : s("settled.corrected")}</span>
+        <span>{t(decisionWord(found) ?? "x.status.toReview")}</span>
         {found.state === "held" && <button type="button" className="x-link" tabIndex={-1} onClick={(event) => {
           // The button leaves with the decision: the keyboard stays on its row, not on the page.
           const row = event.currentTarget.closest<HTMLElement>("tr")

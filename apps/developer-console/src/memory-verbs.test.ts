@@ -160,7 +160,7 @@ test("a decision is held by the registry, with the ids it settles; a refused one
   assert.equal(held[0]?.verb, "reject")
   const error = await held[0]?.send().then(() => undefined, (caught: unknown) => caught)
   assert.ok(error instanceof Error)
-  held[0]?.failed?.(error)
+  held[0]?.failed?.(error, [])
   assert.match(notices.join("\n"), /^Could not reject\. /iu)
   assert.deepEqual(changes, [{ changed: ["a", "b"] }])
 })

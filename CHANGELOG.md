@@ -93,6 +93,12 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer depends on the Space owner or the person who forgot still existing or still being allowed to erase.
 - Forgetting a memory that dreaming had merged and then purging its entry no longer brings the merged fact back into
   effect.
+- Console: what you type is no longer lost. A correction, a new memory, a note and the text of a file stay in the tab
+  (`sessionStorage`, for the signed-in principal only) until they are saved or thrown away: after a refused save, a lost
+  connection, an ended session or a reload. When a memory or a file changed meanwhile, its text now stands beside yours.
+  Leaving unsaved text is asked about in one way everywhere, and the question names what is lost and where the move goes.
+- Console: a decision reads `Confirming` until the server has answered, then `Confirmed`. When a run of several stops
+  part-way, the notice says how many were done.
 - Console: long lists scroll with the mouse wheel and with a finger. The rows of the memory list below the first screen could
   only be reached with the keyboard.
 - Console: a file that somebody else changes while it is open no longer shows its earlier version as the current one.

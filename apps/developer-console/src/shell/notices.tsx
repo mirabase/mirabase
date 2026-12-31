@@ -4,10 +4,10 @@
  * that is held, with the key that takes it back: the 8 seconds of its Undo are only drawn in the row. The store is
  * `notice-store.ts`.
  */
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect, useRef, useSyncExternalStore } from "react"
 
 import { useI18n, useStrings } from "../i18n.ts"
-import { onDecision } from "./held.ts"
+import { onDecision, onSettled } from "./held.ts"
 import { announce, currentNotice, dismissNotice, liveSaid, pauseNotice, undoNotice, watchNotices, type Said } from "./notice-store.ts"
 import { isApplePlatform } from "./sidebar.ts"
 import { FRAME_STRINGS } from "./strings.ts"
@@ -23,11 +23,23 @@ export function Notices() {
   const s = useStrings(FRAME_STRINGS)
   const notice = useSyncExternalStore(watchNotices, currentNotice, none)
   const said = useSyncExternalStore(watchNotices, liveSaid, silent)
+  const undoneAt = useRef(0)
   useEffect(() => onDecision((held, state) => {
-    if (state === "undone") { announce(s("held.undone")); return }
+    if (state === "undone") { undoneAt.current = Date.now(); announce(s("held.undone")); return }
     const n = held.ids?.length ?? 1
     const key = isApplePlatform(navigator.platform, navigator.userAgent) ? "⌘ Z" : "Ctrl Z"
     announce(`${held.verb === "confirm" || held.verb === "reject" || held.verb === "correct" ? s(`held.${held.verb}`, { n }) : held.label} ${s("held.undoKey", { key })}`)
+  }), [s])
+  // Said as done only when the server has answered; what failed has a notice of its own.
+  useEffect(() => onSettled((calls) => {
+    if (calls.some((call) => call.state === "failed")) return
+    const verbs = (["confirm", "reject", "correct"] as const).flatMap((verb) => {
+      const n = calls.reduce((sum, call) => sum + (call.verb === verb ? call.ids.length : 0), 0)
+      return n === 0 ? [] : [s(`sent.${verb}`, { n })]
+    })
+    // An Undo can end the run it was made in: both are heard.
+    const undone = Date.now() - undoneAt.current < 1000 ? [s("held.undone")] : []
+    if (verbs.length > 0) announce([...undone, ...verbs].join(" "))
   }), [s])
   return (
     <div className="x-notices">
@@ -40,6 +52,7 @@ export function Notices() {
           onFocus={() => { pauseNotice(true) }} onBlur={() => { pauseNotice(false) }}
         >
           <span className="x-notice-text">{notice.text}</span>
+          {notice.action !== undefined && <button type="button" className="x-link" onClick={() => { dismissNotice(notice.id); notice.action?.run() }}>{notice.action.label}</button>}
           {notice.undo !== undefined && <button type="button" className="x-link" onClick={() => { undoNotice() }}>{t("x.undo")}</button>}
           <button type="button" className="x-icon-button" aria-label={t("common.close")} onClick={() => { dismissNotice(notice.id) }}><span aria-hidden="true">×</span></button>
         </div>
