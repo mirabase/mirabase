@@ -199,7 +199,7 @@ pnpm test:stack:down
 
 Some integration tests need `ffmpeg`, `ffprobe` or LibreOffice on `PATH`. Without them those cases are skipped with a reason, except in CI.
 
-For a sense of time: on GitHub's runners the unit tier takes 5 to 10 minutes and the engine integration tests 35 to 65 minutes, so a pull request's whole CI run takes 40 to 75 minutes. Most changes only need the rows of the table below that match the files you touched.
+For a sense of time: on GitHub's runners the unit tier takes 2 to 6 minutes and the engine integration tests 9 to 20 minutes, so a pull request's whole CI run takes 10 to 50 minutes. Most changes only need the rows of the table below that match the files you touched.
 
 To run one engine test file:
 

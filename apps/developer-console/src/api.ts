@@ -1147,13 +1147,16 @@ export function createApi(
      *
      * `history`: also the memories the default list leaves out (`HISTORY_LISTS`), one page of each. Only the Memory page
      * asks for them: each is a list query of its own on the server. One of them failing does not fail the snapshot.
+     *
+     * `files: false`: the memories alone, for a page that reads the files apart and must not wait for them.
      */
-    snapshot: async (spaceId: string, options: { readonly history?: boolean } = {}): Promise<Snapshot> => {
+    snapshot: async (spaceId: string, options: { readonly history?: boolean; readonly files?: boolean } = {}): Promise<Snapshot> => {
       const read = <K extends ListKind>(kind: K) => readBatch<ListItem<K>>((cursor) => json(pageQuery(listPath(kind, spaceId), cursor)), undefined, batchPages(kind))
       // A history list that fails is left out and named in `unread`: the lists that were read are still shown.
       const past = (kind: HistoryList) => read(kind).catch(() => undefined)
+      const files = <K extends "tree" | "entries">(kind: K): Promise<Batch<ListItem<K>>> => (options.files === false ? Promise.resolve({ items: [] }) : read(kind))
       const [tree, entries, memories, superseded, rejected] = await Promise.all([
-        read("tree"), read("entries"), read("memories"),
+        files("tree"), files("entries"), read("memories"),
         ...(options.history === true ? [past("superseded"), past("rejected")] as const : []),
       ])
       const more = {

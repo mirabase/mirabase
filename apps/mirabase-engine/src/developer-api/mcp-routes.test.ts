@@ -610,7 +610,40 @@ describe("file tools", () => {
     })
     expect(stale.content[0]?.text).toContain("next: reread_and_retry")
     const created = await tool("mira.files.write", { path: "/a.md", content: "x\n", create_only: true })
-    expect(created.structuredContent.error).toMatchObject({ code: "precondition_failed" })
+    // The envelope is the one of `/v2`; the text the model reads names the tool's own arguments.
+    expect(created.structuredContent.error).toMatchObject({ code: "precondition_failed", field: "If-None-Match", remediation: { action: "choose_another_path" } })
+    const text = created.content[0]?.text ?? ""
+    expect(text).toBe("A file already exists at this path, and create_only: true only creates new files. To update it, read it with mira.files.read, then write again without create_only and with if_match set to the version_id you read (on a branch, the etag of view meta). To keep it, choose another path (code: precondition_failed; retryable: false; field: create_only; next: reread_and_retry)")
+    // The advice works as written.
+    const read = await ok("mira.files.read", { path: "/a.md" })
+    expect(await ok("mira.files.write", { path: "/a.md", content: "x\n", if_match: read["version_id"] })).toMatchObject({ version_created: true })
+  })
+
+  test("preconditions: on a branch the create_only conflict is resolved with the etag of view meta, as its text says", async () => {
+    await ok("mira.branches.change", { action: "open", name: "draft" })
+    const draft = { path: "/b.md", branch: "draft" }
+    await ok("mira.files.write", { ...draft, content: "one\n" })
+    const conflict = await tool("mira.files.write", { ...draft, content: "two\n", create_only: true })
+    expect(conflict.content[0]?.text).toContain("(on a branch, the etag of view meta)")
+    const { etag } = await ok("mira.files.read", { ...draft, view: "meta" })
+    expect(etag).toEqual(expect.any(String))
+    await ok("mira.files.write", { ...draft, content: "two\n", if_match: etag })
+    expect(await ok("mira.files.read", draft)).toMatchObject({ text: "two\n" })
+  })
+
+  test("preconditions: every file tool names if_match and create_only in its text, never the headers", async () => {
+    await ok("mira.files.write", { path: "/a.md", content: "one\n" })
+    const texts = [
+      await tool("mira.files.write", { path: "/a.md", content: "x\n", if_match: "ver_gone" }),
+      await tool("mira.files.write", { path: "/a.md", content: "x\n", if_match: "ver_gone", create_only: true }),
+      await tool("mira.files.edit", { path: "/a.md", edits: [{ old_text: "one", new_text: "two" }], if_match: "ver_gone" }),
+      await tool("mira.files.delete", { path: "/a.md", if_match: "ver_gone" }),
+    ].map((result) => result.content[0]?.text ?? "")
+    for (const text of texts) {
+      expect(text).toMatch(/field: (?:if_match|create_only)/u)
+      expect(text).not.toMatch(/If-(?:None-)?Match/u)
+    }
+    expect(texts[1]).toContain("send if_match or create_only, not both")
   })
 
   test("the idempotency key is forwarded to `/v2`: the same key and arguments replay without another version", async () => {

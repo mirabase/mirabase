@@ -17,3 +17,9 @@
 *.odt binary
 *.ods binary
 *.odp binary
+
+# Written by a generator (schema/package.json `compile`, sdk/package.json `codegen`): GitHub folds them in a pull
+# request and leaves them out of the language statistics.
+schema/tsp-output/** linguist-generated=true
+sdk/src/developer/generated/** linguist-generated=true
+sdk-python/src/mirabase/_generated/** linguist-generated=true

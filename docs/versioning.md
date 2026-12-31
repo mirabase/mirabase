@@ -16,6 +16,8 @@ To hear about new versions: on GitHub, choose Watch, Custom, Releases on this re
 
 Not breaking: new operations, new optional request fields, new response fields, new error codes on new conditions, new enum values in fields documented as open. Clients should ignore what they do not know.
 
+A pull-request check compares the public API document (`schema/tsp-output/developer/openapi.public.yaml`) with the one on the base branch and fails when it finds a breaking change while "Breaking changes" under "Unreleased" in `CHANGELOG.md` is empty or says None. It sees only what the API document shows (removed operations or fields, changed types, new required fields and so on); it cannot catch a changed meaning.
+
 ## Deprecation
 
 From 1.0, a deprecated operation or field keeps working for at least 6 months after the release that deprecates it; before 1.0, for at least one minor release. Responses that use it will carry `Deprecation` and `Sunset` headers, and the changelog names the replacement. Nothing is deprecated yet, so no response carries these headers today.

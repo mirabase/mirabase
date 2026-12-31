@@ -5,6 +5,7 @@ import type { Capability } from "../../access/auth/index.js"
 import { runWithPublishedFilesOnly } from "../../access/auth/internal-request-context.js"
 import type { CloudApiLanes } from "../lanes.js"
 import { developerMcpTool, DEVELOPER_MCP_TOOLS, type DeveloperMcpToolName, type DeveloperToolContext } from "./developer-tools.js"
+import { argumentProblems, type GivenArguments } from "./argument-errors.js"
 import { developerToolInvalidParams } from "./developer-bridge.js"
 import { rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse, type McpProtocolFeatures } from "./protocol.js"
 
@@ -52,11 +53,9 @@ export type KnowledgeRepoTool = {
 
 const READ_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
 
-function invalidParams(id: JsonRpcId, tool: string, error: z.ZodError, protocol: McpProtocolFeatures): JsonRpcResponse {
-  if (protocol.inputErrorsAsToolResults) return developerToolInvalidParams(id, tool, error)
-  const issue = error.issues[0]
-  const field = issue === undefined || issue.path.length === 0 ? undefined : issue.path.join(".")
-  const reason = issue?.message ?? "invalid input"
+function invalidParams(id: JsonRpcId, tool: string, error: z.ZodError, protocol: McpProtocolFeatures, given: GivenArguments): JsonRpcResponse {
+  if (protocol.inputErrorsAsToolResults) return developerToolInvalidParams(id, tool, error, given)
+  const { field, reason } = argumentProblems(error, given)
   return rpcError(id, { code: -32_602, message: `Invalid params: ${field === undefined ? "" : `${field}: `}${reason}`, data: { tool, ...(field === undefined ? {} : { field }), reason } })
 }
 
@@ -96,7 +95,7 @@ function publicTool<Schema extends z.ZodType>(spec: PublicToolSpec<Schema>): Kno
     }),
     call: async (context, input, protocol, repo, lanes) => {
       const parsed = spec.input.safeParse(input)
-      if (!parsed.success) return invalidParams(context.id, spec.name, parsed.error, protocol)
+      if (!parsed.success) return invalidParams(context.id, spec.name, parsed.error, protocol, { schema: spec.input, input })
       const delegate = developerMcpTool(spec.delegate, lanes)
       if (delegate === undefined) return rpcError(context.id, { code: -32_601, message: `Unknown tool: ${spec.name}` })
       const response = await runWithPublishedFilesOnly(() => delegate.call(context, spec.args(parsed.data, repo), protocol))
