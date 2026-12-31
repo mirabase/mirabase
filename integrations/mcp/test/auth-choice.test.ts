@@ -657,7 +657,7 @@ describe("the conversation", () => {
   test("host numbers are checked, and a dry run writes nothing", async () => {
     const terminal = scripted(["9", "3,4", ""]);
     expect(await interactiveInstall({ environment, options: { dryRun: true }, prompter: terminal.prompter, runner: fakeRunner().runner })).toBe(0);
-    expect(terminal.text()).toContain("Enter numbers from 1 to 7");
+    expect(terminal.text()).toContain("Enter numbers from 1 to 8");
     expect(terminal.text()).toContain("Dry run: nothing was written.");
     expect(existsSync(file(".cursor"))).toBe(false);
   });

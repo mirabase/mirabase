@@ -25,6 +25,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Connect agent now offers Streamable HTTP setup for unlisted clients, local stdio options and a separate
+  API key form. The installer supports Antigravity browser sign-in and can print manual setup without editing files.
+  A missing target Space requires a new selection before the console issues a key.
+
 - The console can copy setup instructions for one agent without copying an API key. Connection checks use the
   read-only identity endpoint. Members can opt in to saving decisions for a specific project and Space.
 - The MCP installer adds a Mirabase skill for Codex and Claude Code. It preserves existing skills and supports

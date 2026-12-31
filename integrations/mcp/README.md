@@ -34,6 +34,24 @@ Start a fresh session after signing in and ask “Which Mirabase Spaces can you 
 without writing anything. To remove a skill this installer added, delete just the listed `SKILL.md` and its directory
 if empty. The MCP connection stays in place.
 
+### Other MCP clients
+
+For Streamable HTTP, add `https://api.mirabase.io/mcp` with browser sign-in or an agent key in the client's secure bearer header. For a stdio-only client, see the [manual setup guide](../../docs/mcp.md#other-mcp-clients).
+
+After building this checkout, run `node integrations/mcp/dist/cli.js install --host generic` from the repository root. This prints instructions without looking for clients, reading keys, sending requests or changing files. Add `--auth oauth` or `--auth key` to see just that method. For self-hosting use `--auth key --api-url http://127.0.0.1:4379` or supply a complete endpoint with `--url`. An unrecognized host prints the manual steps and returns a nonzero exit code.
+
+### Google Antigravity
+
+To sign in with Mirabase Cloud today, add `https://api.mirabase.io/mcp` as a custom MCP server. Choose **Automatic** and then **Authenticate**. When editing JSON directly, use [Google's `serverUrl` field](https://antigravity.google/docs/mcp/).
+
+After building this checkout, run this command from the repository root.
+
+```sh
+node integrations/mcp/dist/cli.js install --host antigravity --auth oauth --yes --keep-existing
+```
+
+Select Antigravity explicitly. The installer leaves it out of automatic detection because Gemini uses the same home directory. It writes a browser sign-in entry to `~/.gemini/config/mcp_config.json`, or to `.agents/mcp_config.json` with `--project`. No key is written. The default address is `/mcp`. Existing browser sign-ins on `/mcp` and `/mcp/full` keep their original address. Use `--tools lean` for the smaller tool set. For conflicting sign-in settings follow the manual steps in the [connection guide](../../docs/mcp.md#google-antigravity).
+
 ### Project memory for a team
 
 Each member connects with their own account and chooses one Space. Ask the agent to enable project memory

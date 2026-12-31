@@ -25,8 +25,9 @@ The prompt includes a [Mirabase skill](../integrations/mcp/skills/mirabase/SKILL
 | Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header 'Authorization: Bearer ${AGENT_KEY}'`, after exporting the agent key as `AGENT_KEY` (see [Give the agent its own key](#give-the-agent-its-own-key)) | `--scope user`, or it exists only in the current project |
 | Cursor (now Grok Build), VS Code | One-click: [Cursor](https://cursor.com/en/install-mcp?name=mirabase&config=eyJ1cmwiOiJodHRwczovL2FwaS5taXJhYmFzZS5pby9tY3AifQ==), [VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.mirabase.io%2Fmcp%22%7D) | An entry that names the key's variable: [Cursor](#cursor), [VS Code](#vs-code) | Keep your other servers when you edit the file by hand |
 | Codex | `codex mcp add mirabase --url https://api.mirabase.io/mcp`; Codex opens the sign-in page. With an agent key, add `--bearer-token-env-var AGENT_KEY` | `codex mcp add` with the agent key (not the root key) exported as `AGENT_KEY` | With a key, start Codex from a shell where `AGENT_KEY` is exported |
-| OpenCode | Add `https://api.mirabase.io/mcp` (or `/mcp/full` for `mira.*`) under `mcp.servers` in `opencode.jsonc`, then `opencode mcp auth mirabase` | An entry with `"oauth": false` and `Authorization: Bearer {env:AGENT_KEY}` ([OpenCode](#opencode)) | Start OpenCode from a shell where `AGENT_KEY` is exported |
-| Anything else | The address `https://api.mirabase.io/mcp` | The address and the header | A client that speaks MCP over HTTP |
+| OpenCode | Add `https://api.mirabase.io/mcp` under `mcp.servers` in `opencode.jsonc`, then `opencode mcp auth mirabase` | An entry with `"oauth": false` and `Authorization: Bearer {env:AGENT_KEY}` ([OpenCode](#opencode)) | Start OpenCode from a shell where `AGENT_KEY` is exported |
+| [Google Antigravity](#google-antigravity) | Add `https://api.mirabase.io/mcp` with Automatic OAuth and choose Authenticate | Use a trusted stdio adapter with the agent key in its process environment | Use `serverUrl` for remote servers |
+| [Other MCP clients](#other-mcp-clients) | `https://api.mirabase.io/mcp` with browser sign-in | The server address and a secure bearer header | Streamable HTTP or a local stdio bridge |
 
 The menus of each tool change; the sections below have the details and the current wording. A shorter page for each client on your computer has the steps, a check and the common mistakes: [Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md), [Cursor](integrations/cursor.md), [VS Code](integrations/vscode.md), [Devin Desktop, formerly Windsurf](integrations/windsurf.md), [Claude Desktop](integrations/claude-desktop.md), [Gemini CLI](integrations/gemini-cli.md) and [DeepSeek Harness](integrations/deepseek-harness.md).
 
@@ -263,7 +264,7 @@ In the local console the page also lists, under **Found on this computer**, the 
 With an API key, each client needs two things: the server's address and the agent's key. On Mirabase Cloud, a client that can sign in needs only the address ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud)). Run the commands in the shell where you created `AGENT_KEY` above (or loaded `agent.env`), which also has `MIRABASE_API_URL`: `http://127.0.0.1:4010` for the starter, the one-machine Compose stack and any server run from the image; `http://127.0.0.1:4379` for the source stack. Do not give a long-lived client the root key: it can do everything, including issuing keys.
 
 - **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).
-- **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. A client that [signs in](#sign-in-on-mirabase-cloud) at `/mcp` gets the lean set instead; it needs `/mcp/full` for the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
+- **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. New [Cloud sign-ins](#sign-in-on-mirabase-cloud) at `/mcp` and `/mcp/full` also get the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
 - **More clients.** [integrations/mcp](../integrations/mcp/README.md) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI, goose, Cline and Zed. OpenCode reads `mcp.servers` in `opencode.jsonc` ([OpenCode](#opencode)). Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
 
 ### Claude Code
@@ -418,7 +419,7 @@ OpenCode reads MCP servers under `mcp.servers` in `opencode.jsonc` (or `opencode
 
 No key is written to the file. `/mcp` with a key gives every tool (`mira.*`); `/mcp/lean` is the six-tool set (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`).
 
-**Mirabase Cloud (OAuth sign-in).** Leave out `oauth` and `headers`, then run `opencode mcp auth mirabase` and approve the connection in the Mirabase console. As of 2026-12-26, Mirabase Cloud sign-in from OpenCode has not been tested end to end. As described in [Tool names](#connect-a-client), a client that signs in at `/mcp` gets the lean tool set, so use `https://api.mirabase.io/mcp/full` when you want the `mira.*` tools:
+**Mirabase Cloud (OAuth sign-in).** Leave out `oauth` and `headers`, then run `opencode mcp auth mirabase` and approve the connection in the Mirabase console. As of 2026-12-26, Mirabase Cloud sign-in from OpenCode has not been tested end to end. New sign-ins at `/mcp` and `/mcp/full` both offer the `mira.*` tools. An existing connection can keep its original address.
 
 ```jsonc
 {
@@ -502,28 +503,58 @@ project only); merge this entry into that file, keeping your other settings and 
 
 `httpUrl` is Gemini CLI's field for a streamable HTTP server, and it expands `$AGENT_KEY` in the header, so the
 file names the variable and never holds the key. Restart Gemini CLI and run `/mcp` inside it to check the
-connection: it lists the Mirabase tools when the server is connected. Gemini CLI connects MCP servers, from either file, only in a trusted folder (it asks the first time you start it in a folder), and reads the project `.gemini/settings.json` only there. On Mirabase Cloud, Gemini CLI can also sign in with OAuth: use the address `https://api.mirabase.io/mcp` with `"oauth": { "enabled": true }` and no header, or run `/mcp auth mirabase` inside Gemini CLI and approve in the Mirabase console. A client that signs in at `/mcp` gets the lean tool set; the `mira.*` tools need `https://api.mirabase.io/mcp/full`. See
+connection: it lists the Mirabase tools when the server is connected. Gemini CLI connects MCP servers, from either file, only in a trusted folder (it asks the first time you start it in a folder), and reads the project `.gemini/settings.json` only there. On Mirabase Cloud, Gemini CLI can also sign in with OAuth: use the address `https://api.mirabase.io/mcp` with `"oauth": { "enabled": true }` and no header, or run `/mcp auth mirabase` inside Gemini CLI and approve in the Mirabase console. New sign-ins at `/mcp` get the `mira.*` tools. Use `/mcp/lean` for six simpler tools. See
 [Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud) and the
 [Gemini CLI guide](../integrations/mcp/hosts/gemini-cli/README.md).
 
-Free, Google AI Pro and Google AI Ultra accounts moved from Gemini CLI to Antigravity CLI (`agy`) on 18 June 2026
-([Google's note](https://github.com/google-gemini/gemini-cli#readme)). We tried both `agy mcp add` commands below with
-version 1.6.2, but not the sign-in.
+### Other MCP clients
 
-- **Mirabase Cloud.** Run `agy mcp add mirabase https://api.mirabase.io/mcp`, start `agy`, run `/mcp`, select `mirabase`,
-  choose Authenticate, and paste the code from the browser
-  ([Google's documentation](https://antigravity.google/docs/mcp)).
-- **A self-hosted engine.** In a shell where `AGENT_KEY` is exported, run:
+Add a server named `mirabase`, select **Streamable HTTP** and enter `https://api.mirabase.io/mcp`. Choose one way to connect.
 
-  ```bash
-  agy mcp add --header "Authorization: Bearer $AGENT_KEY" mirabase http://127.0.0.1:4010/mcp
-  chmod 600 ~/.gemini/config/mcp_config.json
-  ```
+- **Browser sign-in on Mirabase Cloud.** Leave the headers empty, choose OAuth or Automatic, then authenticate in your browser. Check the requested Spaces and permissions before approving.
+- **Agent API key on Cloud or a self-hosted engine.** In the client's secure header settings, set `Authorization` to `Bearer <agent API key>`. Replace the placeholder with a scoped agent key. Keep it out of the URL and shared configuration files.
 
-  Your shell fills in the key, and the first command writes it into `~/.gemini/config/mcp_config.json` in plain text;
-  the second makes that file readable only by you. Antigravity CLI does not fill in a variable in `headers`: it sends
-  `$AGENT_KEY`, `${AGENT_KEY}` and `${env:AGENT_KEY}` as they are written. It also reads `.agents/mcp_config.json` in a
-  repository: never put the key into that file.
+After building this checkout, run either command from the repository root to print the steps for your endpoint.
+
+```sh
+node integrations/mcp/dist/cli.js install --host generic --auth oauth
+node integrations/mcp/dist/cli.js install --host generic --auth key --api-url http://127.0.0.1:4379
+```
+
+Use `--url` for a complete MCP endpoint or `--api-url` for a server base. The default manual endpoint is `/mcp`. Choose `--tools lean` for fewer tools. Manual mode skips client detection, key reads and network requests. It leaves your files untouched. An unknown host prints these instructions and exits with an error. If automatic detection finds no clients, the installer also shows the manual steps.
+
+For **stdio-only clients**, enter the command and its arguments in separate fields.
+
+- **Browser sign-in.** If you trust the third-party [mcp-remote](https://www.npmjs.com/package/mcp-remote) bridge, use command `npx` with arguments `["-y", "mcp-remote@0.16.6", "https://api.mirabase.io/mcp", "--transport", "http-only"]`. It caches authorization on this computer. Use the same complete URL on subsequent sign-ins.
+- **Agent API key.** With the [standalone Mirabase adapter](../apps/developer-console/src/pages/agents/mirabase-stdio.mjs) and Node.js 22 or newer, use command `node` with one argument, `/absolute/path/mirabase-stdio.mjs`. Set `MIRABASE_MCP_URL` to the complete endpoint and supply `MIRABASE_AGENT_AUTH` as a launcher secret containing the raw key without `Bearer`. The installer does not download this adapter.
+
+For a **legacy HTTP + SSE client** that supports secure headers on both requests, download the [local SSE adapter](../apps/developer-console/src/pages/agents/mirabase-legacy-sse.mjs). Set `MIRABASE_MCP_URL` to the trusted endpoint and run `node /absolute/path/mirabase-legacy-sse.mjs --start` with Node.js 22 or newer. Connect the client to the loopback `/sse` address it prints. Configure the same bearer credential in the client for GET and POST. The adapter listens only on 127.0.0.1 and chooses a new port at startup. Stop it with Ctrl+C. Clients restricted to browser cross-origin requests cannot use this adapter.
+
+Reload the client and check `mira.whoami` and the visible Spaces, or `mira_list_spaces` on the lean endpoint. Check the requested Space ID before writing. A saved entry alone does not verify access.
+
+### Google Antigravity
+
+For Mirabase Cloud, add a custom MCP server with the URL `https://api.mirabase.io/mcp`. Leave the OAuth client on **Automatic**. In **MCP Servers**, select **Authenticate** next to Mirabase, then approve the Spaces and permissions in your browser. In the CLI, open `/mcp` to find the server. Once connected, ask which Spaces the agent can read.
+
+For the local app, IDE and CLI, you can also merge this entry into `~/.gemini/config/mcp_config.json`. For just the current project use `.agents/mcp_config.json`. Keep the other entries under `mcpServers`.
+
+```json
+{
+  "mcpServers": {
+    "mirabase": { "serverUrl": "https://api.mirabase.io/mcp" }
+  }
+}
+```
+
+Antigravity uses Streamable HTTP. It accepts `serverUrl` or `url`. Gemini CLI's `httpUrl` and legacy `sseUrl` are unsupported. For browser sign-in, leave out `headers`, `authProviderType` and manual `oauth` credentials. If you already signed in at `/mcp/full`, keep that address. Changing the URL requires signing in again. See Google's [MCP configuration](https://antigravity.google/docs/mcp/) and [OAuth guide](https://antigravity.google/docs/build-mcp-servers/).
+
+The installer in this checkout supports explicit selection after building it with the [package instructions](../integrations/mcp/README.md#install-into-the-hosts-on-this-machine). Run this command from the repository root.
+
+```sh
+node integrations/mcp/dist/cli.js install --host antigravity --auth oauth --yes --keep-existing
+```
+
+The installer never puts an API key into an Antigravity file. Older clients send header placeholders literally. For an API-key connection using the standalone Mirabase stdio adapter, run `node /absolute/path/mirabase-stdio.mjs` with the agent key in `MIRABASE_AGENT_AUTH` and the full MCP endpoint in `MIRABASE_MCP_URL`. Supply both through the process environment. Keep keys out of project files.
 
 ### goose
 
@@ -639,7 +670,7 @@ Mirabase Cloud supports OAuth sign-in for MCP clients, so a client that implemen
 
 `npx @mirabase/mcp install --auth oauth` (or choosing *Sign in with OAuth* when it asks) writes the address into each client on your computer and says where each one starts the sign-in ([All clients on this machine](#all-clients-on-this-machine)).
 
-1. **Add the address.** `https://api.mirabase.io/mcp` (or `/mcp/lean`) gives the six simpler tools of the [lean set](#toolsets); `https://api.mirabase.io/mcp/full` gives every tool, named `mira.*`. A sign-in is valid only at the address it was made for: a client that signs in for `/mcp/lean` or `/mcp/full` must send that address as the OAuth `resource` parameter; a sign-in without `resource` is made for `/mcp`. Codex sends it on its own since version 0.136 (with an older one, use `/mcp`): do not set `oauth_resource` there, or the address is sent twice and the sign-in is refused. The installer of 0.11.5 to 0.11.8 wrote that line: delete it, or run the current installer again.
+1. **Add the address.** New connections at `https://api.mirabase.io/mcp` and `https://api.mirabase.io/mcp/full` get the full `mira.*` tool list. Use `https://api.mirabase.io/mcp/lean` for the [six simpler tools](#toolsets). Existing connections keep their original permissions and tool set. If an older `/mcp` connection only lists six tools, sign in again to request the full set. Tokens are bound to one address. The client should send that exact URL as the OAuth `resource` parameter. Without it, the server assumes `/mcp`. Codex 0.136 and later send it automatically. You can remove the redundant `oauth_resource` line that installer versions 0.11.5 to 0.11.8 wrote.
 2. **The client starts the sign-in.** Without a key the server answers `401` with a `WWW-Authenticate` header that points at its OAuth metadata; the client reads it and opens the sign-in page in your browser.
 3. **Sign in to the [console](https://console.mirabase.io) and approve.** The page shows the app's name (apps that Mirabase has not verified are marked as such), the address the app returns to, the tool set and your account. Choose the Spaces the app may use: selected Spaces (none is ticked until you pick one), or all Spaces, which also covers Spaces you create later. Then choose what it may do, from the four permissions below. Reading and searching is always granted. Saving is ticked when the app asks for it; the last two are ticked only for a verified app that asks for them. You can change the ticks, or limit the connection to read-only.
 
@@ -664,7 +695,7 @@ Hosted chat apps connect from their provider's servers, not from your machine. T
 
 **Claude (claude.ai).** Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), select Add, then "Add custom connector".
 
-- **Mirabase Cloud.** Enter the URL `https://api.mirabase.io/mcp` and select Continue. Keep the sign-in choice marked "Detected", with no key or header, and select Add, then Connect. Approve the connection in the Mirabase console. This address gives the six simpler tools, named with underscores (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); `https://api.mirabase.io/mcp/full` gives every tool.
+- **Mirabase Cloud.** Enter the URL `https://api.mirabase.io/mcp` and select Continue. Keep the sign-in choice marked "Detected", with no key or header, and select Add, then Connect. Approve the connection in the Mirabase console. New connections receive the full set. Choose `https://api.mirabase.io/mcp/lean` for the [six simpler tools](#toolsets).
 - **A self-hosted engine** (or Mirabase Cloud with a key). Enter your engine's `https` address followed by `/mcp/lean` (`https://api.mirabase.io/mcp/lean` for Mirabase Cloud): the same six tools. Choose the sign-in method "API key", sent as `Authorization: Bearer`, and paste the agent's key. If the dialog does not offer it, add the header yourself under "Other options", "Add extra header": `authorization`, with the value `Bearer <the agent's key>`, the word `Bearer ` included.
 
 Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) has the current dialog.
@@ -673,7 +704,7 @@ Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/
 - The Free plan allows one custom connector.
 - For a self-hosted engine behind a firewall, let in [Anthropic's outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses). On an Enterprise plan, an MCP tunnel reaches an engine on a private network; ask your Anthropic account team for access ([Anthropic's documentation](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/overview)).
 
-**ChatGPT.** It connects with OAuth sign-in or with no authentication, and cannot send an API key. To use Mirabase Cloud, open [chatgpt.com/plugins](https://chatgpt.com/plugins), select the plus button, then "Add custom MCP server". Enter the name `Mirabase`, enter `https://api.mirabase.io/mcp` (or `https://api.mirabase.io/mcp/full` for every tool) under Connection and choose OAuth. Select "I understand and want to continue", then "Create as a plugin", and approve the connection in the Mirabase console. Then install the plugin, start a new conversation, type `@` and choose Mirabase. On Business, Enterprise and Edu an admin decides who may add a server. ChatGPT cannot connect to a self-hosted engine, which accepts API keys only; there, use the REST API, an SDK, or a client that sends request headers.
+**ChatGPT.** It connects with OAuth sign-in or with no authentication, and cannot send an API key. To use Mirabase Cloud, open [chatgpt.com/plugins](https://chatgpt.com/plugins), select the plus button, then "Add custom MCP server". Enter the name `Mirabase`, enter `https://api.mirabase.io/mcp` under Connection and choose OAuth. Select "I understand and want to continue", then "Create as a plugin", and approve the connection in the Mirabase console. Then install the plugin, start a new conversation, type `@` and choose Mirabase. On Business, Enterprise and Edu an admin decides who may add a server. ChatGPT cannot connect to a self-hosted engine, which accepts API keys only; there, use the REST API, an SDK, or a client that sends request headers.
 
 ### All clients on this machine
 
@@ -870,7 +901,7 @@ Every tool definition is sent to the model with each tool listing, so list only 
 With no optional feature on, a deployment lists 33 tools to a root key; a key with fewer capabilities lists only the tools it may call. Four optional features add up to 7 more: dreaming, the background consolidation of memories (`MIRABASE_MEMORY_DREAMING=on`, adds `mira.memory.get`), memory linking (`MIRABASE_MEMORY_LINKING=on`, `mira.memory.related`), the profile (`MIRABASE_MEMORY_PROFILE=on`, `mira.profile.get`) and the knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, the four `mira.knowledge.*` tools). A self-hosted install turns on all four from the first start ([Optional layers](configuration.md#optional-layers)). An unknown toolset name is refused with `422 validation_error`.
 
 - **Without the parameter** every toolset is listed, unless the deployment sets `MIRABASE_MCP_DEFAULT_TOOLSETS` (for example `core,memory`), which then applies to `/mcp` for API keys.
-- **A connection that [signed in](#sign-in-on-mirabase-cloud)** (Mirabase Cloud) gets the tools of the address it signed in at: the lean set at `/mcp` and `/mcp/lean`, every toolset at `/mcp/full` (where `?toolsets=` still narrows the list).
+- **A connection that [signed in](#sign-in-on-mirabase-cloud)** (Mirabase Cloud) gets the tools of the address it signed in at: the lean set at `/mcp/lean` and all toolsets on new connections at `/mcp` and `/mcp/full`. Earlier lean grants at `/mcp` keep the lean set until you approve a new connection.
 - **`/mcp/full`** ignores that default and lists every toolset; `?toolsets=` still narrows it.
 - **A tool that is not listed is not available to your agent** unless it calls the server directly: agent hosts such as Claude Code and Codex call only the tools the server listed. The server still answers a call by name, and permissions do not depend on toolsets. The plugin's skills each name the toolsets they need. When a connection leaves toolsets out, the `instructions` the server returns from the MCP `initialize` call end with one line that names the toolsets left out, so the agent can tell the user which ones to add to `?toolsets=`.
 - **`/mcp/lean`** is a separate, fixed set of six simpler tools for agents with little context to spare (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`); `?toolsets=` does not change it.
