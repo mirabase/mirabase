@@ -156,7 +156,7 @@ export function caskVersion(text) {
 export function clonedVersions(html) {
   let text = ''
   let hidden = false
-  for (const piece of (html ?? '').split(/(<[^>]*>)/u)) {
+  for (const piece of (html ?? '').split(/(<[^<>]*>)/u)) {
     const tag = /^<(\/?)([a-z0-9]*)/iu.exec(piece)
     if (tag === null) text += hidden ? '' : piece
     else if (['script', 'style'].includes(tag[2].toLowerCase())) hidden = tag[1] === ''
