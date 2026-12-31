@@ -1,0 +1,48 @@
+name: API compatibility
+
+# docs/versioning.md promises that every breaking change of the public API is listed. This compares the API document of a
+# pull request with the one it starts from (scripts/quality/api-breaking-changes.mjs, which names the rules) and fails
+# when something breaks and CHANGELOG.md lists no breaking change under "Unreleased".
+#
+# Do not make this a required check: with the paths filter below it does not run on most pull requests, and GitHub would
+# wait for its result forever.
+
+on:
+  pull_request:
+    paths:
+      - schema/tsp-output/developer/openapi.public.yaml
+      - scripts/quality/api-breaking-changes.mjs
+      - scripts/quality/api-breaking-changes.test.mjs
+      - .github/workflows/api-compat.yml
+
+permissions:
+  contents: read
+
+jobs:
+  api-compat:
+    name: Public API stays compatible
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The merge of the pull request into its base, with the history that has the base commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: schema/package-lock.json
+      # The script reads YAML with the `yaml` package of schema/, which uses npm and is not part of the pnpm workspace.
+      - run: npm ci --prefix schema --ignore-scripts --no-audit --no-fund
+      # The lint job of ci.yml runs these too, without `yaml`, so it skips the one that reads the real document.
+      - name: Tests of the check
+        run: node --test scripts/quality/api-breaking-changes.test.mjs
+      - name: Compare the public API document with the base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          document=schema/tsp-output/developer/openapi.public.yaml
+          git show "$BASE:$document" > "$RUNNER_TEMP/base.yaml"
+          node scripts/quality/api-breaking-changes.mjs "$RUNNER_TEMP/base.yaml" "$document" --changelog CHANGELOG.md
