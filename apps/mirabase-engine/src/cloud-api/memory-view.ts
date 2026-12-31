@@ -1225,7 +1225,9 @@ async function accountProvenance(engine: Engine, auth: AuthContext, memoryId: st
     memory_id: memoryId,
     sources: entryIds.flatMap((entryId) => {
       const versionId = versions.get(entryId)
-      return versionId === undefined ? [] : [{ entry_id: entryId, version_id: versionId, quote: memory.source.quote }]
+      if (versionId === undefined) return []
+      // Only the immutable account capture owns the quote. Supporting documents are dependency pointers.
+      return [{ entry_id: entryId, version_id: versionId, ...(entryId === memory.entry_id ? { quote: memory.source.quote } : {}) }]
     }),
   }
 }
