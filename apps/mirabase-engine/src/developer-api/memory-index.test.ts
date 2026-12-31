@@ -4,6 +4,7 @@ import { countContextTokens } from "../adapters/context-tokenizer.js"
 import { factDigestSql } from "../dreaming/marks.js"
 import { MEMORY_FILE_NOTICE } from "../dreaming/memory-index.js"
 import { processUntilIdle } from "../ingest.js"
+import { statementKey, statementKeySql } from "../memory-model/statement-key.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import {
   DREAMING_ENV, dreamingFixtureOptions, factIdOf, ok, openDreamWorld, send, writeAndDistill, TREE_SPACE, TREE_TENANT,
@@ -246,6 +247,15 @@ describe("grouping and forget", () => {
     const groups = (await spaceMemories()).filter((memory) => memory.text === "做过：共同的一句")
     expect(groups).toHaveLength(2)
     for (const group of groups) expect(group.sources).toHaveLength(1)
+  })
+
+  test("statements that differ in a raised digit or a comma are two, and SQL and code read one key", async () => {
+    const statements = ["柳湾工厂每年生产 10⁶ 件零件", "柳湾工厂每年生产 106 件零件", "No, refunds are allowed", "No refunds are allowed", "柳湾工厂每年生产 １０６  件零件", "CO₂ x²  10⁻³"]
+    await writeAndDistill(world, "/notes/million.md", statements[0] as string, "百万的另一句")
+    await writeAndDistill(world, "/notes/hundred.md", statements[1] as string, "一百的另一句")
+    expect((await spaceMemories()).filter((memory) => /10⁶|106/u.test(memory.text)).map((memory) => [memory.text, memory.sources?.length]).toSorted()).toEqual([["做过：柳湾工厂每年生产 106 件零件", 1], ["做过：柳湾工厂每年生产 10⁶ 件零件", 1]])
+    const keys = (await fixture.admin.query<{ key: string }>(`SELECT ${statementKeySql("said")} AS key FROM unnest($1::text[]) WITH ORDINALITY AS row(said, at) ORDER BY at`, [statements])).rows
+    expect(keys.map((row) => row.key)).toEqual(statements.map(statementKey))
   })
 
   test("after forgetting a group its row disappears from the list and MEMORY.md", async () => {

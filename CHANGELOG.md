@@ -85,6 +85,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
+  are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was
   erased) is no longer reported as overdue forever (`memory.forgotten_retention_failed` with `not_found`, then
   `memory.forgotten_retention_overdue` on every run). After the retention the worker erases what the forget still hides
