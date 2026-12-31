@@ -188,13 +188,13 @@ A revoked key is refused with 401 from the next request on. `POST /v2/api-keys/{
 
 #### Show a key again
 
-To connect a second agent or a second machine with a key you already issued, show the key again instead of issuing a new one. The engine can do this only when `MIRABASE_API_KEY_SEAL_KEYS` is set: it then keeps a copy of each new key's token, encrypted with AES-256-GCM under that key ring and bound to the account and the key's id, next to the hash it checks requests against. `./scripts/self-host.sh up` and the starter (Compose quickstart and the all-in-one image) generate a ring on their first start; on Mirabase Cloud it is on.
+To connect a second agent or a second machine with a key you already issued, show the key again instead of issuing a new one. The engine can do this only when `MIRABASE_API_KEY_SEAL_KEYS` is set: it then keeps a copy of each new key's token, encrypted with AES-256-GCM under that key ring and bound to the account and the key's id, next to the hash it checks requests against. `./scripts/self-host.sh up` and the starter (Compose quickstart and the all-in-one image) generate a ring on their first start. Mirabase Cloud does not offer this: a key is shown once, when it is created, and a lost key is replaced with a new one.
 
 ```bash
 curl -fsS -X POST "$MIRABASE_API_URL/v2/api-keys/<key id>/reveal" -H "Authorization: Bearer $ROOT_KEY" | jq -r .token
 ```
 
-- Showing a key needs a person, not an agent. On Mirabase Cloud that is the console (Show key, on the key in Agents); a request made with an API key is refused. On a self-hosted engine without OIDC sign-in, it is the root key the bootstrap command or the starter printed, which `mirabase web` uses for its console. Keys issued through the API, such as the agents' keys the console creates, cannot show keys, whatever their capabilities: an agent can often rotate keys, but a rotation is visible and a reveal is not.
+- Showing a key needs a person, not an agent. On a self-hosted engine without OIDC sign-in, it is the root key the bootstrap command or the starter printed, which `mirabase web` uses for its console. Keys issued through the API, such as the agents' keys the console creates, cannot show keys, whatever their capabilities: an agent can often rotate keys, but a rotation is visible and a reveal is not.
 - The caller also needs the authority that rotating the key needs: `tenant_admin`, no Space restriction, and capabilities that include the key's. A key never shows a key that could do more than it can. MCP connections and delegated tokens cannot show keys.
 - Each call is recorded as the audit event `api_key.reveal` (`GET /v2/audit/events`). A principal can show keys 10 times an hour and an account 30 times an hour; beyond that the answer is `429 key_reveal_limit_reached` with `Retry-After`.
 - The response is `Cache-Control: private, no-store`. Treat the token as you would a new one.

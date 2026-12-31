@@ -297,7 +297,7 @@ The image has ffmpeg and poppler, which these commands use to decode images, spl
 Set `MIRABASE_DEVELOPER_API=on` and `MIRABASE_KNOWLEDGE_MAP=on` on both the API and the worker. Set
 `MIRABASE_KNOWLEDGE_ONTOLOGY` to the same mode on both and restart them.
 
-| Mode | Extract on processing | Offer entity cards to the context compiler |
+| Mode | Extract on processing | Offer entity cards to the Context Compiler |
 | --- | --- | --- |
 | `off` (default) | No | No |
 | `shadow` | Yes | No |

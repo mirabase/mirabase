@@ -1,7 +1,7 @@
 # Mirabase SDK for Python
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/sdks) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[API reference](https://mirabase.io/developers/api) · [Examples](https://github.com/mirabase/mirabase/tree/main/examples) · [Use cases](https://mirabase.io/use-cases) · [For agents and models](https://api.mirabase.io/llms.txt)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers/sdks), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[API reference](https://mirabase.io/developers/api), [Examples](https://github.com/mirabase/mirabase/tree/main/examples), [Use cases](https://mirabase.io/use-cases), [For agents and models](https://api.mirabase.io/llms.txt)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers

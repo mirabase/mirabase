@@ -1,7 +1,7 @@
 # @mirabase/langchain
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Examples with the SDKs and other frameworks](../../../examples/) · [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers/integrations), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[Examples with the SDKs and other frameworks](../../../examples/), [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers

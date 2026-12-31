@@ -1,7 +1,7 @@
 # @mirabase/mcp
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/agents) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Example: MCP setup and prompts](../../examples/mcp-setup/) · [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers/agents), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[Example: MCP setup and prompts](../../examples/mcp-setup/), [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
@@ -23,6 +23,9 @@ Status: `0.12.0`, released with the SDKs under the same version. Apache-2.0.
 ```sh
 npx @mirabase/mcp install          # Node.js 22 or newer
 ```
+
+> **Not released yet.** The skill and `--no-skills` below are not in 0.12.0, the published version. They come with the
+> next release, or [from this checkout](#other-mcp-clients) now.
 
 **Codex and Claude Code** also get a [Mirabase skill](skills/mirabase/SKILL.md) for checking the connection and using
 the tools in either mode. It is a Markdown file bundled with the installer. It adds no hooks or plugins. The plan
@@ -116,7 +119,7 @@ For Codex sessions in separate Git worktrees, see [Share a Space across Paradev 
 | `--write-key` | With `--auth key`, write the key in plain text to supported user configuration files. Claude Code and project files always use a variable. |
 | `--hosts a,b` | The applications to connect (`--host <name>` repeats). Default: the ones found. `devin-desktop` is another name for `windsurf`. |
 | `--keep-existing` | Keep an existing server entry. You can still install a missing skill. |
-| `--no-skills` | Skip the bundled skill for Codex and Claude Code. Leaves existing skills in place. |
+| `--no-skills` | (Next release.) Skip the bundled skill for Codex and Claude Code. Leaves existing skills in place. |
 | `--project` | Write project files and supported skills in the current directory only. |
 | `--yes` | Write without asking. Without a terminal, nothing is written unless it is given. |
 | `--dry-run` | Show the plan and write nothing. |

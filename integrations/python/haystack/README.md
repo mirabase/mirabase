@@ -1,6 +1,6 @@
 # mirabase-haystack
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#haystack) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase)
+[Website](https://mirabase.io), [Documentation](../../../docs/integrations/haystack.md), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
