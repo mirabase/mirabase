@@ -709,6 +709,35 @@ describe("property: within budget", () => {
 })
 
 describe("metering by the compact text (render: compact)", () => {
+  test("an archived copy cannot hide a knowledge item from another chunk", () => {
+    const quote = "Ship March 3."
+    const archive = "Ship March 7.\n\nPrevious release: " + quote
+    const content = archive + "\n\n# Approved plan\n\n" + quote
+    const source = hit("release", content)
+    const part = (chunk_id: string, text: string): ChunkHit => {
+      const charStart = content.lastIndexOf(text)
+      return { ...source, chunk_id, text, locator: {
+        modality: null, dom: null, region: null, page: null, startMs: null, endMs: null, charStart, charEnd: charStart + text.length,
+      } }
+    }
+    const memory = { id: "approved", kind: "decision", text: "Approved release: " + quote }
+    const raw = part("archive", archive)
+    const approved = part("approved", quote)
+    const pack = (hits: ChunkHit[], requireCarriedChunk = true) => assemble({
+      hits, task: quote, plan: plan({ metering: "compact", detail: "full" }), requireCarriedChunk,
+      factMemories: new Map([["approved", memory]]),
+      knowledgeMarks: new Map([["approved", { factId: memory.id, files: 1, independent: 1 }]]),
+    })
+    for (const hits of [[raw, approved], [approved, raw]]) {
+      const result = pack(hits)
+      expect(result.items.find((item) => item.text === archive)?.memory).toBeUndefined()
+      expect(result.items.find((item) => item.text === quote)).toMatchObject({ selected_by: "knowledge", memory })
+      expect(result.items).toHaveLength(2)
+      expect(result.tokens_used).toBe(countContextTokens(renderCompactContext(result)))
+    }
+    expect(pack([raw, approved], false).items).toHaveLength(1)
+  })
+
   test.each(["shadow", "off", "on"] as const)("a trimmed chunk cannot supply a memory through a shared opening (%s)", (itemOrigin) => {
     const approved = "Release notes. ✅ Approved March 3."
     const archive = "Release notes. Archived March 7."

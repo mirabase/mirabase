@@ -56,6 +56,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
+  with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
+  `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
+  batch before uploading any of its parts (rejecting out-of-range, unrequested, empty, conflicting or overlapping
+  entries with non-retryable `invalid_response`, and failing with `upload_incomplete` when a requested part is missing),
+  rejects empty or white-space-only `ETag` headers on part `PUT`s with `upload_part_no_etag`, and completes in ascending
+  part-number order.
 - Search, context and answer could attach an approved decision to an archived copy of its source sentence.
   The passage now loses the attachment when every live quote points to a different chunk,
   has a mismatched version or document hash, or is ambiguous.
@@ -66,14 +73,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   appear only in the chunk text or more than once there.
   A shared opening sentence no longer transfers a memory from a different chunk during context packing.
   This includes chunks that the token budget cuts entirely from a merged passage.
+  When a passage repeats the quote of a knowledge item from the same file version, the context pack
+  now keeps that item unless the passage already carries its decision.
   The original passages remain available (#719).
-- TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
-  with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
-  `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
-  batch before uploading any of its parts (rejecting out-of-range, unrequested, empty, conflicting or overlapping
-  entries with non-retryable `invalid_response`, and failing with `upload_incomplete` when a requested part is missing),
-  rejects empty or white-space-only `ETag` headers on part `PUT`s with `upload_part_no_etag`, and completes in ascending
-  part-number order.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
 - MCP: `mira_forget` no longer says that a forgotten account memory can be restored, since forgetting one erases it

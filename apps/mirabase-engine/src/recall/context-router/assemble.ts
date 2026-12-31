@@ -1345,7 +1345,7 @@ const MAX_CUT_POINTERS = 5
 function finishItems(
   input: Assembling, { split, freshItems }: Budgeting, ordered: readonly RoutedItem[], fits: (items: readonly RoutedItem[], source: ContextSource) => boolean,
 ): RoutedItem[] {
-  const unique = withoutRepeats(ordered).items
+  const unique = withoutRepeats(ordered, input.requireCarriedChunk).items
   const marked = input.plan.time === "current" ? markSuperseded(unique, input.task, needTerms(input.task), freshItems) : unique
   // A just-written text that had no room for more than a cut stays a pointer: calling it full would be untrue.
   if (input.plan.detail === "full") return renumbered(marked.map((item) => ({ ...item, detail: item.detail === "pointer" ? "pointer" as const : "full" as const })))

@@ -47,7 +47,7 @@ export function normalized(text: string): string {
  * reached twice, or a memory item restating the memory already attached to an earlier passage. The kept item gets a
  * `duplicate` flag naming the dropped entries, unless it already has one. Returns the kept items and how many went.
  */
-export function withoutRepeats(items: readonly RoutedItem[]): { readonly items: readonly RoutedItem[]; readonly dropped: number } {
+export function withoutRepeats(items: readonly RoutedItem[], requireCarriedChunk = false): { readonly items: readonly RoutedItem[]; readonly dropped: number } {
   const seen = new Map<string, number>()
   const kept: RoutedItem[] = []
   const attached = new Set(items.flatMap((item) => item.memory === undefined ? [] : [normalized(item.memory.text)]))
@@ -56,11 +56,18 @@ export function withoutRepeats(items: readonly RoutedItem[]): { readonly items: 
     const key = item[FRESH_SOURCE]?.key ?? normalized(item.text)
     if (key === "") { kept.push(item); continue }
     if (item.source === "memory" && attached.has(key)) { dropped += 1; continue }
-    // Contained in an earlier item of the same version: the same passage reached through two chunks.
-    const container = kept.findIndex((other) => other.entry_id === item.entry_id && other.version_id === item.version_id && normalized(other.text).includes(key))
-    const first = seen.get(key) ?? (container >= 0 ? container : undefined)
+    // A knowledge item may be just its quote. Another passage of the same version can repeat
+    // those words without carrying the decision. Keep the decision on its own passage.
+    const factId = requireCarriedChunk && item.selected_by === "knowledge" ? item.memory?.id : undefined
+    const sameVersion = (other: RoutedItem) => other.entry_id === item.entry_id && other.version_id === item.version_id
+    let first = seen.get(key)
+    if (first === undefined || (factId !== undefined && sameVersion(kept[first]!))) {
+      const container = kept.findIndex((other) => sameVersion(other) && (factId === undefined || other.memory?.id === factId)
+        && normalized(other.text).includes(key))
+      first = container >= 0 ? container : undefined
+    }
     if (first === undefined) {
-      seen.set(key, kept.length)
+      if (!seen.has(key)) seen.set(key, kept.length)
       kept.push(item)
       continue
     }
