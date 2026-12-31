@@ -643,7 +643,9 @@ export async function reconcileEntryMemoriesOnPublish(
   const before = await readEntryMemorySupport(engine.db, engine.tenant, input.entryId)
   if (ledger === undefined && before.length === 0) return
   const unchanged = ledger !== undefined && await versionContentHash(engine, input.versionId) === ledger.content_hash
-  await reanchorEntryProvenance(engine.db, engine.tenant, { entryId: input.entryId, versionId: input.versionId, unchanged })
+  await reanchorEntryProvenance(engine.db, engine.tenant, {
+    entryId: input.entryId, versionId: input.versionId, unchangedFrom: unchanged ? ledger.version_id : undefined,
+  })
   const suspended = before.filter((memory) => memory.memoryStatus !== null)
   if (suspended.length > 0) {
     const ids = suspended.map((memory) => memory.memoryId)

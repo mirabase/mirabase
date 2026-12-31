@@ -339,6 +339,41 @@ describe("file → memory sync matrix", () => {
     expect(await searchMemories(o, "Redis cache TTL")).not.toContain("The Redis cache TTL is 90 seconds.")
   }, 120_000)
 
+  test("a revert before the next distillation restores the byte spans of moved and removed quotes", async () => {
+    const o = await open()
+    const path = "/docs/plan.md"
+    const title = "# Café ☕\n\n"
+    const moved = "The office is in Zürich."
+    const removed = "The team uses 東京 time."
+    const first = await sync(o, path, `${title}${moved}\n${removed}\n`)
+    const anchors = async () => (await o.fixture.admin.query<{ byte_start: number | null; byte_end: number | null }>(
+      `SELECT memory_id, state, byte_start, byte_end, document_hash FROM memory_provenance
+        WHERE entry_id = $1 AND memory_kind = 'fact' ORDER BY memory_id`, [first.entry],
+    )).rows
+    const original = await anchors()
+    expect(original).toHaveLength(2)
+    const prefix = "# Updated instructions for Zürich\n\n"
+    const edit = await write(o, path, prefix + moved + "\n")
+    // Stop as soon as this edit publishes, while the ledger still describes the first version.
+    while (!(await provenanceVersions(o, first.entry)).includes(edit.version)) {
+      expect(await processOneJob(o.fixture.engine)).toBe(true)
+    }
+    expect(await anchors()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ state: "live", byte_start: Buffer.byteLength(prefix), byte_end: Buffer.byteLength(prefix + moved) }),
+      expect.objectContaining({ state: "stale", byte_start: null, byte_end: null }),
+    ]))
+    const restored = await ok(o, "POST", `/v2/spaces/${TREE_SPACE}/files/revert?path=${encodeURIComponent(path)}`, { version_id: first.version })
+    await processUntilIdle(o.fixture.engine)
+    expect(prompts).toHaveLength(1)
+    expect(await provenanceVersions(o, first.entry)).toEqual([restored["latest_version_id"]])
+    const reanchored = await anchors()
+    expect(reanchored).toEqual(original)
+    const bytes = Buffer.from((await ok(o, "GET", filePath(path, "&view=text")))["text"] as string)
+    expect(reanchored.map(({ byte_start, byte_end }) =>
+      byte_start === null || byte_end === null ? null : bytes.subarray(byte_start, byte_end).toString("utf8"),
+    )).toEqual(expect.arrayContaining([moved, removed]))
+  }, 120_000)
+
   test("rapid successive edits: only the last version is distilled, one current value", async () => {
     const o = await open()
     const { entry } = await sync(o, "/docs/plan.md", PLAN(300))

@@ -328,10 +328,10 @@ export async function writeAccountMemoryProvenance(
 const SUPPORTING = "('live', 'stale', 'trashed')"
 
 /**
- * A version of the entry became current. With unchanged text every row of the entry simply moves to the new version.
- * Otherwise each quote is looked up in the new text: found rows are `live` at their new position, the rest are `stale`
- * and wait for the next distillation, which replaces them atomically. Rows in the trash take part: a restore is a
- * publish of the same version.
+ * A version of the entry became current. If its text matches the ledger and the facts still point to the ledger
+ * version, their byte ranges carry over. Otherwise each quote is looked up again. A missing quote stays `stale`
+ * until the next distillation unless this is the text already distilled. Rows in the trash take part: a restore
+ * is a publish of the same version.
  *
  * The quote text is read from `facts.sources` (of the merged-in fact for an inherited row). A row whose quote is no
  * longer there is then looked up with the text of its observation (`observation_id`, core migration `x6-lineage`);
@@ -342,19 +342,29 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 export async function reanchorEntryProvenance(
   db: Queryable,
   tenant: string,
-  input: { readonly entryId: string; readonly versionId: string; readonly unchanged: boolean },
+  input: { readonly entryId: string; readonly versionId: string; readonly unchangedFrom: string | undefined },
 ): Promise<void> {
-  if (input.unchanged) {
-    await db.query(
-      `UPDATE memory_provenance
-          SET version_id = $3,
-              reason = CASE WHEN state = 'live' THEN reason ELSE 'reanchored' END,
-              state_changed_at = CASE WHEN state = 'live' THEN state_changed_at ELSE now() END,
-              state = 'live'
-        WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}`,
-      [tenant, input.entryId, input.versionId],
+  if (input.unchangedFrom !== undefined) {
+    // A quick revert matches the ledger, but a publish since that distillation may have moved or lost the quotes.
+    // Check the anchors in the same statement so an ordinary title edit still needs just one round trip.
+    const changed = await db.query(
+      `WITH changed AS (
+         SELECT 1 FROM memory_provenance
+          WHERE tenant = $1 AND entry_id = $2 AND memory_kind = 'fact' AND state IN ${SUPPORTING}
+            AND version_id IS DISTINCT FROM $4 LIMIT 1
+       ), carried AS (
+         UPDATE memory_provenance
+            SET version_id = $3,
+                reason = CASE WHEN state = 'live' THEN reason ELSE 'reanchored' END,
+                state_changed_at = CASE WHEN state = 'live' THEN state_changed_at ELSE now() END,
+                state = 'live'
+          WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}
+            AND (memory_kind <> 'fact' OR NOT EXISTS (SELECT 1 FROM changed))
+       )
+       SELECT 1 FROM changed`,
+      [tenant, input.entryId, input.versionId, input.unchangedFrom],
     )
-    return
+    if (changed.rows.length === 0) return
   }
   await db.query(
     `WITH doc AS (
@@ -421,11 +431,13 @@ export async function reanchorEntryProvenance(
         AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
     [tenant, input.entryId, input.versionId],
   )
-  // Account memories carry no quote to verify against an ordinary document: their rows only follow the entry.
+  // Account memories only follow the entry. On a return to the distilled text even a paraphrase with no exact
+  // span is supported again, as in confirmProvenance.
   await db.query(
     `UPDATE memory_provenance SET version_id = $3, state = 'live', reason = 'reanchored', state_changed_at = now()
-      WHERE tenant = $1 AND entry_id = $2 AND memory_kind = 'account' AND state = 'trashed'`,
-    [tenant, input.entryId, input.versionId],
+      WHERE tenant = $1 AND entry_id = $2
+        AND ((memory_kind = 'account' AND state = 'trashed') OR ($4 AND memory_kind = 'fact' AND state = 'stale'))`,
+    [tenant, input.entryId, input.versionId, input.unchangedFrom !== undefined],
   )
 }
 
