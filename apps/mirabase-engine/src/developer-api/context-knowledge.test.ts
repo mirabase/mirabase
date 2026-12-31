@@ -103,16 +103,23 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first"], ["Approved plan", "last"],
     ["Archived plan", "first"], ["Archived plan", "last"],
     ["Approved plan", "first with intervening edit"],
+    ["Archived plan", "last with reflow"],
+    ["Archived plan", "first with reflow"], ["Approved plan", "last with reflow"],
   ])("an approval follows its source when only the %s date changes (archive %s)", async (changed, order) => {
     const old = "Ship March 3."
     const approved = changed === "Approved plan" ? "Ship March 6." : old
     const archived = changed === "Archived plan" ? "Ship March 7." : old
-    const statement = (quote: string) => "Approved release: " + quote
+    // In the reflow cases the first section supplies the claim and the second gains a note.
+    const reflow = order.endsWith("with reflow")
+    const citeArchive = order === "first with reflow"
+    const cited = citeArchive ? archived : approved
+    const statement = (quote: string) => (citeArchive ? "Archived release: " : "Approved release: ") + quote
     const at = await open(ON, {
       configured: true,
       extractFacts: (prompt) => {
         const event = promptEvent(prompt)
-        const quote = /# Approved plan ✅\s+(Ship March [36]\.)/u.exec(event.text)?.[1]
+        const pattern = citeArchive ? /# Archived plan 📝\s+(Ship March [37]\.)/u : /# Approved plan ✅\s+(Ship March [36]\.)/u
+        const quote = pattern.exec(event.text)?.[1]
         const memoryFacts = quote === undefined ? [] : [{
           id: "release", kind: "decision", statement: statement(quote), polarity: "positive", modality: "stated", explicitness: "explicit",
           sources: [{ rawEventId: event.id, quote }],
@@ -125,11 +132,11 @@ describe("knowledge items in the context pack", () => {
     const plan = (archive: string, release: string) => {
       const a = `# Archived plan 📝\n\n${archive}`
       const b = `# Approved plan ✅\n\n${release}`
-      return (order === "last" ? [b, a] : [a, b]).join(`\n\n${background}\n`)
+      return (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
     }
     const path = "/decisions/release.md"
     const original = plan(old, old)
-    const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf("# Approved"))))
+    const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf(citeArchive ? "# Archived" : "# Approved"))))
     const entry = await write(at, path, original)
     const source = await at.fixture.admin.query(
       "SELECT byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
@@ -143,20 +150,20 @@ describe("knowledge items in the context pack", () => {
     const note = order === "first with intervening edit" ? "\n\nNotes." : ""
     const interim = note ? await client.write(path, original + note) : undefined
     if (interim) await publish()
-    const edit = await client.write(path, plan(archived, approved) + note)
+    const edit = await client.write(path, plan(archived, approved) + (reflow ? "\n\nReviewed today." : note))
     const check = async (stage: "published" | "distilled") => {
       const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
       expect(ledger.rows).toEqual([{ version_id: stage === "published" ? (interim ?? edit).previous_version_id : edit.version_id }])
-      const expected = stage === "published" && approved !== old ? undefined : statement(approved)
+      const expected = stage === "published" && cited !== old ? undefined : statement(cited)
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data.map((fact) => fact.text), stage).toEqual(expected === undefined ? [] : [expected])
       const version = { entry_id: entry, version_id: edit.version_id }
       const body = await pack(at, "Ship March 3", { space_ids: [TREE_SPACE], budget_tokens: 8_000 })
-      if (approved !== old) {
+      if (cited !== old) {
         expect.soft(body.items.map((item) => item.memory?.text), stage).not.toContain(statement(old))
         expect.soft(body.rendered?.text, stage).not.toContain(statement(old))
       }
-      for (const [query, date, memory] of [["Archived plan", archived, undefined], ["Approved plan", approved, expected]] as const) {
+      for (const [query, date, memory] of [["Archived plan", archived, citeArchive ? expected : undefined], ["Approved plan", approved, citeArchive ? undefined : expected]] as const) {
         // The dates now differ. A knowledge item can show just the date without its heading.
         const item = body.items.find((hit) => hit.text.includes(date))
         expect.soft(item, stage).toMatchObject(version)
@@ -178,6 +185,45 @@ describe("knowledge items in the context pack", () => {
     await check("published")
     await processUntilIdle(at.fixture.engine)
     await check("distilled")
+  })
+
+  test.each(["Archived", "Approved"])("editing %s keeps the other fact when both cite the same sentence", async (changed) => {
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const match = /# (Archived|Approved) plan (?:📝|✅)\s+(Ship March [367]\.)/u.exec(event.text)
+        const memoryFacts = match === null ? [] : [{
+          id: "release", kind: "decision", statement: `${match[1]} release: ${match[2]}`, polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [{ rawEventId: event.id, quote: match[2] }],
+        }]
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    const path = "/decisions/release.md"
+    const quote = "Ship March 3."
+    const archive = "# Archived plan 📝\n\n"
+    const background = Array.from({ length: 118 }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
+    const prefix = `${archive}${quote}\n\n${background}\n# Approved plan ✅\n\n`
+    const entry = await write(at, path, prefix + quote)
+    const source = await at.fixture.admin.query(
+      `SELECT f.statement, p.byte_start, p.span_method FROM memory_provenance p
+         JOIN facts f ON f.tenant = p.tenant AND f.id = p.memory_id
+        WHERE p.entry_id = $1 AND p.memory_kind = 'fact' ORDER BY p.byte_start`, [entry],
+    )
+    expect.soft(source.rows).toEqual([
+      { statement: `Archived release: ${quote}`, byte_start: Buffer.byteLength(archive), span_method: "window" },
+      { statement: `Approved release: ${quote}`, byte_start: Buffer.byteLength(prefix), span_method: "window" },
+    ])
+
+    const archiveChanged = changed === "Archived"
+    const content = archiveChanged ? prefix.replace(quote, "Ship March 7.") + quote : prefix + "Ship March 6."
+    const edit = await fileClient(at.app, () => at.admin.token).write(path, content + "\n\nReviewed today.")
+    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+    const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
+    expect(ledger.rows).toEqual([{ version_id: edit.previous_version_id }])
+    const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
+    expect(listed.data.map((fact) => fact.text)).toEqual([`${archiveChanged ? "Approved" : "Archived"} release: ${quote}`])
   })
 
   test("on: the passage becomes the fact's quote, cited by the same entry and version, with the statement and source counts", async () => {

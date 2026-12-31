@@ -191,6 +191,7 @@ export async function syncFactProvenance(
  * window it came from instead of at its first occurrence (`span_method = 'window'`).
  */
 export type ProvenanceAnchor = {
+  readonly factId: string
   readonly entryId: string
   /** The version whose document the window was cut from; the anchor is used only for rows at that version. */
   readonly versionId: string
@@ -237,7 +238,7 @@ export async function anchorFactProvenance(
   const windows = new Map<string, ProvenanceAnchor>()
   for (const anchor of anchors) {
     if (anchor.quote === "" || !(anchor.end > anchor.start) || anchor.start < 0) continue
-    const key = JSON.stringify([anchor.entryId, anchor.versionId, anchor.quote])
+    const key = JSON.stringify([anchor.entryId, anchor.versionId, anchor.factId, anchor.quote])
     if (!windows.has(key)) windows.set(key, anchor)
   }
   const listed = [...windows.values()]
@@ -257,8 +258,9 @@ export async function anchorFactProvenance(
         WHERE NOT (e.deleted AND e.deletion_mode IS NOT DISTINCT FROM 'purge')
        ON CONFLICT (id) DO NOTHING
      ), windows AS (
-       SELECT w.entry_id, w.version_id, ${QUOTE_HASH("w.quote")} AS quote_hash, w.quote, w.start_at, w.end_at
-         FROM unnest($3::text[], $4::text[], $5::text[], $6::int[], $7::int[]) AS w (entry_id, version_id, quote, start_at, end_at)
+       SELECT w.fact_id, w.entry_id, w.version_id, ${QUOTE_HASH("w.quote")} AS quote_hash, w.quote, w.start_at, w.end_at
+         FROM unnest($3::text[], $4::text[], $5::text[], $6::int[], $7::int[], $8::text[])
+           AS w (entry_id, version_id, quote, start_at, end_at, fact_id)
      ), located AS (
        SELECT p.memory_id, p.entry_id, p.quote_hash, d.content, d.document_hash,
               q.quote IS NOT NULL AS quoted,
@@ -274,7 +276,8 @@ export async function anchorFactProvenance(
          ) d ON TRUE
          LEFT JOIN (SELECT DISTINCT tenant, entry_id, quote_hash, quote FROM quoted) q
            ON q.tenant = p.tenant AND q.entry_id = p.entry_id AND q.quote_hash = p.quote_hash
-         LEFT JOIN windows w ON w.entry_id = p.entry_id AND w.version_id = p.version_id AND w.quote_hash = p.quote_hash
+         LEFT JOIN windows w ON w.entry_id = p.entry_id AND w.version_id = p.version_id
+                            AND w.fact_id = p.memory_id AND w.quote_hash = p.quote_hash
         WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = ANY($2::text[]) AND p.origin = 'source'
           AND p.state <> 'retired'${options.onlyUnanchored === true ? `
           AND (p.observation_id IS NULL OR p.document_hash IS NULL)` : ""}
@@ -296,7 +299,7 @@ export async function anchorFactProvenance(
     [
       tenant, [...ids],
       listed.map((anchor) => anchor.entryId), listed.map((anchor) => anchor.versionId), listed.map((anchor) => anchor.quote),
-      listed.map((anchor) => anchor.start), listed.map((anchor) => anchor.end),
+      listed.map((anchor) => anchor.start), listed.map((anchor) => anchor.end), listed.map((anchor) => anchor.factId),
     ],
   )
 }
@@ -331,13 +334,42 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 // always refer to the exact bytes of each document.
 const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
 
+// A second edit can break the common suffix (or prefix) around the remaining copy. Look from either
+// end for a single replaced line at the cited position followed by the same unique separator line.
+// Don't infer displacement from the distance between two matches or from the wording of a heading.
+const replacedLine = `EXISTS (
+  SELECT 1 FROM (
+    SELECT ${lineText("substr(prev.body, 1, l.byte_start)")} AS lead,
+           ${lineText("substr(prev.body, l.byte_end + 1)")} AS tail,
+           ${lineText("substr(doc.body, 1, l.pos)")} AS before_hit,
+           ${lineText("substr(doc.body, l.pos + l.width + 1)")} AS after_hit,
+           convert_from(l.quote, 'UTF8') AS needle
+  ) parts
+  CROSS JOIN LATERAL (VALUES
+    (lead, tail, before_hit, after_hit, needle),
+    (reverse(tail), reverse(lead), reverse(after_hit), reverse(before_hit), reverse(needle))
+  ) dir(prefix, suffix, before_copy, after_copy, q)
+  CROSS JOIN LATERAL (
+    SELECT split_part(ltrim(suffix, chr(10)), chr(10), 1) AS marker,
+           substr(before_copy, length(prefix) + 1) AS edit
+  ) lines
+  WHERE (prefix = '' OR right(prefix, 1) = chr(10)) AND left(suffix, 1) = chr(10)
+    AND strpos(q, chr(10)) = 0 AND starts_with(before_copy, prefix)
+    AND btrim(marker) <> '' AND strpos(edit, chr(10)) > 1
+    AND starts_with(ltrim(substr(edit, strpos(edit, chr(10))), chr(10)), marker || chr(10))
+    AND strpos(substr(suffix, strpos(suffix, marker) + length(marker)), q) > 0
+    AND cardinality(array_positions(string_to_array(prefix || q || suffix, chr(10)), marker)) = 1
+    AND cardinality(array_positions(string_to_array(before_copy || q || after_copy, chr(10)), marker)) = 1
+)`
+
 /** A cited occurrence was edited out, but a different copy could still match a text search. */
 export function displacedQuoteSql(fact: string, entry: string): string {
   return `EXISTS (
     SELECT 1 FROM memory_provenance p
+      JOIN entries current_entry ON current_entry.tenant = p.tenant AND current_entry.id = p.entry_id
      WHERE p.tenant = ${fact}.tenant AND p.memory_kind = 'fact' AND p.memory_id = ${fact}.id
        AND p.origin = 'source' AND p.entry_id = ${entry}.id AND p.state = 'stale'
-       AND p.span_method = 'window' AND p.version_id <> ${entry}.current_version_id
+       AND p.span_method = 'window' AND p.version_id <> current_entry.current_version_id
   )`
 }
 
@@ -411,7 +443,8 @@ export async function reanchorEntryProvenance(
                    WHEN starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
                                     ${lineText("substr(doc.body, 1, l.pos + l.width)")}) THEN 'displaced'
                    WHEN starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
-                                    reverse(${lineText("substr(doc.body, l.pos + 1)")})) THEN 'displaced' END AS anchor,
+                                    reverse(${lineText("substr(doc.body, l.pos + 1)")})) THEN 'displaced'
+                   WHEN ${replacedLine} THEN 'displaced' END AS anchor,
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted
          FROM located l LEFT JOIN doc ON TRUE
          LEFT JOIN LATERAL (

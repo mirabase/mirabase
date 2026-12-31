@@ -56,9 +56,6 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- After an edit, a memory can no longer use an unchanged copy of its quote elsewhere in the file as proof of the
-  original decision when the extraction window and the surviving prefix or suffix identify different occurrences.
-  Current recall omits that memory while extraction is pending (#640).
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
@@ -93,6 +90,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- When an edit replaces a cited decision, another copy of the same sentence can keep the old decision in recall.
+  Current recall now omits it while extraction is pending if the original window and unchanged text show that
+  the remaining copy came from elsewhere in the file (#640).
 
 ## [0.12.0] - 2026-12-26
 

@@ -1123,6 +1123,16 @@ export async function writeEntryDistillation(
   const batch = input.keepEditHistory === true
     ? await withFreshIdentitiesForRewrites(engine, input.entryId, input.versionId, known.rows[0]?.fact_ids ?? [], carried.batch, carried.restated)
     : carried.batch
+  // Both identity passes rename facts in place in the batch order. Move the windows with those facts
+  // before filtering. An anchor from a fact dropped during grounding has no corresponding input here.
+  const anchors: ProvenanceAnchor[] = []
+  if (input.anchors?.length) {
+    const ids = new Map(input.batch.facts.map((fact, index) => [fact.id, batch.facts[index]?.id]))
+    for (const anchor of input.anchors) {
+      const factId = ids.get(anchor.factId)
+      if (factId !== undefined) anchors.push({ ...anchor, factId })
+    }
+  }
   const live = batch.facts.filter((fact) => fact.status !== "deleted")
   const unsuppressed = entry === undefined ? live : await withoutSuppressedFacts(engine, { id: input.entryId, ...entry }, live)
   const forgotten = input.keepWithdrawn === true && entry !== undefined
@@ -1160,7 +1170,7 @@ export async function writeEntryDistillation(
   // version) and the ones it no longer yields are retired. Until this commit the previous facts were in effect.
   if (facts.length + plainRetired.length > 0) await ingestFacts(engine, [...facts, ...plainRetired], {
     retireReason: "redistilled",
-    ...(input.anchors === undefined || input.anchors.length === 0 ? {} : { anchors: input.anchors }),
+    ...(anchors.length === 0 ? {} : { anchors }),
   })
   if (input.customFields === "replace") await replaceFactCustomFields(engine, facts)
   if (superseded.length > 0) {

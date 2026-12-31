@@ -400,9 +400,9 @@ async function saveWindowReplies(engine: Engine, entryId: string, replies: Reado
 
 /**
  * The window a quote was taken from, in code points of the content (`[start, end)`, what PostgreSQL's `substr` counts).
- * A quote cited from several windows takes the earliest window that contains it.
+ * A fact citing a quote in several windows takes its first such window. Distinct facts keep their own windows.
  */
-export type WindowQuoteAnchor = { readonly quote: string; readonly start: number; readonly end: number }
+export type WindowQuoteAnchor = { readonly factId: string; readonly quote: string; readonly start: number; readonly end: number }
 
 /** Code-point offsets of UTF-16 offsets into `content`, in one pass. */
 function codePointOffsets(content: string, offsets: readonly number[]): ReadonlyMap<number, number> {
@@ -429,24 +429,30 @@ export function windowQuoteAnchors(
   content: string,
   runs: readonly Pick<DistillWindowRun, "span">[],
   batches: readonly (DurableExtractionBatch | undefined)[],
+  merged: DurableExtractionBatch,
 ): readonly WindowQuoteAnchor[] {
-  const found: { readonly quote: string; readonly start: number; readonly end: number }[] = []
+  const ids = new Map(merged.facts.map((fact) => [factIdentity(fact), fact.id]))
+  const found: WindowQuoteAnchor[] = []
   const seen = new Set<string>()
   for (const [index, run] of runs.entries()) {
     const batch = batches[index]
     if (batch === undefined || run.span === undefined) continue
     const text = content.slice(run.span.start, run.span.end)
     for (const fact of batch.facts) {
+      const factId = ids.get(factIdentity(fact))
+      if (factId === undefined || fact.status === "deleted") continue
       for (const source of fact.sources ?? []) {
         const quote = source.quote
-        if (quote === undefined || quote === "" || seen.has(quote) || !text.includes(quote)) continue
-        seen.add(quote)
-        found.push({ quote, start: run.span.start, end: run.span.end })
+        if (quote === undefined || quote === "" || !text.includes(quote)) continue
+        const key = JSON.stringify([factId, quote])
+        if (seen.has(key)) continue
+        seen.add(key)
+        found.push({ factId, quote, start: run.span.start, end: run.span.end })
       }
     }
   }
   const points = codePointOffsets(content, found.flatMap((anchor) => [anchor.start, anchor.end]))
-  return found.map((anchor) => ({ quote: anchor.quote, start: points.get(anchor.start) ?? 0, end: points.get(anchor.end) ?? 0 }))
+  return found.map((anchor) => ({ ...anchor, start: points.get(anchor.start) ?? 0, end: points.get(anchor.end) ?? 0 }))
 }
 
 export type WindowedDistillationAttempt =
@@ -626,10 +632,12 @@ export async function distillEntryWindows(
   }
   if (partial) return { kind: "partial", ...(usage === undefined ? {} : { usage }) }
   const done = pieces.flatMap((piece) => piece ?? [])
+  const batches = done.map((piece) => piece.batch)
+  const batch = mergeWindowBatches(batches)
   return {
     kind: "extracted",
-    batch: mergeWindowBatches(done.map((piece) => piece.batch)),
+    batch,
     ...(usage === undefined ? {} : { usage }),
-    ...(content === undefined ? {} : { anchors: windowQuoteAnchors(content, done.map((piece) => piece.run), done.map((piece) => piece.batch)) }),
+    ...(content === undefined ? {} : { anchors: windowQuoteAnchors(content, done.map((piece) => piece.run), batches, batch) }),
   }
 }
