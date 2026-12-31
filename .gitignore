@@ -43,3 +43,4 @@ clients/mirabase-cli/completions/
 clients/mirabase-cli/internal/web/console/dist/
 apps/developer-console/dist-local/
 .mirabase-up.log
+.measure-starter/

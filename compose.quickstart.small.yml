@@ -1,0 +1,61 @@
+# Small-memory overlay for the starter (compose.quickstart.yml).
+#
+# Runs the starter — including the bundled Qwen3-Embedding-0.6B-Q8_0.gguf embedding model — within container memory
+# limits that sum to 2 GiB (2048 MiB):
+#
+#   docker compose -f compose.quickstart.yml -f compose.quickstart.small.yml up -d --wait
+#
+# Container memory budget (total 2048 MiB):
+#   - embeddings: 1024m  (same Q8_0 model and vectors; smaller llama.cpp context/batch buffers)
+#   - engine:      704m  (capped V8 heap, 1 worker per lane, 1 extraction thread)
+#   - postgres:    256m  (small-memory shared_buffers, work_mem and connection cap)
+#   - stub-model:   64m  (idle stand-in unless explicitly selected)
+#
+# Concurrency is lowered, not correctness: vectors are identical to the default starter, so switching profiles does not
+# require re-embedding. See docs/self-hosting.md ("Small machines") for measurements.
+services:
+  postgres:
+    mem_limit: ${MIRABASE_PG_MEMORY:-256m}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=30
+      - -c
+      - effective_cache_size=128MB
+
+  embeddings:
+    mem_limit: ${MIRABASE_EMBED_MEMORY:-1024m}
+    command:
+      - |
+        if [ -e /models/.unused ]; then
+          echo "the bundled embedding model is not used; idle"
+          trap 'exit 0' TERM INT
+          while [ -e /models/.unused ] || [ ! -f /models/Qwen3-Embedding-0.6B-Q8_0.gguf ]; do sleep 2 & wait $$!; done
+          trap - TERM INT
+          echo "the bundled embedding model is used now; starting it"
+        fi
+        exec /app/llama-server --model /models/Qwen3-Embedding-0.6B-Q8_0.gguf --alias qwen3-embedding-0.6b \
+          --embeddings --pooling last --ctx-size 1024 --batch-size 512 --ubatch-size 512 --parallel 1 \
+          --host 0.0.0.0 --port 8080
+
+  engine:
+    mem_limit: ${MIRABASE_ENGINE_MEMORY:-704m}
+    environment:
+      NODE_OPTIONS: ${MIRABASE_NODE_OPTIONS:---max-old-space-size=384}
+      MIRABASE_WORKERS: ${MIRABASE_WORKERS:-1}
+      MIRABASE_ENRICH_WORKERS: ${MIRABASE_ENRICH_WORKERS:-1}
+      MIRABASE_MEDIA_WORKERS: ${MIRABASE_MEDIA_WORKERS:-1}
+      MIRABASE_DB_POOL_SIZE: ${MIRABASE_DB_POOL_SIZE:-7}
+      MIRABASE_EXTRACTION_THREADS: ${MIRABASE_EXTRACTION_THREADS:-1}
+      MIRABASE_EXTRACTION_MEMORY_MB: ${MIRABASE_EXTRACTION_MEMORY_MB:-256}
+      MIRABASE_EMBED_BATCH_LIMIT: ${MIRABASE_EMBED_BATCH_LIMIT:-4}
+      MIRABASE_EMBED_MAX_INFLIGHT: ${MIRABASE_EMBED_MAX_INFLIGHT:-1}
+
+  stub-model:
+    mem_limit: ${MIRABASE_STUB_MEMORY:-64m}
