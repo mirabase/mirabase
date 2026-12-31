@@ -96,7 +96,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Console: a file that somebody else changes while it is open no longer shows its earlier version as the current one.
   The console asks the engine which version is current and moves the text, the label and the processing state together.
   Selected or scrolled text, an older version opened on purpose and text typed in the editor stay, with a link to the
-  newer version. The source chain no longer calls a proposal the current version.
+  newer version. Typed text also stays when the file is deleted meanwhile. The source chain no longer calls a proposal
+  the current version.
 - Console: the counts beside Agents, Reviews, Files and Memory in the sidebar, and what Home asks for, are of the
   current Space. A Space with few failed files or memories to review no longer shows a partial count because other
   Spaces fill the first page of the account's list.

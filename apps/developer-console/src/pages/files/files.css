@@ -57,7 +57,9 @@
 .x-f-editor .editor-field { display: flex; flex: 1 1 auto; flex-direction: column; }
 
 /* ---- Content ---- */
-.x-f-contentbar { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; }
+.x-f-contentbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 14px; }
+.x-f-contentbar > .x-link { white-space: nowrap; }
+.x-f-contentbar > .x-f-versions { margin-left: auto; }
 .x-f-versions .x-button { height: 26px; padding: 0 8px; border-color: var(--x-hair); color: var(--muted); font: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; }
 .x-f-versions .x-button:disabled { color: var(--tone-3); }
 .x-f-versions .x-button[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); }

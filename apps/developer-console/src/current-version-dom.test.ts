@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { after, before, beforeEach, test } from "node:test"
 import { act, type ComponentType } from "react"
 
@@ -240,6 +241,111 @@ test("the editor keeps what was typed when the file changes, and links to the ne
   assert.equal(requests.filter((request) => request.startsWith("GET /v2/spaces/col_1/files")).length, 1)
   await until("the link", () => has("View v3", inspector()))
   assert.equal(control("View v3", inspector()).getAttribute("target"), "_blank")
+})
+
+test("on a phone the link to the newer version goes to a second line instead of out of the pane", () => {
+  const css = readFileSync(new URL("./pages/files/files.css", import.meta.url), "utf8")
+  assert.match(css, /\.x-f-contentbar \{[^}]*flex-wrap: wrap/u)
+  assert.match(css, /\.x-f-contentbar > \.x-link \{[^}]*white-space: nowrap/u)
+})
+
+/** Opens the editor on v2 and types in it. */
+async function typing(kept: ReturnType<typeof world>): Promise<void> {
+  await open(kept.api)
+  await until("the text and the verbs", () => /Words of ver_2/u.test(words()) && has("Move to trash", inspector()))
+  await click(control("More actions", inspector()))
+  await until("the menu", () => document.querySelector('[role="menu"]') !== null)
+  await click(menuItem("Edit"))
+  await until("the editor", () => document.querySelector(".editor-text") !== null)
+  await type(document.querySelector(".editor-text") as Element, "Typed here.")
+}
+
+for (const [what, change] of [
+  ["is deleted", (kept: ReturnType<typeof world>) => { kept.entries = []; kept.routes["GET /v2/entries/ent_a"] = 404 }],
+  ["grows past what the editor opens", (kept: ReturnType<typeof world>) => {
+    const grown = { ...at(3), file: { ...at(3).file, size: 50_000_000 } } as Entry
+    kept.entries = [grown]
+    kept.routes["GET /v2/entries/ent_a"] = () => json(grown)
+  }],
+] as const) {
+  test(`typed text stays when the file ${what} meanwhile`, async () => {
+    const now = { entry: at(2) }
+    const kept = world(at(2), now, 2, {
+      "GET /v2/spaces/col_1/files": () => new Response("Words.\n", { status: 200, headers: { "content-type": "text/markdown", etag: '"ver_2"' } }),
+    })
+    await typing(kept)
+    change(kept)
+    const lists = kept.requests.filter((request) => request.startsWith("GET /v2/entries?")).length
+    await told(async () => {
+      await until("the list to be read again", () => kept.requests.filter((request) => request.startsWith("GET /v2/entries?")).length > lists)
+      await act(async () => { await pause(100) })
+    })
+    assert.equal(document.querySelector<HTMLTextAreaElement>(".editor-text")?.value, "Typed here.")
+    const actions = document.querySelector(".editor-actions") as unknown as HTMLElement
+    await click(control("Close", actions))
+    // The confirming button takes no click that was meant for the one before it.
+    await act(async () => { await pause(600) })
+    await click(control("Discard changes", actions))
+    await until("the editor to close", () => document.querySelector(".editor-text") === null)
+  })
+}
+
+test("an item without a path: a version newer than the one it names is asked about", async () => {
+  const note = (n: N): Entry => ({ ...at(n), file: null, source_type: "note" }) as Entry
+  const now = { entry: note(2) }
+  const { api, requests } = world(note(2), now, 3, {
+    // Written right after the item was read.
+    "GET /v2/entries/ent_a/versions": () => { now.entry = note(3); return versions(3)() },
+    "GET /v2/entries/ent_a/content": (url) => {
+      const body = `Words of ${url.searchParams.get("version") ?? now.entry.latest_version_id ?? ""}.`
+      return json({ text: body, offset: 0, length: body.length, total: body.length, total_chars: body.length })
+    },
+  })
+  await open(api)
+  await until("v3", () => /v3, current/u.test(picker()) && /Words of ver_3/u.test(words()))
+  await act(async () => { await pause(100) })
+  assert.ok(readsById(requests) <= 2, requests.join("\n"))
+})
+
+test("v4 is saved while the file is read again for v3: v4 is the current one", async () => {
+  const now = { entry: at(2) }
+  let lists = 0
+  const { api, requests } = world(at(2), now, 4, { "GET /v2/entries/ent_a/versions": () => { lists += 1; now.entry = at(4); return versions(lists === 1 ? 3 : 4)() } })
+  await open(api)
+  const labels = watchLabels()
+  await until("v4", () => /v4, current/u.test(picker()) && /Words of ver_4/u.test(words()))
+  await act(async () => { await pause(100) })
+  labels.stop()
+  for (const seen of labels.seen) assert.doesNotMatch(seen, /v[23], current/u)
+  assert.ok(readsById(requests) <= 2, requests.join("\n"))
+})
+
+test("another file is opened while the first one is read again: the late answer changes nothing", async () => {
+  const other = { ...fileOf("ent_b", "/specs/b.md"), latest_version_id: "ver_b" } as Entry
+  let answer: (() => void) | undefined
+  const kept = world(at(2), { entry: at(3) }, 3, { "GET /v2/entries/ent_b/content": () => new Response("Words of b.\n", { status: 200, headers: { "content-type": "text/markdown" } }) })
+  kept.entries = [at(2), other]
+  const slow = Object.assign(Object.create(Object.getPrototypeOf(kept.api) as object) as object, kept.api, {
+    entry: (id: string) => (id === "ent_a" ? new Promise<Entry>((resolve) => { answer = () => { resolve(at(3)) } }) : kept.api.entry(id)),
+  })
+  await open(slow)
+  await until("the question", () => answer !== undefined)
+  assert.doesNotMatch(picker(), /current/u)
+  await act(async () => { history.pushState(null, "", "/files?open=file:ent_b"); dispatchEvent(new PopStateEvent("popstate")) })
+  await until("b", () => /Words of b/u.test(words()))
+  await act(async () => { answer?.(); await pause(100) })
+  assert.match(words(), /Words of b/u)
+  assert.match(text(inspector()), /b\.md/u)
+  assert.doesNotMatch(text(inspector()), /v3/u)
+})
+
+test("the versions may not be listed: the dossier's proposal is asked about once and v2 stays current", async () => {
+  const { api, requests } = world(at(2), { entry: at(2) }, 3, { "GET /v2/entries/ent_a/versions": 403, "GET /v2/entries/ent_a/dossier": () => json(dossierOf(at(2))) })
+  await open(api)
+  await until("v2", () => /v2, current/u.test(picker()) && /Words of ver_2/u.test(words()))
+  await act(async () => { await pause(150) })
+  assert.match(picker(), /v2, current/u)
+  assert.ok(readsById(requests) <= 2, requests.join("\n"))
 })
 
 test("the change feed names a file the list does not hold: it is read again", async () => {

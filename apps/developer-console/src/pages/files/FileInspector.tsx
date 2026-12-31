@@ -132,7 +132,11 @@ function standIn(refs: readonly VersionRef[], at: string | undefined): VersionRe
 export function versionAhead(history: FileHistoryData | undefined, held: HeldVersion): string | undefined {
   const refs = versionRefs(history, held, false, false)
   const newest = refs.find((ref) => ref.proposal === undefined)
-  return newest !== undefined && newest.id !== versionOf(refs, held)?.id && Date.parse(newest.at) > Date.parse(held.at ?? "") ? newest.id : undefined
+  const own = versionOf(refs, held)
+  if (newest === undefined || newest.id === own?.id) return undefined
+  // An item without a path says which version it has, not when that was written: the list does.
+  const written = Date.parse(held.at ?? own?.at ?? "")
+  return Date.parse(newest.at) > written || (Number.isNaN(written) && held.id !== undefined) ? newest.id : undefined
 }
 
 /**
@@ -336,8 +340,27 @@ export function FileInspector(p: FileInspectorProps) {
     return verb !== undefined && p.verbs.reasonOf(verb) === undefined
   }
   const wanted = openRef.do === "edit" || openRef.do === "rename" || openRef.do === "move" ? openRef.do : undefined
-  const refusedForm = wanted !== undefined && entry !== undefined && p.verbs.items.some((item) => item.id === entry.id) && !may(wanted)
+  // Once open, the editor stays until the person closes it: what others do to the file (its deletion, a version it could
+  // not open) does not take away what was typed. The save says what became of the file.
+  const editing = useRef<Entry | undefined>(undefined)
+  if (wanted !== "edit" || editing.current?.id !== id) editing.current = undefined
+  if (wanted === "edit" && entry !== undefined && entry.file !== null && isEditable(entry.file) && may("edit")) editing.current = entry
+  const edited = editing.current
+  const refusedForm = wanted !== undefined && edited === undefined && entry !== undefined && p.verbs.items.some((item) => item.id === entry.id) && !may(wanted)
   useEffect(() => { if (refusedForm) step({ ...base, tab }) }, [refusedForm])
+
+  // ---- The editor takes the whole width ----
+  if (edited !== undefined) {
+    const at = edited.file?.path ?? ""
+    return (
+      <Inspector<Entry> icon={iconOfRow({ kind: "file", entry: edited })} title={nameOf(edited)} crumb={crumbOf(at)} full>
+        <FileEditor
+          key={id} transport={transport} spaceId={edited.space_id} path={at} versions={versions} href={hrefOf("/files", { kind: "file", id, tab: "content" }, keep)}
+          onSaved={(saved) => { notify({ text: s("f.saved", { path: saved }) }); reload() }} onClose={leaveForm}
+        />
+      </Inspector>
+    )
+  }
 
   // ---- No file ----
   if (entry === undefined) {
@@ -360,18 +383,6 @@ export function FileInspector(p: FileInspectorProps) {
   const spaceId = entry.space_id
   const crumb = file === null ? undefined : crumbOf(path)
   const icon = iconOfRow({ kind: "file", entry })
-
-  // ---- The editor takes the whole width ----
-  if (wanted === "edit" && may("edit") && file !== null && isEditable(file)) {
-    return (
-      <Inspector<Entry> icon={icon} title={name} crumb={crumb} full>
-        <FileEditor
-          key={id} transport={transport} spaceId={spaceId} path={path} versions={versions} href={hrefOf("/files", { kind: "file", id, tab: "content" }, keep)}
-          onSaved={(saved) => { notify({ text: s("f.saved", { path: saved }) }); reload() }} onClose={leaveForm}
-        />
-      </Inspector>
-    )
-  }
 
   const state = entry.knowledge.state
   // The line speaks of the current version: a newer proposal has not changed the file.
