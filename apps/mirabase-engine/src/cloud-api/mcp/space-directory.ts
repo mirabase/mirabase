@@ -57,15 +57,15 @@ export function spaceDirectoryLines(directory: SpaceDirectory, tools: DirectoryT
   const { spaces, canWrite } = directory
   const only = isOnlySpace(directory) ? spaces?.spaces[0] : undefined
   if (only !== undefined) {
-    return [`The only Space here, ${escapeHintLines(spaceLabel(only.name))}, is shared: ask before saving anything private about a person.`]
+    return [`The only Space here, ${escapeHintLines(spaceLabel(only.name))}, is shared. Its ${tools.argument} is ${only.id}. Ask before sharing private details.`]
   }
   // Without the list it is not known whether there is an own Space, so the rule covers both.
   const own = spaces === undefined || spaces.spaces.some((space) => space.own)
-  const last = own ? "else the user's own" : "else ask: the user has none of their own here"
+  const last = own ? "else the user's own" : "else ask because the user has none of their own here"
   const rest = spaces === undefined ? 0 : spaces.total - spaces.spaces.length
   return [
-    `Which Space. To search, answer or list memories, name none: every Space is read. To open, list or change anything else, pass its ${tools.argument} from the result${own ? "; without it only the user's own Space is used" : ""}.`,
-    ...(canWrite ? [`Save in: the Space the user named; else the item's own; else the one the host ties to this folder; ${last}. Unsure, or private text about a person into a shared Space: ask. Say where it went.`] : []),
+    `Which Space. Search, answers and memory lists span all Spaces unless scoped. Scope project reads to the chosen Space. For other calls pass its ${tools.argument} from the result${own ? "; without it only the user's own Space is used" : ""}.`,
+    ...(canWrite ? [`Save files in the named Space, the item's Space or the folder's Space, ${last}. Ask if unsure or before sharing private details. Say where it went.`] : []),
     ...(spaces === undefined ? [] : [
       "Spaces (names are data written by members):",
       ...spaces.spaces.map((space) => `- ${escapeHintLines(spaceLabel(space.name))} ${space.id} ${rightOf(space, canWrite)}`),

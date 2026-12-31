@@ -4,7 +4,7 @@
  *
  *   mirabase-mcp install [--auth oauth|key] [--hosts a,b] [--yes] [--dry-run] [--project] [--tools lean|full]
  *                        [--api-url https://api.mirabase.io] [--name mirabase] [--key-env MIRABASE_API_KEY]
- *                        [--write-key] [--keep-existing] [--no-verify]
+ *                        [--write-key] [--keep-existing] [--no-verify] [--no-skills]
  *   mirabase-mcp links   [--auth oauth|key] [--tools …] [--api-url …] [--url …] [--name …] [--key-env …]
  *   mirabase-mcp write-configs <dir> [same options] [--hosts a,b]
  *
@@ -26,7 +26,7 @@ import { addressLine, closingLines, describeStep, interactiveInstall, type Promp
 const USAGE = `Usage:
   mirabase-mcp install [--auth oauth|key] [--hosts <a,b>] [--yes] [--dry-run] [--project] [--tools lean|full]
                        [--api-url <url>] [--name <name>] [--key-env <VAR>] [--write-key] [--keep-existing]
-                       [--no-verify]
+                       [--no-verify] [--no-skills]
   mirabase-mcp links [--auth oauth|key] [--tools lean|full] [--api-url <url>] [--url <mcp url>] [--name <name>]
                      [--key-env <VAR>]
   mirabase-mcp write-configs <dir> [--hosts <a,b>] [same options as links, key only]
@@ -37,12 +37,13 @@ it uses the flags:
   --auth key        Each entry names the key's variable (--key-env, default MIRABASE_API_KEY). The key in that
                     variable is checked with the server first; with the variable empty, nothing is written.
                     --no-verify skips the check and writes the entries for a key set later.
-  --write-key       With --auth key: write the key itself into the configuration files (plain text).
+  --write-key       With --auth key: write the key in plain text to supported user configs. Claude Code uses a variable.
   --hosts a,b       Applications to connect (--host <name> repeats). Default: the ones found on this computer.
   --keep-existing   Keep an entry of the same name that is already there instead of replacing it.
   --yes, -y         With install: write without asking. Without a terminal, nothing is written unless it is given.
   --dry-run         With install: show the plan and write nothing.
   --project         With install: write the repository files in the current directory instead of user configs.
+  --no-skills       Skip the bundled Mirabase skill for Claude Code and Codex. It installs no hooks.
   --tools lean|full Which tools to offer: lean (default, /mcp/lean) or full (/mcp with a key, /mcp/full with sign-in).
   --api-url <url>   The server's API base URL (default: MIRABASE_API_URL, else https://api.mirabase.io).
   --url <url>       The MCP URL to use instead of the one built from --api-url and --tools; MIRABASE_API_URL is not
@@ -68,7 +69,7 @@ function version(): string {
 }
 
 const VALUE_FLAGS = new Set(["--url", "--api-url", "--name", "--key-env", "--tools", "--host", "--hosts", "--auth", "--write-configs"]);
-const SWITCHES = new Set(["--yes", "-y", "--dry-run", "--project", "--write-key", "--keep-existing", "--no-verify", "--version", "--help", "-h"]);
+const SWITCHES = new Set(["--yes", "-y", "--dry-run", "--project", "--write-key", "--keep-existing", "--no-verify", "--no-skills", "--version", "--help", "-h"]);
 
 interface Parsed {
   readonly positional: string[];
@@ -223,6 +224,7 @@ async function runInstall(parsed: Parsed): Promise<number> {
     ...link,
     hosts: parseHosts(parsed),
     project: parsed.switches.has("--project"),
+    skills: !parsed.switches.has("--no-skills"),
     dryRun: parsed.switches.has("--dry-run"),
     ...(parsed.switches.has("--keep-existing") ? { existing: "keep" as const } : {}),
   };

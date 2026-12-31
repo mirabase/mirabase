@@ -202,17 +202,19 @@ export function vscodeConfig(options?: McpLinkOptions): ReturnType<typeof claude
 type ClaudeCodeOptions = McpLinkOptions & { readonly scope?: "local" | "project" | "user" };
 
 /**
- * `claude mcp add` as an argument list. With a key, the header holds `$VAR` as text: a shell (or whoever runs it)
- * fills in the key.
+ * At user scope Claude Code expands the literal `${VAR}` when connecting. Keep the value out of the command
+ * line and the saved entry. Other scopes retain the existing shell-based snippets.
  */
 export function claudeCodeArgs(options?: ClaudeCodeOptions): string[] {
   const { url, name, keyEnv, oauth } = resolve(options);
   const scope = options?.scope === undefined ? [] : ["--scope", options.scope];
-  return ["claude", "mcp", "add", "--transport", "http", ...scope, name, url, ...(oauth ? [] : ["--header", `Authorization: Bearer $${keyEnv}`])];
+  const reference = options?.scope === "user" ? `\${${keyEnv}}` : `$${keyEnv}`;
+  return ["claude", "mcp", "add", "--transport", "http", ...scope, name, url, ...(oauth ? [] : ["--header", `Authorization: Bearer ${reference}`])];
 }
 
-/** The `claude mcp add` command. The shell fills in the key when you run it; with sign-in there is no key. */
+/** Single quotes preserve the literal user-level reference even when the shell already has the key. */
 export function claudeCodeCommand(options?: ClaudeCodeOptions): string {
+  if (options?.scope === "user") return claudeCodeArgs(options).map(shellWord).join(" ");
   const { url, name, keyEnv, oauth } = resolve(options);
   const scope = options?.scope === undefined ? "" : ` --scope ${options.scope}`;
   const header = oauth ? "" : ` --header "Authorization: Bearer \$${keyEnv}"`;

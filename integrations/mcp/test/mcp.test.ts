@@ -84,7 +84,7 @@ describe("VS Code", () => {
 describe("Claude", () => {
   test("Claude Code: the CLI command and the .mcp.json entry", () => {
     expect(claudeCodeCommand({ scope: "user" })).toBe(
-      'claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp/lean --header "Authorization: Bearer $MIRABASE_API_KEY"',
+      "claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp/lean --header 'Authorization: Bearer ${MIRABASE_API_KEY}'",
     );
     expect(claudeCodeProjectConfig().mcpServers.mirabase).toEqual({
       type: "http",
@@ -115,6 +115,9 @@ test("the shell reads each command's URL and JSON as one word, whatever they con
   // Harmless if it ever ran: it only prints.
   const url = "https://api.example.com/mcp;echo${IFS}injected|cat;#?q='$(echo injected)'";
   expect(words(claudeCodeCommand({ url }), "claude mcp add ")).toEqual(["--transport", "http", "mirabase", url, "--header", "Authorization: Bearer k"]);
+  expect(words(claudeCodeCommand({ url, scope: "user" }), "claude mcp add ")).toEqual([
+    "--transport", "http", "--scope", "user", "mirabase", url, "--header", "Authorization: Bearer ${MIRABASE_API_KEY}",
+  ]);
   const added = words(vscodeAddCommand({ url }), "code --add-mcp ");
   expect(added).toHaveLength(1);
   expect(JSON.parse(added[0] as string)).toMatchObject({ name: "mirabase", url });

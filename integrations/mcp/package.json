@@ -18,6 +18,7 @@
   "files": [
     "dist",
     "hosts",
+    "skills/mirabase/SKILL.md",
     "README.md",
     "LICENSE",
     "NOTICE"

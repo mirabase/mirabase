@@ -54,7 +54,8 @@ const LABEL: Record<InstallStep["status"], string> = {
 export function describeStep(step: InstallStep, brief = false): string {
   const change = step.change ?? (step.existing === true ? "replaces the current entry" : undefined);
   const what = change !== undefined && (step.status === "would-write" || step.status === "manual") ? ` (${change})` : "";
-  const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
+  const label = step.skill === true ? `${hostName(step.host)} Mirabase skill` : hostName(step.host);
+  const lines = [`  ${label}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
   if (brief && step.status === "manual") return `${lines[0] ?? ""} (shown in the plan)`;
   if (step.note !== undefined) lines.push(...step.note.split("\n").map((line) => `    ${line}`));
   if (step.snippet !== undefined) lines.push(...step.snippet.trimEnd().split("\n").map((line) => `      ${line}`));
@@ -74,8 +75,6 @@ export interface Closing {
   readonly keyInEnvironment: boolean;
   /** Hosts whose sign-in already ran here. */
   readonly signedIn?: ReadonlySet<Host> | undefined;
-  /** Hosts whose own command already took the key here, so they read no variable. */
-  readonly stored?: ReadonlySet<Host> | undefined;
 }
 
 export function closingLines(steps: readonly InstallStep[], closing: Closing): string[] {
@@ -101,10 +100,13 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
   }
   const keyEnv = options.keyEnv ?? "MIRABASE_API_KEY";
   // Claude Desktop reads no variable: its own step says what to do with the key.
-  const readers = steps.filter((step) => step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true && closing.stored?.has(step.host) !== true);
+  const readers = steps.filter((step) =>
+    step.skill !== true && step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true &&
+    (options.key === undefined || step.host === "claude-code"),
+  );
   // When Cursor does not pass the variable on, its own step says what to set and what to do next.
   const readsVariable = readers.some((step) => step.host !== "cursor" || cursorKeyNote(options) === undefined);
-  if (options.key !== undefined) {
+  if (options.key !== undefined && readers.length === 0) {
     lines.push("", "Restart each application so it reads the new configuration.");
   } else if (readers.length > 0 && !closing.keyInEnvironment) {
     lines.push("", `${keyEnv} is not set in this shell. Set ${keyEnv} in the environment each application starts in, then restart the application.`);
@@ -353,22 +355,24 @@ export async function interactiveInstall(session: Session): Promise<number> {
     answered.set(step.file, replace);
     if (!replace) kept.add(step.host);
   }
-  const chosen = hosts.filter((host) => !kept.has(host));
-  const pending = plan.some((step) => !kept.has(step.host) && step.status === "would-write");
-  if (pending && !(await confirm(prompter, "Write these changes?", true))) {
+  const pending = plan.filter((step) => (step.skill === true || !kept.has(step.host)) && step.status === "would-write");
+  if (kept.size > 0 && pending.length > 0) {
+    prompter.print("Remaining changes:");
+    for (const step of pending) prompter.print(describeStep(step));
+  }
+  if (pending.length > 0 && !(await confirm(prompter, "Write these changes?", true))) {
     prompter.print("Nothing was written.");
     return 0;
   }
 
-  const steps = chosen.length === 0 ? [] : install(environment, { ...base, hosts: chosen });
+  const steps = install(environment, { ...base, keepServers: kept });
   prompter.print("");
   prompter.print("Done:");
   for (const step of steps) prompter.print(describeStep(step, true));
   for (const host of kept) prompter.print(`  ${hostName(host)}: kept the current entry`);
 
-  // Commands a host's own CLI needs (Claude Code). With a key, `$VAR` in an argument stands for the key.
+  // Claude Code reads the variable at connection time. Never substitute its value into argv or the saved entry.
   const keyEnv = given.keyEnv ?? "MIRABASE_API_KEY";
-  const stored = new Set<Host>();
   for (const step of steps) {
     if (step.commands === undefined) continue;
     const program = step.commands[0]?.[0] ?? "";
@@ -377,14 +381,10 @@ export async function interactiveInstall(session: Session): Promise<number> {
       prompter.print(`\n${hostName(step.host)}: ${why}`);
       continue;
     }
-    // The key goes on the command line, as it does in the command shown: `claude mcp add` takes the header only as an
-    // argument, so other users of this computer can see it in the process list while the command runs.
-    const where = auth === "key" ? " The key is passed on its command line, and Claude Code keeps it in ~/.claude.json." : "";
-    if (!(await confirm(prompter, `\nRun the ${hostName(step.host)} command now?${where}`, true))) continue;
+    if (!(await confirm(prompter, `\nRun the ${hostName(step.host)} command now?`, true))) continue;
     let failed = false;
     for (const argv of step.commands) {
-      const filled = argv.map((arg) => (key === undefined ? arg : arg.replaceAll(`$${keyEnv}`, key.value)));
-      const code = await runner.run(filled);
+      const code = await runner.run(argv);
       if (code !== 0) {
         prompter.print(`The command ended with exit code ${String(code)}. Run the command above yourself.`);
         failed = true;
@@ -393,7 +393,6 @@ export async function interactiveInstall(session: Session): Promise<number> {
     }
     if (failed) continue;
     prompter.print(`${hostName(step.host)}: added.`);
-    if (auth === "key") stored.add(step.host);
   }
 
   // Sign-in a host can start from here (Codex).
@@ -408,7 +407,7 @@ export async function interactiveInstall(session: Session): Promise<number> {
     else prompter.print(`The sign-in ended with exit code ${String(code)}. Run ${step.login.join(" ")} later.`);
   }
 
-  const keyInEnvironment = environment.env[keyEnv] !== undefined && environment.env[keyEnv] !== "";
-  for (const line of closingLines(steps, { options: base, keyInEnvironment, signedIn, stored })) prompter.print(line);
+  const keyInEnvironment = key !== undefined && environment.env[keyEnv] === key.value;
+  for (const line of closingLines(steps, { options: base, keyInEnvironment, signedIn })) prompter.print(line);
   return 0;
 }

@@ -29,8 +29,10 @@ const REPLY = "Reply in my language."
 const PROMPTS: readonly PromptSpec[] = [
   {
     name: "start", title: "Mirabase 能做什么 / What can Mirabase do", write: false,
-    description: "What Mirabase can do for you here, with a few things to try. / Mirabase 能为你做什么，以及可以怎么开始。",
-    text: (surface) => `${OUTSET} What can Mirabase do for me, and how do I use it here? Call ${surface === "lean" ? "mira_list_spaces" : "mira.whoami"} and relay its hint. ${REPLY}`,
+    description: "Check your connection, visible libraries and permissions without saving anything. / 只读检查连接、可见资料库和权限。",
+    text: (surface) => `${OUTSET} Check my connection without writing anything. ${surface === "lean"
+      ? "Call only mira_list_spaces with no arguments. Use the roles, writable tools and item counts it returns."
+      : "Call only mira.whoami. Use the identity, effective capabilities and limits it returns and any libraries listed in the server instructions."} Relay its hint. Report only verified access. If no libraries are listed, say so. Suggest one next step I can take without doing it for me. ${REPLY}`,
   },
   {
     name: "ask", title: "问我的资料库 / Ask my library", write: false,

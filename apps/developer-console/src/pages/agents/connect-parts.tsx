@@ -28,7 +28,7 @@ export const CopiedContext = createContext<(text: string) => void>(() => undefin
 /**
  * Holds a panel while leaving it would lose a key: one is being made, or one is on screen that is not shown again and
  * was not copied. `again`: an Owner or Admin can show it later, so nothing is lost. `copied` hears each text copied;
- * the key inside it counts. `release` lets the panel go: Done says that the person has the key.
+ * only copying the key itself counts. `release` lets the panel go: Done says that the person has the key.
  */
 export function useKeyShownOnce({ token, again = false, making }: { readonly token: string | undefined; readonly again?: boolean | undefined; readonly making: boolean }): {
   readonly copied: (text: string) => void; readonly release: (token: string | undefined) => void
@@ -39,7 +39,7 @@ export function useKeyShownOnce({ token, again = false, making }: { readonly tok
   const release = (known: string | undefined) => { now.current = known; setSafe(known) }
   useMayLeave(() => making || (token !== undefined && !again && now.current !== token))
   useUnsavedWork(making || (token !== undefined && !again && safe !== token))
-  return { release, copied: (text) => { if (token !== undefined && text.includes(token)) release(token) } }
+  return { release, copied: (text) => { if (token !== undefined && text === token) release(token) } }
 }
 
 /** Why the panel's foot asks `Keep editing | Discard`: said while the question is there. */
@@ -96,6 +96,7 @@ export function NamedCode({ code, label }: { readonly code: string; readonly lab
 export function Secret({ token, again = false }: { readonly token: string | undefined; readonly again?: boolean }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t } = useI18n()
+  const [revealed, setRevealed] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { box.current?.focus() }, [])
   const lead = token === undefined ? t("keys.tokenMissing") : s(again ? "secret.again" : "secret.once")
@@ -104,7 +105,8 @@ export function Secret({ token, again = false }: { readonly token: string | unde
       <p className="x-con-text">{lead}</p>
       {token !== undefined && (
         <div className="x-con-secret-box">
-          <code tabIndex={0} role="region" aria-label={s("secret")}>{token}</code>
+          <code tabIndex={0} role="region" aria-label={s("secret")}>{revealed ? token : "••••••••••••••••"}</code>
+          <button type="button" className="x-con-copy" aria-pressed={revealed} onClick={() => { setRevealed(!revealed) }}>{s(revealed ? "secret.hide" : "secret.show")}</button>
           <CopyCode value={token} what={s("secret")} />
         </div>
       )}
@@ -176,7 +178,10 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
     })
   }, [look, turn])
   const why = now.state === "retrying" || now.state === "never" ? reasonOfError(now.error, t, language) : ""
-  const line = now.state === "seen" ? s(now.first ? "connected" : "connected.last", { time: formatDateTime(now.at, language) })
+  const line = now.state === "seen" ? s(
+    "keyId" in now.what ? (now.first ? "key.used" : "key.used.last") : (now.first ? "connected" : "connected.last"),
+    { time: formatDateTime(now.at, language) },
+  )
     : now.state === "idle" ? s("connected.idle")
       : now.state === "retrying" ? s("check.retry", { why })
         : now.state === "paused" ? s("check.paused") : now.state === "never" ? s("check.never", { why }) : s("waiting")

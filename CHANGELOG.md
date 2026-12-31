@@ -25,6 +25,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- The console can copy setup instructions for one agent without copying an API key. Connection checks use the
+  read-only identity endpoint. Members can opt in to saving decisions for a specific project and Space.
+- The MCP installer adds a Mirabase skill for Codex and Claude Code. It preserves existing skills and supports
+  `--no-skills`, project scope and dry runs.
+
 - `@mirabase/opencode` (`integrations/js/opencode/`, in development, #423): an OpenCode plugin that gives every
   session a short, cited context pack from the repository's Space when its first prompt arrives. It waits for the pack
   at most 3 seconds and goes on without it when Mirabase is slow or refuses the key. Saving sessions comes next.

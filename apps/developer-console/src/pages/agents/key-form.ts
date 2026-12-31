@@ -13,6 +13,11 @@ export const ACCESS_CAPABILITIES: Readonly<Record<Exclude<KeyAccess, "custom">, 
   write: [...QUICKSTART_CAPABILITIES, "memory:candidate"],
 }
 
+/** Match the MCP handshake. A key that can only write files is not a memory grant. */
+export function offersProjectMemory(capabilities: readonly Capability[]): boolean {
+  return capabilities.includes("knowledge:write") && (capabilities.includes("memory:candidate") || capabilities.includes("memory:confirm"))
+}
+
 const sameSet = (a: readonly Capability[], b: readonly Capability[]): boolean => a.length === b.length && a.every((item) => b.includes(item))
 
 export function accessOf(capabilities: readonly Capability[]): KeyAccess {

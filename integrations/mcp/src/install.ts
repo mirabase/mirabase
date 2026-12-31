@@ -16,9 +16,10 @@
  *   kept with `existing: "keep"`; `existing` on a step says there was one. For VS Code the entry has moved to another
  *   file, so the one an earlier version wrote is taken out of the old file. In Cursor's, only the variable's name changes,
  *   and an entry there that does not look like one written here is left alone.
+ * - Claude Code and Codex get the bundled Markdown skill unless disabled. An existing skill is always kept.
  * - Running it again changes nothing.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
@@ -59,6 +60,8 @@ export interface InstallOptions extends McpLinkOptions {
   readonly hosts?: readonly Host[] | undefined;
   /** Write project files in `cwd`: `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml` and `.devin/mcp_config.json`. */
   readonly project?: boolean | undefined;
+  /** Install the bundled skill alongside the server for Codex and Claude Code. Default: true. */
+  readonly skills?: boolean | undefined;
   /** Report what would change and write nothing. */
   readonly dryRun?: boolean | undefined;
   /**
@@ -68,12 +71,16 @@ export interface InstallOptions extends McpLinkOptions {
   readonly key?: string | undefined;
   /** An entry of the same name that is already there and differs: `"replace"` it (the default) or `"keep"` it. */
   readonly existing?: "replace" | "keep" | undefined;
+  /** Hosts whose server changes the person declined. Their skills can still be installed independently. */
+  readonly keepServers?: ReadonlySet<Host>;
 }
 
 export type StepStatus = "written" | "unchanged" | "would-write" | "manual" | "skipped";
 
 export interface InstallStep {
   readonly host: Host;
+  /** The Markdown skill has its own plan and result, independent of the server's sign-in steps. */
+  readonly skill?: true;
   readonly status: StepStatus;
   /** The file concerned, when there is one. */
   readonly file?: string;
@@ -90,8 +97,7 @@ export interface InstallStep {
   /** With sign-in: where the person signs in once the entry is there. */
   readonly next?: string;
   /**
-   * For a host whose own CLI keeps its config: the commands that complete this step, as argument lists. With a key,
-   * an argument may contain `$VAR` (the variable that holds the key), for the caller to fill in.
+   * For a host whose own CLI keeps its config, run these argument lists verbatim. The host resolves key references.
    */
   readonly commands?: readonly (readonly string[])[];
   /** With sign-in: a command that signs in, as an argument list. */
@@ -588,10 +594,11 @@ function claudeCodeUserStep(file: string, options: InstallOptions): InstallStep 
   const oauth = options.auth === "oauth";
   const current = currentEntry(read(file), "mcpServers", name);
   const headers = isObject(current) && isObject(current.headers) ? current.headers : {};
-  const keyed = Object.keys(headers).some((header) => header.toLowerCase() === "authorization");
-  // With a key the file holds the key itself, which cannot be compared: an entry that is there is offered for
-  // replacement, so a new key can take the place of the old one.
-  const same = oauth && isObject(current) && current.url === mcpUrl(options) && !keyed;
+  const authorization = Object.keys(headers).find((header) => header.toLowerCase() === "authorization");
+  // A rotated key needs no config change when the name of its variable is the same.
+  const reference = `Bearer \${${options.keyEnv ?? DEFAULT_KEY_ENV}}`;
+  const same = isObject(current) && current.url === mcpUrl(options) &&
+    (oauth ? authorization === undefined : authorization !== undefined && headers[authorization] === reference);
   const more: Extra = oauth ? { next: SIGN_IN["claude-code"](name) } : {};
   if (same) return { host: "claude-code", status: "unchanged", file, ...extra(more) };
   if (current !== undefined && options.existing === "keep") return { host: "claude-code", status: "skipped", file, note: KEPT, existing: true };
@@ -601,7 +608,7 @@ function claudeCodeUserStep(file: string, options: InstallOptions): InstallStep 
   const snippet = [...(current === undefined ? [] : [remove.join(" ")]), claudeCodeCommand({ ...options, scope: "user" })].join("\n");
   const note = oauth
     ? "Run this once, or use --project to write .mcp.json here."
-    : "Run this once (your shell fills in the key, which Claude Code keeps in ~/.claude.json), or use --project to write .mcp.json here.";
+    : `Run this once with the single quotes shown. Claude Code reads ${options.keyEnv ?? DEFAULT_KEY_ENV} from its environment when connecting.`;
   return { host: "claude-code", status: "manual", snippet, commands, ...extra({ ...more, note, existing: current !== undefined }) };
 }
 
@@ -774,7 +781,39 @@ function projectSteps(host: Host, environment: InstallEnvironment, options: Inst
   }
 }
 
-/** Plans (and, unless `dryRun`, makes) the changes. Throws only for options that make no sense, never half-way. */
+/** A skill directory can belong to a different distribution or contain local edits. Never merge into one. */
+function skillStep(host: "codex" | "claude-code", root: string, source: Buffer, dryRun: boolean): InstallStep {
+  const config = join(root, host === "codex" ? ".agents" : ".claude");
+  const skills = join(config, "skills");
+  const folder = join(skills, "mirabase");
+  const file = join(folder, "SKILL.md");
+  const step = { host, skill: true, file } as const;
+  try {
+    // In particular, a repository may link .agents or .claude outside the project.
+    for (const directory of [config, skills, folder]) {
+      const info = lstatSync(directory, { throwIfNoEntry: false });
+      if (info === undefined) break;
+      if (!info.isDirectory()) return { ...step, status: "skipped", note: `Kept the existing file or link at ${directory}.` };
+      if (directory === folder) {
+        const current = lstatSync(file, { throwIfNoEntry: false });
+        if (current?.isFile() && current.size === source.length && readFileSync(file).equals(source)) {
+          return { ...step, status: "unchanged" };
+        }
+        return { ...step, status: "skipped", note: "Kept your existing Mirabase skill directory and all its files." };
+      }
+    }
+    if (dryRun) return { ...step, status: "would-write", note: "Adds the bundled SKILL.md only. No plugin or hooks." };
+    mkdirSync(skills, { recursive: true });
+    mkdirSync(folder);
+    writeFileSync(file, source, { flag: "wx" });
+    return { ...step, status: "written", note: "Start a new session to load the skill." };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "file error";
+    return { ...step, status: "skipped", note: `Could not install the skill (${code}). Check the path and its permissions.` };
+  }
+}
+
+/** Plans (and, unless `dryRun`, makes) the changes. Validate the options and the bundled asset before writing. */
 export function install(environment: InstallEnvironment, options: InstallOptions = {}): InstallStep[] {
   // Checked before anything is written.
   codexConfigToml(options);
@@ -788,6 +827,15 @@ export function install(environment: InstallEnvironment, options: InstallOptions
     if (!HOSTS.includes(host)) throw new Error(`Unknown host: ${String(host)}. Known: ${HOSTS.join(", ")}.`);
   }
   const hosts = options.hosts ?? detectHosts(environment);
+  const skillHosts = options.skills === false ? [] : hosts.filter((host) => host === "codex" || host === "claude-code");
+  const source = skillHosts.length === 0 ? undefined : readFileSync(new URL("../skills/mirabase/SKILL.md", import.meta.url));
   const steps = options.project === true ? projectSteps : userSteps;
-  return hosts.flatMap((host) => steps(host, environment, options));
+  const result = hosts.flatMap((host) => options.keepServers?.has(host) === true ? [] : steps(host, environment, options));
+  if (source !== undefined) {
+    const root = options.project === true ? environment.cwd : environment.home;
+    for (const host of skillHosts) {
+      result.push(skillStep(host, root, source, options.dryRun === true));
+    }
+  }
+  return result;
 }

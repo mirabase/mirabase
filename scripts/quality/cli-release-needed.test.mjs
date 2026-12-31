@@ -50,6 +50,7 @@ const CASES = [
   ['the console', ['apps/developer-console/src/app.tsx'], true],
   ["the console's lockfile", ['apps/developer-console/package-lock.json'], true],
   ['a new file in a folder the before hook reads', ['apps/developer-console/public/new/图标.svg'], true],
+  ['the skill bundled by the console', ['integrations/mcp/skills/mirabase/SKILL.md'], true],
   ["the host files the CLI's tests compare", ['integrations/mcp/hosts/cursor/mcp.json'], true],
   ['the workflow', ['.github/workflows/ci.yml'], true],
   ['how files are checked out', ['.gitattributes'], true],
