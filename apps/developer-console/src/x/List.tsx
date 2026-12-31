@@ -74,6 +74,8 @@ export type ListProps<T> = {
   readonly foot?: ReactNode
   /** The foot of a list that is not read to its end (`ListMore`). Absent once the end is read. */
   readonly more?: ListMore | undefined
+  /** What is not loaded yet, for a page that draws the foot itself: the tick of the head reads it too. */
+  readonly rest?: Pick<ListMore, "load" | "busy" | "error"> | undefined
   readonly state?: BoardState | undefined
   /** The list's name for a screen reader (the page's title when absent is not known here, so pass it). */
   readonly label?: string | undefined
@@ -101,6 +103,34 @@ export type ListProps<T> = {
   readonly lines?: "two" | undefined
   /** The sort of the name column: its head becomes a button, as a column's does. */
   readonly nameSort?: { readonly dir: "asc" | "desc" | undefined; readonly onSort: () => void } | undefined
+}
+
+/** The tick of the head reads this many rows at most; the bar says how many are ticked. */
+const SELECT_ALL_MAX = 5000
+
+/**
+ * Select all is every row of the list, also those that are not loaded: the rows in hand are ticked at once, the rest as
+ * their pages arrive. It ends when the list is read to its end, a page cannot be read, or anything else changes the ticks.
+ */
+function useSelectAll(ids: readonly string[], selected: ReadonlySet<string> | undefined, onSelect: ((ids: ReadonlySet<string>) => void) | undefined, rest: Pick<ListMore, "load" | "busy" | "error"> | undefined): { readonly select: (ids: ReadonlySet<string>) => void; readonly takeAll: () => void } {
+  const [taking, setTaking] = useState(false)
+  /** The ticks this wrote last, and whether a page was asked for since. */
+  const own = useRef<ReadonlySet<string> | undefined>(undefined)
+  const asked = useRef(false)
+  const select = (next: ReadonlySet<string>) => { own.current = next; setTaking(false); onSelect?.(next) }
+  const busy = rest?.busy === true
+  const more = rest !== undefined
+  const error = rest?.error
+  useEffect(() => {
+    if (!taking) return
+    if (selected !== own.current) { setTaking(false); return }
+    if (ids.some((id) => selected?.has(id) !== true)) { own.current = new Set(ids); onSelect?.(own.current); return }
+    if (busy) return
+    if (rest === undefined || (asked.current && error !== undefined) || ids.length >= SELECT_ALL_MAX) { setTaking(false); return }
+    asked.current = true
+    rest.load()
+  }, [taking, ids, selected, busy, more, error])
+  return { select, takeAll: () => { if (more) { asked.current = false; setTaking(true) } } }
 }
 
 /** The widths at which the style sheet lets columns go (`hideBelow`). */
@@ -392,6 +422,7 @@ export function List<T>(p: ListProps<T>) {
 
   const state = p.state ?? { kind: "ready" }
   const selectable = p.onSelect !== undefined
+  const { select, takeAll } = useSelectAll(ids, p.selected, p.onSelect, p.rest ?? p.more)
   const templates = useMemo(() => columnTemplates(p.columns, selectable, p.menuOf !== undefined), [p.columns, selectable, p.menuOf !== undefined])
   const all = selectable && count > 0 && ids.every((id) => p.selected?.has(id) === true)
   const phoneOf = (column: Column<T>, index: number): "line" | "side" | undefined => {
@@ -485,7 +516,7 @@ export function List<T>(p: ListProps<T>) {
               {selectable && (
                 <th role="columnheader" scope="col" className="x-cell-check">
                   <label className="x-check">
-                    <input ref={everything} type="checkbox" aria-label={t("x.selectAll")} checked={all} disabled={count === 0} onChange={() => { p.onSelect?.(all ? new Set() : new Set(ids)) }} />
+                    <input ref={everything} type="checkbox" aria-label={t("x.selectAll")} checked={all} disabled={count === 0} onChange={() => { select(all ? new Set() : new Set(ids)); if (!all) takeAll() }} />
                   </label>
                 </th>
               )}

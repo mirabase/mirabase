@@ -26,10 +26,11 @@ let watching = false
 let place = ""
 
 /**
- * What a row shows of a decision made on this page: still `held` (Undo), `sent`, or `failed` (the record is as before).
+ * What a row shows of a decision made on this page: still `held` (Undo), `sending` (on its way: too late to undo, and
+ * not done), `sent` (the server has settled it), or `failed` (the record is as before).
  * `newText` is the text of a correction.
  */
-export type Settled = { readonly verb: string | undefined; readonly state: "held" | "sent" | "failed"; readonly newText?: string }
+export type Settled = { readonly verb: string | undefined; readonly state: "held" | "sending" | "sent" | "failed"; readonly newText?: string }
 let settled: ReadonlyMap<string, Settled> = new Map()
 /** Counts the moves to another page or Space: a call held before the move marks no row after it. */
 let era = 0
@@ -43,10 +44,10 @@ let person = 0
 const settleListeners = new Set<(calls: readonly SettledCall[]) => void>()
 const decisionListeners = new Set<(held: Held, state: "held" | "undone") => void>()
 
-function settle(held: Held, state: Settled["state"] | undefined): void {
+function settle(held: Held, state: Settled["state"] | undefined, only: readonly string[] = idsOf(held)): void {
   if (eras.get(held) !== era) return
   const next = new Map(settled)
-  for (const id of idsOf(held)) {
+  for (const id of only) {
     if (state === undefined) next.delete(id)
     else next.set(id, { verb: held.verb, state, ...(held.newText === undefined ? {} : { newText: held.newText }) })
   }
@@ -73,18 +74,31 @@ function report(): void {
 
 function send(held: Held, keepalive: boolean): Promise<void> {
   const mine = person
+  const answered: string[] = []
   const end = (state: SettledCall["state"]) => {
     if (mine !== person) return
-    settle(held, state)
-    finished = [...finished, { ids: idsOf(held), verb: held.verb, state }]
+    // A batch that stopped part-way: what the server settled before that is settled, the rest is as it was.
+    const rest = state === "sent" ? idsOf(held) : idsOf(held).filter((id) => !answered.includes(id))
+    settle(held, state, rest)
+    finished = [
+      ...finished, ...(rest.length === idsOf(held).length ? [] : [{ ids: answered, verb: held.verb, state: "sent" as const }]),
+      { ids: rest, verb: held.verb, state },
+    ]
     tell()
   }
+  settle(held, "sending")
+  tell()
   const call = Promise.resolve()
-    .then(() => held.send(keepalive ? { keepalive: true } : undefined))
+    .then(() => held.send(keepalive ? { keepalive: true } : undefined, (id) => {
+      if (mine !== person || answered.includes(id) || !idsOf(held).includes(id)) return
+      answered.push(id)
+      settle(held, "sent", [id])
+      tell()
+    }))
     .then(() => { end("sent") }, (error: unknown) => {
       end("failed")
       if (mine !== person) return
-      if (held.failed !== undefined) held.failed(error)
+      if (held.failed !== undefined) held.failed(error, answered)
       else notify({ tone: "bad", text: error instanceof Error && error.message !== "" ? `${held.label}: ${error.message}` : held.label })
     })
     .finally(() => { if (sending.delete(call)) report() })

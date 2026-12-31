@@ -233,3 +233,26 @@ test("after a sign-out nothing is held, no row is marked and no late answer is t
   assert.equal(heard.length, 2)
   stop()
 })
+
+test("a decision on its way is not made yet; a batch that stops part-way settles what the server answered", async () => {
+  let refuse: ((error: Error) => void) | undefined
+  let answeredOnes: readonly string[] = []
+  const ended: unknown[] = []
+  const stop = onSettled((calls) => { ended.push(...calls) })
+  hold({
+    id: "memory:confirm:a,b,c", label: "Confirm", ids: ["a", "b", "c"], verb: "confirm",
+    send: (_how, answered) => new Promise<void>((_done, no) => { refuse = no; answered?.("a"); answered?.("a"); answered?.("not in the batch") }),
+    failed: (_error, answered) => { answeredOnes = answered },
+  })
+  const all = flushHeld()
+  await arrived()
+  const states = () => ["a", "b", "c"].map((id) => settledNow().get(id)?.state)
+  assert.deepEqual(states(), ["sent", "sending", "sending"])
+  assert.equal(undoHeld("b"), false, "too late to take back")
+  refuse?.(new Error("no"))
+  await all
+  assert.deepEqual(states(), ["sent", "failed", "failed"])
+  assert.deepEqual(answeredOnes, ["a"])
+  assert.deepEqual(ended, [{ ids: ["a"], verb: "confirm", state: "sent" }, { ids: ["b", "c"], verb: "confirm", state: "failed" }])
+  stop()
+})

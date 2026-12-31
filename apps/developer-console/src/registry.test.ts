@@ -104,9 +104,9 @@ test("what cannot be taken back is marked, and is the last of its list", () => {
 
 // ---- A set of verbs as a page runs it ----
 type Rec = { readonly id: string; readonly space_id?: string }
-function context(extra: Partial<VerbContext> = {}): { readonly ctx: VerbContext; readonly notices: Notice[]; readonly held: { send: (how?: { keepalive?: boolean }) => Promise<void>; failed?: (error: unknown) => void }[]; readonly done: unknown[] } {
+function context(extra: Partial<VerbContext> = {}): { readonly ctx: VerbContext; readonly notices: Notice[]; readonly held: { send: (how?: { keepalive?: boolean }) => Promise<void>; failed?: (error: unknown, answered: readonly string[]) => void }[]; readonly done: unknown[] } {
   const notices: Notice[] = []
-  const held: { send: (how?: { keepalive?: boolean }) => Promise<void>; failed?: (error: unknown) => void }[] = []
+  const held: { send: (how?: { keepalive?: boolean }) => Promise<void>; failed?: (error: unknown, answered: readonly string[]) => void }[] = []
   const done: unknown[] = []
   const ctx = {
     api: {}, spaceId: "sp_view", caps: caps(true), language: "es", t: translator("es"),
@@ -133,7 +133,7 @@ test("a held verb that fails says so in the person's language and has the rows r
   const reject: Verb<Rec> = { id: "reject", label: "verb.reject", hold: true, allowed: () => true, run: async () => undefined }
   await verbSetOf<Rec>("memory", [reject], [{ id: "m1" }], ctx).run(reject)
   assert.equal(held.length, 1)
-  held[0]?.failed?.(new ApiError(429, "slow_down", "Too many requests"))
+  held[0]?.failed?.(new ApiError(429, "slow_down", "Too many requests"), [])
   assert.equal(notices.length, 1)
   assert.equal(notices[0]?.text.startsWith("No se pudo "), true)
   assert.equal(notices[0]?.text.includes("Too many requests"), false)

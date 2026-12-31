@@ -24,21 +24,21 @@ Entry
 <a id="space"></a>
 ## Space
 
-Space 是权限和路径的边界。每个账户有一个默认 Space，也可以用 `POST /v2/spaces` 创建更多 Space。成员、角色和文件树都按 Space 划分。
+Space 是权限和路径的边界。每个账号有一个默认 Space，也可以用 `POST /v2/spaces` 创建更多 Space。成员、角色和文件树都按 Space 划分。
 
 凡是填 Space id 的地方都可以写 `default`：调用方看得到自己的默认 Space 时，它指那个 Space；否则调用方只能看到一个 Space 时（例如只限定一个 Space 的 Key，或只加入了一个 Space 的 Agent），`default` 就是那个 Space；其余情况返回 404 `not_found`，这时要传 Space id。错误里的 `candidates` 会列出调用方可以写入的 Space，最多 12 个。
 
-一个账户可以有多个 Space（上限为 `tenant_spaces`，见 [限流与限额](https://mirabase.io/zh/developers/conventions#rate-limits)），因此可以为每个最终用户或每个项目分别创建一个。使用 `DELETE /v2/spaces/{space_id}` 删除 Space 会移除其中的全部数据且不可撤销。删除默认 Space 会返回 409 `default_space_protected`。
+一个账号可以有多个 Space（上限为 `tenant_spaces`，见 [限流与限额](https://mirabase.io/zh/developers/conventions#rate-limits)），因此可以为每个最终用户或每个项目分别创建一个。使用 `DELETE /v2/spaces/{space_id}` 删除 Space 会移除其中的全部数据且不可撤销。删除默认 Space 会返回 409 `default_space_protected`。
 
 <!-- switch:hosted -->
 **托管版（Mirabase Cloud）**
 
-在 Mirabase Cloud 上，首次登录会创建你的账户和它的默认 Space。`GET /v2/limits` 返回套餐的各项上限，包括 `tenant_spaces`。
+在 Mirabase Cloud 上，首次登录会创建你的账号和它的默认 Space。`GET /v2/limits` 返回套餐的各项上限，包括 `tenant_spaces`。
 
 <!-- switch:self-hosted -->
 **自部署**
 
-在自部署的引擎上，一个账户就是一个**租户**。入门环境会创建名为 `local` 的租户、一个默认 Space 和一个根 Key。`tenant_spaces` 默认为 10,000，可用 `MIRABASE_DEVELOPER_TENANT_SPACES` 修改；除非自行设置，否则不限制存储和每月写入次数。见 [Limits](../configuration.md#limits)。
+在自部署的引擎上，一个账号就是一个**租户**。入门环境会创建名为 `local` 的租户、一个默认 Space 和一个根 Key。`tenant_spaces` 默认为 10,000，可用 `MIRABASE_DEVELOPER_TENANT_SPACES` 修改；除非自行设置，否则不限制存储和每月写入次数。见 [Limits](../configuration.md#limits)。
 
 <!-- /switch -->
 
@@ -90,7 +90,7 @@ hits = user.search("when do we ship?")  # reads this Space only
 <a id="create-space"></a>
 ### 创建 Space
 
-具备 `knowledge:manage` 能力时，发送 `POST /v2/spaces` 可创建 Space。超出账户的 `tenant_spaces` 限额（可通过 `GET /v2/limits` 查看）会返回 409 `tenant_limit_reached`。用 `PATCH /v2/spaces/{space_id}` 修改 Space 的 `name` 和 `description`。
+具备 `knowledge:manage` 能力时，发送 `POST /v2/spaces` 可创建 Space。超出账号的 `tenant_spaces` 限额（可通过 `GET /v2/limits` 查看）会返回 409 `tenant_limit_reached`。用 `PATCH /v2/spaces/{space_id}` 修改 Space 的 `name` 和 `description`。
 
 <!-- table: POST /v2/spaces 请求体字段 -->
 | 字段 | 类型 | 必填 | 说明 |
@@ -196,7 +196,7 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 <a id="memory"></a>
 ## 记忆
 
-记忆是一条有范围、状态和来源的陈述：账户记忆、以 Entry 写入的记忆，或从 Entry 提炼出的事实。提炼出的事实不是 Entry，它的 id 也不是 Entry id；范围、状态和有效期见 [记忆模型](https://mirabase.io/zh/developers/memory#model)。
+记忆是一条有范围、状态和来源的陈述：账号记忆、以 Entry 写入的记忆，或从 Entry 提炼出的事实。提炼出的事实不是 Entry，它的 id 也不是 Entry id；范围、状态和有效期见 [记忆模型](https://mirabase.io/zh/developers/memory#model)。
 
 写入记忆时不会与已有的记忆比对。两条互相矛盾的记忆（例如先要简短的英文回复、后要详细的中文回复）都会生效，也都可能进入上下文。要替换一条记忆，请用 `POST /v2/memories/{memory_id}/correct` 更正它：旧的陈述不再生效，由新的陈述取代。
 

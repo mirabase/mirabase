@@ -12,7 +12,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import type { Api, EntryQuery, TrashedEntry } from "../../api.ts"
+import { ApiError, type Api, type EntryQuery, type TrashedEntry } from "../../api.ts"
+import { keptRead, keptWrite } from "../../kept.ts"
 import { knowledgeApi, type AttentionKind } from "../../knowledge-api.ts"
 import { isItem, stateOf, type ItemState } from "../../item-count.ts"
 import { isSystemFolderName, isSystemPath } from "../../layers/file-history.ts"
@@ -144,10 +145,11 @@ export function folderEntry(path: string, spaceId: string, at = ""): Entry {
 }
 
 /** A file of the tree whose Entry is not loaded: what the tree says of it. Its state is not known (`known` false). */
-export function entryOfItem(item: Pick<TreeItem, "path" | "name" | "entry_id" | "size_bytes" | "media_type" | "modified_at" | "updated_at">, spaceId: string): Entry {
+export function entryOfItem(item: Pick<TreeItem, "path" | "name" | "entry_id" | "version_id" | "size_bytes" | "media_type" | "modified_at" | "updated_at">, spaceId: string): Entry {
   const modified = item.modified_at ?? item.updated_at
   return {
     id: item.entry_id ?? `path:${item.path}`, space_id: spaceId, title: item.name, created_at: modified, updated_at: modified,
+    ...(item.version_id === undefined ? {} : { latest_version_id: item.version_id }),
     file: { path: item.path, size: item.size_bytes ?? 0, media_type: item.media_type ?? "application/octet-stream", modified_at: modified },
     knowledge: { state: "indexed" },
   }
@@ -451,9 +453,17 @@ export const POLL_MS = 10_000
 type FilesApi = Pick<Api, "more" | "folder" | "entries">
 
 /** The files of one Space: the Entry list in batches and the folders read so far. Remount it for another Space. */
+/** What was read of a Space, for the next time its files are opened in this tab (`kept.ts`); read again behind it. */
+type KeptFiles = { readonly items: readonly Entry[]; readonly next: string | undefined; readonly folders: readonly (readonly [string, FolderData])[] }
+/** Folders kept of a Space: each is read again on the way back. The first is the root. */
+const FOLDERS_KEPT = 12
+/** The Space cannot be read any more: nothing of it stays on the screen. */
+const refused = (error: unknown): boolean => error instanceof ApiError && (error.status === 403 || error.status === 404)
+
 export function useFiles(api: FilesApi, spaceId: string | undefined): FilesData {
-  const [list, setList] = useState<EntryList>({ items: [], next: undefined, state: "loading", busy: false })
-  const [folders, setFolders] = useState<ReadonlyMap<string, FolderData>>(new Map())
+  const [before] = useState(() => (spaceId === undefined ? undefined : keptRead<KeptFiles>(`files:${spaceId}`)))
+  const [list, setList] = useState<EntryList>(() => ({ items: before?.items ?? [], next: before?.next, state: before === undefined ? "loading" : "ready", busy: false }))
+  const [folders, setFolders] = useState<ReadonlyMap<string, FolderData>>(() => new Map(before?.folders))
   const live = useRef(true)
   const listNow = useRef(list)
   listNow.current = list
@@ -481,7 +491,7 @@ export function useFiles(api: FilesApi, spaceId: string | undefined): FilesData 
       }
       if (live.current) setList({ items: items.filter(stays(at)), next: batch.next, state: "ready", busy: false })
     } catch (error) {
-      if (live.current) setList((now) => ({ ...now, state: now.items.length === 0 ? "error" : now.state, error, busy: false }))
+      if (live.current) setList((now) => (now.items.length === 0 || refused(error) ? { items: [], next: undefined, state: "error", error, busy: false } : { ...now, error, busy: false }))
     }
   }, [api, spaceId])
 
@@ -570,6 +580,15 @@ export function useFiles(api: FilesApi, spaceId: string | undefined): FilesData 
   }, [readFirst, readFolder])
 
   useEffect(() => { void readFirst() }, [readFirst])
+  // The folders of the kept copy are as old as it is.
+  useEffect(() => { for (const [path] of before?.folders ?? []) readFolder(path, true) }, [])
+  useEffect(() => {
+    if (spaceId === undefined || list.busy) return
+    if (list.state === "error") { keptWrite(`files:${spaceId}`, undefined); return }
+    if (list.state !== "ready") return
+    const read = [...folders].filter(([, data]) => data.state === "ready").map(([path, data]) => [path, { items: data.items, next: data.next, state: data.state }] as const)
+    keptWrite(`files:${spaceId}`, { items: list.items, next: list.next, folders: read.slice(0, FOLDERS_KEPT) } satisfies KeptFiles)
+  }, [spaceId, list, folders])
 
   // While a loaded file is in progress the list is read again, as many pages as are loaded (ten at most).
   const inProgress = list.items.some((entry) => stateOf(entry) === "processing")

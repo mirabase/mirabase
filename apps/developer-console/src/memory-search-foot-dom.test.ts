@@ -47,7 +47,7 @@ test("a Space read to its end: the exact count, no foot count, and the filter na
 
 test("a filter that matches nothing says so and offers to clear it", async () => {
   const { host } = await page(FEW, "/memory?view=list&q=zebra")
-  await kit.until("the note", () => /No memories match\./u.test(host.textContent ?? ""))
+  await kit.until("the note", () => /Nothing matches “zebra”/u.test(host.textContent ?? ""))
   assert.equal(kit.rows(host).length, 0)
   await kit.click(kit.button(host, "Clear filters"))
   await kit.until("the rows", () => kit.rows(host).length === 3)

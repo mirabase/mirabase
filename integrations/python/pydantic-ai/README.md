@@ -1,6 +1,6 @@
 # mirabase-pydantic-ai
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#pydantic-ai) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
+[Website](https://mirabase.io), [Documentation](../../../docs/integrations/pydantic-ai.md), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
 [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.

@@ -7,10 +7,13 @@ import { useEffect, useRef, useState } from "react"
 
 import { WRITTEN_MEMORY_KINDS, type Api, type WrittenMemoryKind } from "../../api.ts"
 import { kindLabel } from "../../board.tsx"
+import { readDraft } from "../../drafts.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { notify } from "../../shell/notices.tsx"
 import type { Memory } from "../../space-data.ts"
 import { useErrorText } from "../../ui.tsx"
+import { useUnsavedWork } from "../../unsaved.ts"
+import { useDraft } from "../../use-draft.ts"
 import { isComposing } from "../../x/composing.ts"
 import { Inspector, useMayLeave } from "../../x/Inspector.tsx"
 import { useOpen } from "../../x/open.ts"
@@ -28,13 +31,17 @@ export function AddMemory({ api, spaceId, onAdded }: {
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const { step, close } = useOpen()
-  const [text, setText] = useState("")
-  const [kind, setKind] = useState<WrittenMemoryKind>("decision")
+  const [draft] = useState(() => readDraft("memory", spaceId))
+  const [text, setText] = useState(draft?.text ?? "")
+  const [kind, setKind] = useState<WrittenMemoryKind>(WRITTEN_MEMORY_KINDS.find((item) => item === draft?.extra) ?? "decision")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const field = useRef<HTMLTextAreaElement>(null)
   const saved = useRef(false)
-  useMayLeave(() => !saved.current && text.trim() !== "")
+  const typed = text.trim() !== ""
+  const drop = useDraft("memory", spaceId, "", typed ? { text, extra: kind } : undefined)
+  useMayLeave(() => !saved.current && typed, "memory", drop)
+  useUnsavedWork(typed)
   useEffect(() => { field.current?.focus() }, [])
   const ready = text.trim() !== "" && spaceId !== undefined && !busy
   const save = async () => {
@@ -44,6 +51,7 @@ export function AddMemory({ api, spaceId, onAdded }: {
     try {
       const memory = await api.createMemory(spaceId, text.trim(), kind)
       saved.current = true
+      drop()
       notify({ text: s("new.added") })
       onAdded(memory)
       step({ kind: "memory", id: memory.id })

@@ -28,6 +28,16 @@ const FILES = [
 
 const stateOf = (name: string): string => text(rowOf(name).querySelector("td:not(.x-cell-name):not(.x-cell-check)") as unknown as HTMLElement)
 
+// First in this file: only here have the verbs of a file not been read yet, as on a reload of the page.
+test("a reload with the editor open keeps it open: a form is not refused before its verbs are known", async () => {
+  kit.reset("/files?space=col_1&open=file:ent_a&do=edit")
+  const { api } = kit.engine({ entries: FILES })
+  await kit.mount("en", Files, { api, ...PAGE_PROPS })
+  await until("the rows", () => rowNames().length > 0)
+  await until("the verbs", () => document.querySelector(".x-list .x-icon-button") !== null)
+  assert.equal(new URLSearchParams(location.search).get("do"), "edit")
+})
+
 test("the State column shows the stage, then the failure; a file that is ready says nothing", async () => {
   kit.reset("/files?view=flat")
   const { api } = kit.engine({ entries: FILES })
@@ -269,4 +279,31 @@ test("where the console adds no content, the empty Space leads to connecting an 
     assert.equal((control("New") as unknown as HTMLButtonElement).disabled, true, "nothing to create here")
     assert.match(text(document.querySelector(".x-f-barreason") as unknown as HTMLElement), /with an API key/u, "the reason is text")
   })
+})
+
+test("the files of a Space seen before are there at once and read again behind it; another account, or a Space that is refused now, shows none", async () => {
+  const store = await kit.load<typeof import("./space-store.ts")>("/src/space-store.ts")
+  store.bindSpaceStore("t:one")
+  const first = kit.engine({ entries: FILES })
+  await kit.mount("en", Files, { api: first.api, ...PAGE_PROPS })
+  await until("the tree", () => rowNames().includes("a.md"))
+  kit.unmount()
+  const slow = kit.engine({ entries: [...FILES, fileOf("ent_f", "/new.md")] })
+  await kit.mount("en", Files, { api: slow.api, ...PAGE_PROPS })
+  assert.ok(rowNames().includes("a.md"), "drawn on the first frame")
+  await until("the file added meanwhile", () => rowNames().includes("new.md"))
+  kit.unmount()
+  const refused = () => json({ error: { code: "forbidden", message: "x" } }, 403)
+  const closed = kit.engine({ entries: FILES, routes: { "GET /v2/entries": refused, [`GET /v2/spaces/${SPACE.id}/tree`]: refused } })
+  await kit.mount("en", Files, { api: closed.api, ...PAGE_PROPS })
+  await until("no rows", () => rowNames().length === 0)
+  kit.unmount()
+  await kit.mount("en", Files, { api: first.api, ...PAGE_PROPS })
+  await until("the tree again", () => rowNames().includes("a.md"))
+  kit.unmount()
+  store.bindSpaceStore("t:two")
+  const never = kit.engine({ entries: [] })
+  await kit.mount("en", Files, { api: never.api, ...PAGE_PROPS })
+  assert.equal(rowNames().length, 0)
+  store.resetSpaceStore()
 })

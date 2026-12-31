@@ -11,12 +11,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { CAPABILITIES, type Api, type Capability, type Session, type Space } from "../api.ts"
 import type { Entry } from "../space-data.ts"
 import type { Edition } from "../edition/types.ts"
-import { useI18n, type Language, type Translate } from "../i18n.ts"
+import { sentenceGap, useI18n, type Language, type Translate } from "../i18n.ts"
 import { hold } from "../shell/held.ts"
 import { refreshNeeds } from "../shell/needs-store.ts"
 import { notify } from "../shell/notice-store.ts"
 import { isWithin } from "../upload.ts"
-import { couldNot } from "./errors.ts"
+import { couldNot, reasonOfError } from "./errors.ts"
 import { followLink, withFilters, type OpenKind } from "./open.ts"
 import type { Capabilities, ConfirmText, I18nKey, VerbChange, VerbContext } from "./types.ts"
 import { VERB_LOADERS } from "./verb-loaders.ts"
@@ -327,10 +327,11 @@ export function verbSetOf<T extends { readonly id: string }>(kind: OpenKind, ver
       const ids = items.map((item) => item.id)
       ctx.hold({
         id: ids.length === 1 ? `${kind}:${ids[0] ?? ""}` : `${kind}:${verb.id}:${ids.join(",")}`, ids, label, verb: verb.id,
-        send: (how) => verb.run(items, how?.keepalive === true ? { ...ctx, keepalive: true } : ctx),
-        // The rows were drawn settled: say why the call failed and let the page read them again.
-        failed: (error) => {
-          ctx.notify({ tone: "bad", text: couldNot(label, error, ctx.t, ctx.language) })
+        send: (how, answered) => verb.run(items, { ...ctx, ...(how?.keepalive === true ? { keepalive: true } : {}), ...(answered === undefined ? {} : { answered }) }),
+        // The rows were drawn settled: say what was done, why the rest was not, and let the page read them again.
+        failed: (error, answered) => {
+          ctx.notify({ tone: "bad", text: answered.length === 0 ? couldNot(label, error, ctx.t, ctx.language)
+            : `${ctx.t(verb.id === "confirm" ? "x.part.confirm" : verb.id === "reject" ? "x.part.reject" : "x.part", { n: answered.length, m: ids.length })}${sentenceGap(ctx.language)}${reasonOfError(error, ctx.t, ctx.language)}` })
           ctx.done({ changed: ids })
         },
       })

@@ -1,6 +1,6 @@
 # Mirabase documentation
 
-Mirabase is an open-source context system for AI agents: everything you need to give your agents better context. Agents put anything in and get it back in the shape a task needs: the original with every version, searchable knowledge, memories that cite their source, and one cited context pack per task, compiled within a token budget and coherent across your agent network. [Architecture](architecture.md) shows how the three layers (files, knowledge, memory) and the context compiler form one chain.
+Files in. Context out. Mirabase is an open-source context system for AI agents. Agents put anything in and get it back in the shape a task needs: the original with every version, searchable knowledge, memories that cite their source, and one cited context pack per task, compiled within a token budget and coherent across your agent network. [Architecture](architecture.md) shows how the three layers (files, knowledge, memory) and the separate Context Compiler form one chain.
 
 Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.io" are published at [mirabase.io/developers](https://mirabase.io/developers) from these files, in English and Chinese; [Writing documentation](contributing-docs.md) has the format. Look up any term in the [Glossary](glossary.md).
 
@@ -12,8 +12,8 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Work with versioned files in Mirabase using curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
 | [Concepts](concepts.md) | Spaces, Entries and versions, files, knowledge, memory, branches and access control. Also on mirabase.io. |
 | [MCP memory server](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
-| One page per agent | [Claude Code](integrations/claude-code.md) · [Codex](integrations/codex.md) · [Cursor](integrations/cursor.md) · [VS Code](integrations/vscode.md) · [Windsurf](integrations/windsurf.md) · [Claude Desktop](integrations/claude-desktop.md) · [Gemini CLI](integrations/gemini-cli.md) · [DeepSeek Harness](integrations/deepseek-harness.md): the steps, a check and the common mistakes for each |
-| [Framework integrations](integrations.md) | LangGraph, CrewAI, the Vercel AI SDK, LlamaIndex, Google ADK, Haystack, Strands Agents, Open Multi-Agent and the OpenAI Agents SDK: install, a short example and a guide for each. Also on mirabase.io. |
+| One page per agent | [Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md), [Cursor](integrations/cursor.md), [VS Code](integrations/vscode.md), [Devin Desktop](integrations/windsurf.md), [Claude Desktop](integrations/claude-desktop.md), [Gemini CLI](integrations/gemini-cli.md), [DeepSeek Harness](integrations/deepseek-harness.md): the steps, a check and the common mistakes for each |
+| [Framework integrations](integrations.md) | The Vercel AI SDK, LangChain, LangGraph, LlamaIndex, the OpenAI Agents SDK, Mastra, CrewAI, Dify, Strands Agents and Open Multi-Agent, and four that are not on PyPI yet: Google ADK, Pydantic AI, Microsoft Agent Framework and Haystack. Also on mirabase.io. |
 | [SDKs and CLI](sdks.md) | The TypeScript, Python and Go SDKs, the Go CLI, and where the Claude Code plugin is |
 | [REST API](api.md) | Authentication, errors, conditional writes, retries, pagination. Where the OpenAPI document is. |
 | [Members, Space access and reviews](access-and-reviews.md) | Who may use an engine, each member's role and folders in a Space, and approving the changes agents propose: the console pages and the API calls behind them |
@@ -53,7 +53,7 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Versioning and compatibility](versioning.md) | Version numbers, breaking changes, deprecation |
 | [Measuring quality](measuring.md) | How we measure: accuracy, tokens and latency together, on a held-out set |
 | [Benchmarks](benchmarks.md) | Earlier LoCoMo and token measurements, with their settings, caveats and the rules they miss |
-| [Roadmap](roadmap.md) | What comes in the first weeks after the release, what comes after, what we do not plan |
+| [Roadmap](roadmap.md) | What comes next, and what we do not plan |
 | [Contributing](../CONTRIBUTING.md) | Where help is wanted, the local setup, tests, and how a pull request lands |
 | [Start here (#151)](https://github.com/mirabase/mirabase/issues/151) | The tasks open now, from a few hours of work to bigger projects, and how to claim one |
 | [Issues and pull requests](community/triage.md) | What happens after you open one, how long it takes, what each label means |

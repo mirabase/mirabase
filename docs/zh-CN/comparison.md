@@ -20,7 +20,7 @@
 
 ### Mem0 有哪些可以自己部署的开源替代方案？
 
-Mirabase、OpenViking、Graphiti、Cognee、Hindsight、MemOS 和 Basic Memory 都能在自己的电脑或服务器上运行。Mem0 自身也有自托管服务端。按要存的内容选：
+Mirabase、OpenViking、Graphiti、Cognee、Hindsight、MemOS 和 Basic Memory 都能在自己的电脑或服务器上运行。Mem0 自身也有自部署服务端。按要存的内容选：
 
 - 要知识图谱：Graphiti、Cognee。
 - 要本机 Markdown 笔记：Basic Memory。
@@ -69,13 +69,13 @@ Agent 写入时带上 `If-Match`，依据旧版本的修改会被 Mirabase 拒�
 
 ### 聊天产品要记住每个用户
 
-给每个最终用户一个单独的 Space，用你自己的用户 ID 定位，把对话写进去。每次请求指定这个 Space，或者把 SDK 客户端固定在它上面，搜索、上下文和记忆就都限定在其中（[一个最终用户一个 Space](concepts.md#space-per-user)）。有一个例外：上下文和带 `include: ["memory"]` 的搜索仍可能返回 Key 所有者的账户记忆（不属于任何 Space）；用 `allowed_space_ids` 限定在该 Space 的 Key 读不到它们。这个 Space 里被遗忘的记忆默认 30 天内可以恢复（[常见问题](faq.md#can-a-memory-be-forgotten-and-can-that-be-undone)）。
+给每个最终用户一个单独的 Space，用你自己的用户 ID 定位，把对话写进去。每次请求指定这个 Space，或者把 SDK 客户端固定在它上面，搜索、上下文和记忆就都限定在其中（[一个最终用户一个 Space](concepts.md#space-per-user)）。有一个例外：上下文和带 `include: ["memory"]` 的搜索仍可能返回 Key 所有者的账号记忆（不属于任何 Space）；用 `allowed_space_ids` 限定在该 Space 的 Key 读不到它们。这个 Space 里被遗忘的记忆默认 30 天内可以恢复（[常见问题](faq.md#can-a-memory-be-forgotten-and-can-that-be-undone)）。
 
 ## 什么时候选别的项目
 
 以下情况更适合用其他开源项目。各项目的说明于 2026-12-24 对照其 README 核对。
 
-- [Mem0](https://github.com/mem0ai/mem0)：想用 pip 或 npm 把记忆作为进程内的库来用（Mirabase 以服务形式运行）。Mem0 按用户、会话和 Agent 保存对话中的记忆，也有自托管服务端和云平台。
+- [Mem0](https://github.com/mem0ai/mem0)：想用 pip 或 npm 把记忆作为进程内的库来用（Mirabase 以服务形式运行）。Mem0 按用户、会话和 Agent 保存对话中的记忆，也有自部署服务端和云平台。
 - [Graphiti](https://github.com/getzep/graphiti)：需要 Python 的时序知识图谱框架，事实带有效期，可以查询某个时间点的情况。实体类型用 Pydantic 定义，数据库自备 Neo4j、FalkorDB、Amazon Neptune 或 Relate，也可以用托管服务 Zep。
 - [Letta](https://github.com/letta-ai/letta-code)：想要一个自带命令行的完整 Agent，记忆存在它直接编辑的 git 仓库里。Letta Code 也能在 Slack、Telegram 和 Discord 里工作。
 - [Cognee](https://github.com/topoteretes/cognee)：想用 Python 包把文档、代码和对话变成知识图谱，并自定义数据模型和本体。也适合想在 CPU 上用本地小模型、不用 API Key 抽取图谱的情况。

@@ -30,7 +30,7 @@ API、SDK、MCP 和这些文档中用到的术语。API 名称用 `code` 格式�
 | ETag | 你所读取版本的 id，带引号。把它作为 `If-Match` 发回，就能让写入成为有条件的写入。 |
 | 外部 id（`ext:`） | 调用方提供的 Space 标识，写成 `ext:<external_id>`，凡是接受 Space id 的地方都可以用；这样不需要映射表，一次调用就能为某个最终用户找到或创建同一个 Space。见[核心概念](concepts.md#space-per-user)。 |
 | 文件卡片（File card） | `GET /v2/spaces/{space_id}/files/card`。不读取文件就能了解它的内容：摘要、带读取偏移的大纲、从中提炼的记忆、表格的列，以及它是从哪些文件复制或派生而来的。 |
-| 遗忘（Forget） | 在所有读取中隐藏一条记忆（`DELETE /v2/memories/{memory_id}`）。默认 30 天内可以恢复，之后会被抹除。被遗忘的账户记忆会立即抹除。 |
+| 遗忘（Forget） | 在所有读取中隐藏一条记忆（`DELETE /v2/memories/{memory_id}`）。默认 30 天内可以恢复，之后会被抹除。被遗忘的账号记忆会立即抹除。 |
 | 幂等键（Idempotency key） | `Idempotency-Key` 请求头。在支持它的操作上，24 小时内用相同的键、凭据和输入重试，会重放第一次的结果，而不会写入两次。见 [REST API](../api.md#concurrency-and-retries)。 |
 | 导入（Ingest） | `POST /v2/spaces/{space_id}/ingest`。把一段文本、一个网址或一段对话存为 Entry。 |
 | 任务（Job） | 对 Entry 的后台工作，例如解析、索引或提炼。`GET /v2/jobs/{job_id}` 返回它的状态。 |
@@ -49,7 +49,7 @@ API、SDK、MCP 和这些文档中用到的术语。API 名称用 `code` 格式�
 | 主体（Principal） | 执行操作的一方：一个人、一个 Agent 或一个最终用户。每个版本和记忆的变更都会记录它的主体。 |
 | 提案（Proposal） | 等待审阅者批准后才会进入 main 的变更。 |
 | 来源（Provenance） | 一条记忆或一个版本从哪里来：来源文本、主体和时间。 |
-| 清除（Purge） | 把一个 Entry 从回收站中永久删除，无法撤销。只由这个 Entry 支持的记忆会一起删除，该文件以及它在 Space 各分支上的相同副本也一样。 |
+| 清除（Purge） | 把一个 Entry 从废纸篓中永久删除，无法撤销。只由这个 Entry 支持的记忆会一起删除，该文件以及它在 Space 各分支上的相同副本也一样。 |
 | 重排（Rerank） | 由重排模型对检索到的片段做第二轮打分。可选。 |
 | 回滚（Revert） | 把较早版本的内容写成一个新版本。历史会保留。 |
 | 根 Key（Root key） | 一个主体的 Key：租户的第一个 `tenant_admin`（所有者）。它在租户创建时生成：由 `bootstrap` 生成，由入门环境为租户 `local` 生成，或保存在单机部署的 `.self-host/root-key.json` 中。它无所不能，包括签发 Key，所以绝不要交给 Agent。 |
@@ -59,10 +59,10 @@ API、SDK、MCP 和这些文档中用到的术语。API 名称用 `code` 格式�
 | Space | 存放文件和记忆的容器，类似项目文件夹。一个租户有一个或多个 Space。Key 可以限定在部分 Space 内。 |
 | 替身模型（Stand-in model） | `./scripts/setup-models.sh --provider stand-in`。这是入门环境中聊天模型的空闲替身（`examples/stub-model`），用于演示、示例和测试。它不是语言模型，所以不要用它处理你自己的文件。见 [Stub model](../../examples/stub-model/README.md)。 |
 | 入门环境（Starter） | `compose.quickstart.yml` 部署：它运行引擎、PostgreSQL 和一个小型本地嵌入模型，用于试用 Mirabase 和开发；不适合存放真实数据。见[自部署](../self-hosting.md#starter)。 |
-| 租户（Tenant） | 一次安装中，一个账户相互隔离的数据。隔离由数据库保证。 |
+| 租户（Tenant） | 一次安装中，一个账号相互隔离的数据。隔离由数据库保证。 |
 | 档位（Tier） | 上下文请求的搜索力度：`fast`（只做词法检索，不用嵌入或重排模型）、`standard`（默认：词法加稠密检索，再重排）或 `deep`（同 `standard`，候选数量加倍）。 |
 | Token | 模型文本的计量单位。上下文包和记忆文件都按 token 计算大小。 |
 | 工具集（Toolset） | 一组命名的 MCP 工具（`core`、`history`、`memory`、`ingest`、`answer`、`knowledge`）。`/mcp?toolsets=` 只列出指定的那些。见 [MCP](../mcp.md#toolsets)。 |
-| 回收站（Trash） | 被删除的文件去的地方。清除之前都可以恢复：`GET /v2/entries?trashed=true` 列出回收站，`POST /v2/entries/{entry_id}/restore` 把条目放回原路径。 |
+| 废纸篓（Trash） | 被删除的文件去的地方。清除之前都可以恢复：`GET /v2/entries?trashed=true` 列出废纸篓，`POST /v2/entries/{entry_id}/restore` 把条目放回原路径。 |
 | 版本（Version） | Entry 内容的一个不可变状态。写入新内容会创建一个版本；写入完全相同的字节则返回已有的版本（`version_created: false`）。 |
 | Webhook | 接收来自 Space 的已签名变更事件的 HTTPS 端点。 |

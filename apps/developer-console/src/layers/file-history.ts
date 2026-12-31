@@ -124,7 +124,8 @@ export function historyOfVersionList(listed: readonly ListedVersion[], more: boo
   const base = historyOfListedVersions(listed, more)
   if (dossier === null || dossier === undefined) return base
   const told = new Map(dossier.stored_by.data.map((version) => [version.version_id, version]))
-  return { ...base, total: Math.max(base.total, dossier.stored_by.versions), versions: base.versions.map((version) => ({ ...version, ...told.get(version.version_id), ...own(version) })) }
+  // A list read to its end counts them itself: a dossier read at another time may know one more or one less.
+  return { ...base, total: more ? Math.max(base.total, dossier.stored_by.versions) : base.total, versions: base.versions.map((version) => ({ ...version, ...told.get(version.version_id), ...own(version) })) }
 }
 
 /** What the version list says itself wins over the dossier; its operation is only inferred, so it does not. */

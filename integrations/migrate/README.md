@@ -1,7 +1,7 @@
 # @mirabase/migrate
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Comparisons and migration steps](https://mirabase.io/compare) · [Use cases](https://mirabase.io/use-cases)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[Comparisons and migration steps](https://mirabase.io/compare), [Use cases](https://mirabase.io/use-cases)
 
 Migrate from Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph, LangMem, Supermemory, Cognee, ChatGPT,
 Claude, Open WebUI, or Markdown folders and Obsidian vaults to Mirabase with one command: your memories,
@@ -51,8 +51,8 @@ to a file first. `pull openwebui` does the same for
 | Cognee | The folder its migration export writes (Open Memory Protocol or COGX) | Memories, episodes as conversations, current facts, documents |
 | ChatGPT | Settings, Data controls, Export data: the `.zip`, its folder, or `conversations.json`; a pasted list of saved memories as a `.txt` file ([below](#migrate-from-chatgpt-to-mirabase)) | Every conversation on the branch you last saw, with its dates; custom instructions as preferences |
 | Claude | Settings, Privacy, Export data: the `.zip`, its folder, or its JSON files ([below](#migrate-from-claude-to-mirabase)) | Every conversation on its newest branch, attachments' text, project documents and instructions, memory |
-| Open WebUI | Settings, Data Controls, Export Chats: the `.json` file ([below](#migrate-from-open-webui-to-mirabase)) | Every chat on the branch being shown, under its user, with its dates and tags; attachments' text when the file holds it |
-| Open WebUI memories and knowledge | `OPENWEBUI_API_KEY=… npx @mirabase/migrate pull openwebui --source-url <url> --out <folder>`, then pass the folder ([below](#save-memories-and-knowledge-files-from-open-webui)) | Memories with their dates; the files of your knowledge bases, with their directories, as files under `/imports/openwebui/` |
+| Open WebUI (next release) | Settings, Data Controls, Export Chats: the `.json` file ([below](#migrate-from-open-webui-to-mirabase)) | Every chat on the branch being shown, under its user, with its dates and tags; attachments' text when the file holds it |
+| Open WebUI memories and knowledge (next release) | `OPENWEBUI_API_KEY=… npx @mirabase/migrate pull openwebui --source-url <url> --out <folder>`, then pass the folder ([below](#save-memories-and-knowledge-files-from-open-webui)) | Memories with their dates; the files of your knowledge bases, with their directories, as files under `/imports/openwebui/` |
 | Markdown folder or Obsidian vault | Pass the folder directly: `npx @mirabase/migrate markdown ~/Notes/MyVault` (`obsidian` also works, or omit the source for auto-detection). If a folder holds both `.obsidian/` and another product's export (such as a Letta memory folder opened in Obsidian), name that source explicitly (`letta`, `chatgpt`, `claude`). | Every `.md` and `.txt` note as a versioned file under `/imports/<folder>/`, with front matter preserved; hidden folders (`.obsidian/`, `.trash/`) are skipped |
 | Claude Code | The project folder (`./my-project`, with its `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/`) and its auto-memory folder, `~/.claude/projects/<project>/memory` ([below](#migrate-from-claude-code-to-mirabase)) | Each of those Markdown files as a file, unchanged, under `/imports/claude-code/<project>/`; settings, credentials and session transcripts are never read |
 | All coding agents on this computer | Nothing to export: `npx @mirabase/migrate agents` ([below](#import-what-the-agents-on-your-computer-remember)) | One memory for each statement, equal ones once; longer texts as files |
@@ -63,6 +63,9 @@ counted under Left out in the plan, never guessed. Account files (`user.json`, `
 never opened.
 
 ### Save memories and knowledge files from Open WebUI
+
+> **Not released yet.** The published package, 0.12.0, has no Open WebUI support. Until the next release, build this
+> checkout and run `node integrations/migrate/dist/cli.js` in place of `npx @mirabase/migrate`.
 
 Open WebUI has no export for memories or knowledge bases. `pull openwebui` saves them from your own instance to a new
 folder. It only reads. Create an API key in Open WebUI (an administrator may have to turn API keys on
@@ -184,12 +187,12 @@ private folder.
 
 Each item is one write request; each memory is one more for its provenance, and the plan prints the total. Against
 Mirabase Cloud it also says how long that takes on the free plan (60 writes a minute), and when the import is larger
-than the free plan's 10,000 writes a month, that it stops cleanly at the quota and continues when run again. A
+than the free plan's write quota, that it stops cleanly at the quota and continues when run again. A
 self-hosted engine sets its own limits. While importing, the command:
 
 - waits out a rate limit or a busy Space (`Rate limited. Waiting N s.`) and retries the same item, up to five times;
 - retries a lost connection after 2, 8 and 30 seconds, then stops (`Cannot reach <api>.`);
-- stops at once on a refused key, an unpaid plan or a used-up monthly quota, and after five items in a row fail the
+- stops at once on a refused key, an unpaid plan or a used-up quota, and after five items in a row fail the
   same way, instead of failing every item that is left;
 - on Ctrl-C, finishes the item in flight, prints the summary and exits.
 
@@ -526,6 +529,9 @@ npx @mirabase/migrate claude ./claude-export     # the unzipped folder
 ```
 
 ### Migrate from Open WebUI to Mirabase
+
+> **Not released yet.** The published package, 0.12.0, does not read Open WebUI exports. Until the next release, build
+> this checkout and run `node integrations/migrate/dist/cli.js` in place of `npx @mirabase/migrate`.
 
 In Open WebUI, open Settings, Data Controls, choose Export Chats, and pass the `.json` file it saves. The JSON file of
 one chat works too.

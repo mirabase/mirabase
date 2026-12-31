@@ -9,10 +9,14 @@ name: Alpine package pins
 #
 # The pull request is the App's (the repository review App, docs/review-bot.md): its commit is authored, committed and
 # signed off by the App's bot user, so the DCO check passes, and, unlike one opened with the workflow token, it starts
-# CI. It is never merged automatically. The branch is replaced only while every commit on it is the App's: once a
+# CI. It is never merged automatically. The branch is replaced only while every commit on it is a bot's: once a
 # maintainer adds a commit (for example to update the comments above the pins), the run leaves it alone. When the
-# indexes serve the revisions main already pins, an open pull request is closed. Until the App's secrets are set, the
-# run writes what would move into its summary and fails when something can move.
+# indexes serve the revisions main already pins, an open pull request is closed.
+#
+# Until the App's secrets are set, the run pushes the same commit to the same branch with the workflow token, which may
+# not open pull requests here, and keeps one issue open with what moves and the link that opens the pull request: a
+# person opens it, so it starts CI, and reviews it. The run fails too, so it is seen in the list of runs. Before, it only
+# failed: on 30 and 31 December 2026 nobody saw it, and the cold build broke.
 
 on:
   schedule:
@@ -32,6 +36,10 @@ jobs:
     if: github.repository == 'mirabase/mirabase'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Used only without the App, and only by the last step: checkout keeps no token.
+    permissions:
+      contents: write
+      issues: write
     env:
       APP_CONFIGURED: ${{ secrets.REVIEW_APP_ID != '' && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
     steps:
@@ -48,14 +56,6 @@ jobs:
         run: node scripts/quality/apk-pins-refresh.mjs --write --summary "$RUNNER_TEMP/body.md"
       - name: Check the pins that were written
         run: node scripts/quality/dockerfile-pins.mjs apps/mirabase-engine/Dockerfile deploy/all-in-one/Dockerfile
-      - name: Without the App, report the moves here and fail when there are any
-        if: env.APP_CONFIGURED != 'true'
-        run: |
-          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "::error::The pins can move (see the summary), but REVIEW_APP_ID and REVIEW_APP_PRIVATE_KEY are not set (docs/review-bot.md, \"Dependency maintenance\"), so no pull request is opened."
-            exit 1
-          fi
       - name: Issue a token for this repository only
         id: app
         if: env.APP_CONFIGURED == 'true'
@@ -65,40 +65,72 @@ jobs:
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Open, update or close the pull request
-        if: env.APP_CONFIGURED == 'true'
+      - name: Open, update or close the pull request, or the issue that asks for it
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          WORKFLOW_TOKEN: ${{ github.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug || 'github-actions' }}
           BASE: ${{ github.event.repository.default_branch }}
           BRANCH: automation/apk-pins
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          open=$(gh pr list --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')
+          # The issue is GitHub Actions' own, whoever pushes the branch.
+          issue() { GH_TOKEN="$WORKFLOW_TOKEN" scripts/quality/tracked-issue.sh "$@"; }
+          # Without the App: the branch is pushed, a person opens the pull request.
+          ask() {
+            {
+              echo "Alpine no longer serves some package revisions that the images pin. Builds without a cache fail, or soon will, and a release would stop at its image."
+              echo
+              echo "**[Open the pull request]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1)** from the branch \`$BRANCH\`, review it and merge it. If one is already open and the branch has moved since, close and reopen it to start CI."
+              echo
+              cat "$RUNNER_TEMP/body.md"
+              echo
+              echo "Updated every day by [apk-pins-refresh.yml]($RUN_URL), and closed once \`$BASE\` has the pins. With the repository App set up (docs/review-bot.md, \"Dependency maintenance\"), the pull request opens by itself."
+            } >"$RUNNER_TEMP/issue.md"
+            issue open apk-pins "The Alpine package pins of the images are out of date" "$RUNNER_TEMP/issue.md"
+            echo "::error::The pins of $BASE are out of date. Open the pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1"
+            exit 1
+          }
+          open=
+          if [ "$APP_CONFIGURED" = true ]; then
+            open=$(gh pr list --head "$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')
+          fi
+          if [ -z "$(git status --porcelain)" ] && grep -q '^Needs a hand edit:' "$RUNNER_TEMP/body.md"; then
+            { echo "Some Alpine package pins of the images need a hand edit; the daily run cannot move them ($RUN_URL)."; echo; cat "$RUNNER_TEMP/body.md"; } >"$RUNNER_TEMP/issue.md"
+            issue open apk-pins "The Alpine package pins of the images are out of date" "$RUNNER_TEMP/issue.md"
+            echo "::error::Some pins need a hand edit; see the summary of the packages in the issue."
+            exit 1
+          fi
           if [ -z "$(git status --porcelain)" ]; then
             echo "Every pin is the revision Alpine serves."
             if [ -n "$open" ]; then
               gh pr close "$open" --delete-branch --comment "The pins on \`$BASE\` are now the revisions Alpine serves; nothing left to change."
             fi
+            issue close apk-pins "The pins on \`$BASE\` are the revisions Alpine serves ($RUN_URL)."
             exit 0
           fi
-          # The App's bot user: name and noreply address, as GitHub shows its commits.
+          # The bot user (the App's, or GitHub Actions' without it): name and noreply address, as GitHub shows its commits.
           name="${APP_SLUG}[bot]"
           email="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)+${name}@users.noreply.github.com"
           git -c user.name="$name" -c user.email="$email" commit --quiet --all --signoff \
             --message "build(images): move the Alpine package pins to the revisions Alpine serves"
           if git fetch --quiet origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
-            if git log --format='%ae' "origin/$BASE..origin/$BRANCH" | grep -qvxF "$email"; then
-              echo "::notice::$BRANCH has commits by someone other than ${name}; leaving it as it is."
+            # Commits of either bot may be replaced: the ones from before the App was set up are GitHub Actions'.
+            if git log --format='%ae' "origin/$BASE..origin/$BRANCH" | grep -vxF "$email" | grep -qvxF '41898282+github-actions[bot]@users.noreply.github.com'; then
+              echo "::notice::$BRANCH has commits by a person; leaving it as it is."
+              [ "$APP_CONFIGURED" = true ] || ask
               exit 0
             fi
             if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "origin/$BRANCH^{tree}")" ]; then
               echo "$BRANCH already has these pins."
+              [ "$APP_CONFIGURED" = true ] || ask
               [ -z "$open" ] || gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md"
               exit 0
             fi
           fi
           git push --quiet --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          [ "$APP_CONFIGURED" = true ] || ask
           if [ -n "$open" ]; then
             gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md"
           else

@@ -3,9 +3,8 @@
  * with what needs a person there (failed files and memories to review, from the needs store), `New Space` and
  * `Manage Spaces`.
  *
- * Choosing a Space follows `spaceHref`: on a Space page the page stays and `?space=` is replaced (the open record and
- * the filters go); on an account page the Space's Home opens. It goes through `followLink`, so unsaved text is asked
- * about first. Closed without a choice, the focus goes back to where it was: the button, or the row `S` was pressed on.
+ * Choosing a Space (`switchSpace`) keeps the page, its view, its filters and a typed question; the open record and the
+ * folder belong to the Space that is left, and are there again on the way back. Unsaved text is asked about first. Closed without a choice, the focus goes back to where it was: the button, or the row `S` was pressed on.
  */
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 
@@ -16,7 +15,7 @@ import { loadSpaces, SPACE_PAGE_SIZE, SPACE_PAGES, useSpaces } from "../space-st
 import { tallyText } from "../tally.ts"
 import { useErrorText } from "../ui.tsx"
 import { isComposing } from "../x/composing.ts"
-import { followLink, spaceHref } from "../x/open.ts"
+import { followLink, spaceHref, switchHref, switchSpace } from "../x/open.ts"
 import { focusedNow, giveBack } from "./focus.ts"
 import { KEY_ORDER, useKeys } from "./keys.ts"
 import { modalOpen } from "./modal-store.ts"
@@ -99,7 +98,7 @@ export function SpaceSwitcher({ api, needs, session, space, route, mode, manage 
 
   const choose = (target: Space) => {
     close(true)
-    if (target.id !== space?.id || route === undefined) followLink(spaceHref(route, target.id))
+    if (target.id !== space?.id || route === undefined) switchSpace(route, target.id)
   }
   const onFieldKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (isComposing(event)) return
@@ -171,7 +170,7 @@ export function SpaceSwitcher({ api, needs, session, space, route, mode, manage 
                 <li key={each.id} role="presentation">
                   <a
                     id={optionId(index)} role="option" aria-selected={index === active} aria-current={each.id === space?.id ? "true" : undefined}
-                    className="x-space-option" href={spaceHref(route, each.id)} tabIndex={-1}
+                    className="x-space-option" href={switchHref(route, each.id, location)} tabIndex={-1}
                     onMouseEnter={() => { setActive(index) }}
                     onClick={(event) => {
                       // A click with a modifier key opens the Space in a new tab: the browser's.
@@ -210,13 +209,14 @@ export function SpaceSwitcher({ api, needs, session, space, route, mode, manage 
                 </button>
               )}
               {draft !== undefined && (
+                // Nothing with the focus is disabled while it saves: the focus would leave, and the popover with it.
                 <form className="x-space-form" noValidate onSubmit={(event) => { void create(event) }}>
                   <input
                     ref={nameField} type="text" autoFocus maxLength={512} aria-label={s("space.name")} placeholder={s("space.name")} autoComplete="off"
                     aria-invalid={draft.problem !== ""} aria-describedby={draft.problem === "" ? undefined : `${id}-problem`}
-                    value={draft.name} disabled={draft.busy} onChange={(event) => { setDraft({ ...draft, name: event.target.value, problem: "" }) }}
+                    value={draft.name} readOnly={draft.busy} onChange={(event) => { setDraft({ ...draft, name: event.target.value, problem: "" }) }}
                   />
-                  <button type="submit" className="x-button" disabled={draft.busy}>{s("space.create")}</button>
+                  <button type="submit" className="x-button" aria-disabled={draft.busy ? true : undefined}>{s("space.create")}</button>
                   <button type="button" className="x-button" disabled={draft.busy} onClick={() => { setDraft(undefined); field.current?.focus() }}>{t("common.cancel")}</button>
                   {draft.problem !== "" && <p id={`${id}-problem`} className="x-space-problem" role="alert">{draft.problem}</p>}
                 </form>

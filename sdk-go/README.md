@@ -1,7 +1,7 @@
 # Mirabase Go SDK
 
-The Go client for the Mirabase Developer API, one API for files, knowledge and memory: versioned files, search, the
-context compiler, cited answers and memories that cite their source. Standard library only, Go 1.23 or newer.
+The Go client for the Mirabase Developer API, files in, context out: versioned files, searchable
+knowledge, long-term memory, cited answers, and context packs from the Context Compiler. Standard library only, Go 1.23 or newer.
 
 ## Install
 
@@ -106,7 +106,7 @@ _, err = mb.RememberMessages(ctx, []mirabase.ConversationMessage{
 }, &mirabase.RememberMessagesParams{SessionID: "chat-42"})
 
 // One compact context request (a 2,500-token budget unless RecallParams.BudgetTokens is set; the query is cut to
-// its last 1,000 characters). Text is ready for a system prompt and is "" when nothing was found.
+// its last 1,000 characters). Text goes at the end of the user message and is "" when nothing was found.
 recalled, err := mb.Recall(ctx, "When do we ship?", nil)
 fmt.Println(recalled.Text)       // <mirabase_context> ... </mirabase_context>
 fmt.Println(recalled.Citations)  // the sources it cites as [c1], [c2]

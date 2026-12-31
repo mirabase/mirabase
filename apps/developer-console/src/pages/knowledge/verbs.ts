@@ -53,6 +53,7 @@ function ofMemory(id: "confirm" | "reject" | "correct" | "forget"): Verb<FactIte
   const factIds = (ids: readonly string[] | undefined) => ids?.map((memoryId) => `fact:${memoryId}`)
   const forFacts = (ctx: VerbContext): VerbContext => ({
     ...ctx,
+    ...(ctx.answered === undefined ? {} : { answered: (id: string) => { ctx.answered?.(`fact:${id}`) } }),
     done: (change: VerbChange) => {
       const [changed, removed] = [factIds(change.changed), factIds(change.removed)]
       ctx.done({ ...change, ...(changed === undefined ? {} : { changed }), ...(removed === undefined ? {} : { removed }) })

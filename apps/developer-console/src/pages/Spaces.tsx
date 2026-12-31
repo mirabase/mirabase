@@ -10,6 +10,8 @@ import { formatBytes } from "../snippets.ts"
 import { useSpaceFigures } from "../space-figures.ts"
 import { loadSpaces, setCurrentSpace } from "../space-store.ts"
 import { tallyText } from "../tally.ts"
+import { useMayLeave, useUnsavedWork } from "../unsaved.ts"
+import { LeaveQuestion } from "../x/LeaveQuestion.tsx"
 import { SpaceAccess } from "./SpaceAccess.tsx"
 import { NAME_MARK, Named } from "./KeyScope.tsx"
 import { ActionsHeader, CopyButton, ErrorNote, formatDate, formatTimestamp, ListFooter, PageHeader, PagePending, Skeleton, StateBlock, useErrorText, usePagedList } from "../ui.tsx"
@@ -35,6 +37,10 @@ function SpaceForm({ space, onSaved, onCancel, save }: {
   const [error, setError] = useState("")
   const form = useRef<HTMLFormElement>(null)
   const nameMissing = name.trim() === ""
+  const saved = useRef(false)
+  const typed = name.trim() !== (space?.name ?? "") || description.trim() !== (space?.description ?? "")
+  useMayLeave(() => !saved.current && typed, "form", onCancel)
+  useUnsavedWork(typed)
   // Opened from a row further down: bring the form into view (the name field takes focus itself).
   useEffect(() => { form.current?.scrollIntoView?.({ block: "nearest" }) }, [])
 
@@ -49,7 +55,9 @@ function SpaceForm({ space, onSaved, onCancel, save }: {
     setBusy(true)
     setError("")
     try {
-      onSaved(await save(name.trim(), description.trim()))
+      const done = await save(name.trim(), description.trim())
+      saved.current = true
+      onSaved(done)
     } catch (caught) {
       setError(errorText(caught))
       setBusy(false)
@@ -72,6 +80,7 @@ function SpaceForm({ space, onSaved, onCancel, save }: {
         <input name="description" maxLength={4096} value={description} onChange={(event) => { setDescription(event.target.value) }} />
       </label>
       <ErrorNote>{error}</ErrorNote>
+      <LeaveQuestion />
       <div className="row">
         <button type="submit" className="button button-primary" disabled={busy}>{space === undefined ? t("spaces.create") : t("spaces.save")}</button>
         <button type="button" className="button button-quiet" disabled={busy} onClick={onCancel}>{t("common.cancel")}</button>

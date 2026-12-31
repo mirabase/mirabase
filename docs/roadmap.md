@@ -1,51 +1,24 @@
 # Roadmap
 
-What we plan to work on after the first public release, and what we do not plan to do. Everything on this page is a
-decided direction; there are no dates, and the order inside a section is not a promise. What has shipped is in
-[CHANGELOG.md](../CHANGELOG.md).
+What we plan to work on next, and what we do not plan to do. There are no dates, and the order inside a section is not a
+promise. What has shipped is in [CHANGELOG.md](../CHANGELOG.md); how a version is published is in
+[releasing.md](releasing.md).
 
 The [Engineering Overview](https://mirabase.io/roadmap/overview) maps each component to its code, its guide and what is
-planned for it. The public board at [mirabase.io/roadmap](https://mirabase.io/roadmap) shows what is in progress and what is planned;
-voting opens there soon, and until then ideas are upvoted in
-[Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas). To request a feature, open a
+planned for it. The public board at [mirabase.io/roadmap](https://mirabase.io/roadmap) shows what is in progress and what
+is planned. Upvote ideas in [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas), or
+start a discussion there for an open question. To request a feature, open a
 [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml) that starts with the
-problem you want solved; for an open question, start a discussion in
-[Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
+problem you want solved.
 Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](../.github/GOVERNANCE.md). If you
 want to help with an item, say so in its issue or discussion; most of them have smaller pieces that make good first
 contributions ([Your first contribution](../CONTRIBUTING.md#your-first-contribution)). What can be extended today is in
 the [README](../README.md#extending-mirabase).
 
-## With the first release
+## Near term
 
-The release workflow publishes these from each release tag ([releasing.md](releasing.md)), 0.11.0 being the first.
-
-- **The engine image**, for amd64 and arm64, signed, with an SBOM, on a public registry, built and started with the
-  quickstart on both platforms before it gets a tag. The Compose files start it by default.
-- **The packages.** The same tag publishes the TypeScript SDK to npm, the Python SDK to PyPI, the CLI to the GitHub
-  release, to npm as `@mirabase/cli` and, once `mirabase/homebrew-tap` exists, to the Homebrew tap, and tags the Go
-  SDK, with trusted publishing and no long-lived tokens.
-- **The Helm chart** as an OCI artifact next to the image. CI already installs it on a kind cluster with
-  `values-minimal.yaml` and runs the same checks as the starter; other values have not been run on a cluster yet.
-
-## Near term (the first weeks after the release)
-
-**Operating it**
-
-These are done:
-
-- **Backup, restore and `doctor` for Kubernetes and AWS**, and a command that rebuilds the vector index from the
-  database: `scripts/self-host-k8s.sh` and `scripts/self-host-aws.sh` ([Operations](operations.md)). The object store is
-  not copied by either script; version the bucket.
-- **A dashboard and alert rules** for the metrics on `/metrics` ([Monitoring](monitoring.md)).
-
-**Using it**
-
-- **Scenario guides**, done: [memory for a chat application](https://mirabase.io/use-cases/per-user-memory),
-  [several agents sharing knowledge](https://mirabase.io/use-cases/multi-agent-shared-knowledge), and
-  [a support knowledge base from existing documents](https://mirabase.io/use-cases/support-knowledge-base).
-- **A clearer configuration reference**, done: every environment variable is marked as required, common or advanced
-  ([Environment variables](environment-variables.md)).
+- **The Helm chart with more settings in CI.** CI installs the chart on a kind cluster with `values-minimal.yaml` and
+  runs the same checks as the starter. Other values have not been run on a cluster yet.
 
 ## Mid term
 

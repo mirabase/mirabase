@@ -59,6 +59,7 @@ export async function memoryKit(name: string) {
   const { createApi } = await server.ssrLoadModule("/src/api.ts") as typeof import("./api.ts")
   const { resetSpaceStore } = await server.ssrLoadModule("/src/space-store.ts") as typeof import("./space-store.ts")
   const held = await server.ssrLoadModule("/src/shell/held.ts") as typeof import("./shell/held.ts")
+  const drafts = await server.ssrLoadModule("/src/drafts.ts") as typeof import("./drafts.ts")
   const needs = await server.ssrLoadModule("/src/shell/needs-store.ts") as typeof import("./shell/needs-store.ts")
   const notices = await server.ssrLoadModule("/src/shell/notice-store.ts") as typeof import("./shell/notice-store.ts")
   // The lazy parts are read ahead, so a test does not wait for a module to compile.
@@ -81,7 +82,7 @@ export async function memoryKit(name: string) {
     assert.fail(`timed out waiting for ${what}`)
   }
 
-  function engine(rows: readonly Row[], options: { readonly capabilities?: readonly string[]; readonly entries?: readonly unknown[] } = {}): Engine {
+  function engine(rows: readonly Row[], options: { readonly capabilities?: readonly string[]; readonly entries?: readonly unknown[]; readonly spaces?: readonly unknown[] } = {}): Engine {
     const calls: Call[] = []
     const memories = [...rows]
     const failing = new Set<string>()
@@ -97,7 +98,7 @@ export async function memoryKit(name: string) {
       // A test holds an answer back to order two reads as it needs them.
       await gate.wait?.(call)
       if (route === "GET /v2/spaces" && failing.has("spaces")) return json({ error: { code: "deadline_exceeded", message: "deadline" } }, 504)
-      if (route === "GET /v2/spaces") return json({ data: [SPACE] })
+      if (route === "GET /v2/spaces") return json({ data: options.spaces ?? [SPACE] })
       if (route === "GET /v2/api-keys" || route === "GET /v2/audit/events" || route === "GET /v2/forget-requests") return json({ data: [] })
       if (route === "GET /v2/whoami") return json({ tenant_id: "t", principal: { id: "prn_me" }, effective_capabilities: options.capabilities ?? ["knowledge:read", "knowledge:write", "memory:confirm"] })
       if (route === `GET /v2/spaces/${SPACE.id}/tree`) return json({ data: [] })
@@ -216,7 +217,7 @@ export async function memoryKit(name: string) {
   }
 
   return {
-    window, server, engine, mount, until, pause, rows, texts, button, click, press, type, held, notices, count, openPicker, pick, go,
+    window, server, engine, mount, until, pause, rows, texts, button, click, press, type, held, notices, drafts, unmount, count, openPicker, pick, go,
     reset: async () => {
       unmount()
       await held.flushHeld()
@@ -226,6 +227,8 @@ export async function memoryKit(name: string) {
         history.replaceState(null, "", path)
         dispatchEvent(new window.PopStateEvent("popstate") as unknown as Event)
       }
+      sessionStorage.clear()
+      drafts.bindDrafts("tnt:me")
       needs.resetNeeds()
       resetSpaceStore()
       history.replaceState(null, "", "/memory")

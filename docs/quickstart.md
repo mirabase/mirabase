@@ -13,7 +13,7 @@ Choose hosted for an API key and no servers to run; choose self-hosted when the 
 <!-- diagram: Steps for hosted and self-hosted -->
 ```mermaid
 flowchart TB
-  subgraph hosted["Hosted · Mirabase Cloud"]
+  subgraph hosted["Hosted (Mirabase Cloud)"]
     direction TB
     hosted_0["Sign in at console.mirabase.io"]
     hosted_1["Create an API key"]
@@ -26,7 +26,7 @@ flowchart TB
     hosted_2_0 --> hosted_3
     hosted_2_1 --> hosted_3
   end
-  subgraph self_hosted["Self-hosted · Open-source engine"]
+  subgraph self_hosted["Self-hosted (open-source engine)"]
     direction TB
     self_hosted_0_0["curl …/install.sh | sh"]:::code
     self_hosted_0_1["docker compose … up"]:::code
@@ -47,12 +47,12 @@ flowchart TB
 <!-- table: Ways to run Mirabase; nowrap=0,2; break=1 -->
 | Way | Install | Address | Best for |
 | --- | --- | --- | --- |
-| Hosted · SDK | `npm install @mirabase/sdk` or `pip install mirabase` | `https://api.mirabase.io` | Calling from application code, with no servers to run |
-| Hosted · MCP | `npx @mirabase/mcp install` | `https://api.mirabase.io/mcp` | Agents such as Claude Code, Codex, and Cursor |
-| Self-hosted · Install script | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | `http://127.0.0.1:4010` | Data that stays on your machine; needs Docker |
-| Self-hosted · Container image | In a clone of the repository, `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | Trying it on one machine from a clone of the repository, for example to change the code |
-| Self-hosted · Server or cluster | Docker Compose on one server, the Helm chart or the AWS template | Your server's address | A deployment that keeps real data: see [Deployments](self-hosting-overview.md#deploy) |
-| Both · CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli` | `MIRABASE_API_URL` | Reading and syncing files from a terminal; hosted by default |
+| Hosted, SDK | `npm install @mirabase/sdk` or `pip install mirabase` | `https://api.mirabase.io` | Calling from application code, with no servers to run |
+| Hosted, MCP | `npx @mirabase/mcp install` | `https://api.mirabase.io/mcp` | Agents such as Claude Code, Codex, and Cursor |
+| Self-hosted, install script | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | `http://127.0.0.1:4010` | Data that stays on your machine; needs Docker |
+| Self-hosted, container image | In a clone of the repository, `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | Trying it on one machine from a clone of the repository, for example to change the code |
+| Self-hosted, server or cluster | Docker Compose on one server, the Helm chart or the AWS template | Your server's address | A deployment that keeps real data: see [Deployments](self-hosting-overview.md#deploy) |
+| Both, CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli` | `MIRABASE_API_URL` | Reading and syncing files from a terminal; hosted by default |
 
 <!-- switch:hosted -->
 **Hosted (Mirabase Cloud)**
@@ -82,7 +82,7 @@ Steps 1 to 4 below use the hosted address in their examples. Where a step differ
 **Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key in Agents (New API key), choosing your default Space and **Read and write** (new keys are read-only unless you change this). The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space. The console reads files and memories and manages keys and access, but a console session cannot write files: write them with the API key, through the SDKs, the CLI, MCP or the REST API.
 
 > [!NOTE]
-> Sign-up is self-serve: sign in with GitHub or with a one-time code sent to your email address, and your account is active immediately on the `free` plan (1 GiB of storage, 10,000 writes and 10,000,000 model tokens per month, and 300 read and 60 write requests per minute, account-wide). There is no approval step. Sign-ups are capacity-limited: if daily capacity is reached or sign-up is temporarily closed, new accounts cannot be created, and the console shows why.
+> Sign-up is self-serve: sign in with GitHub or with a one-time code sent to your email address, and your account is active immediately on the `free` plan, with 300 read and 60 write requests per minute for the whole account. No card is needed, and paid plans are not open yet. [Pricing](https://mirabase.io/pricing) lists what the plan includes and its limits. There is no approval step. Sign-ups are capacity-limited: if daily capacity is reached or sign-up is temporarily closed, new accounts cannot be created, and the console shows why.
 
 <!-- switch:self-hosted -->
 **Self-hosted**
@@ -373,7 +373,7 @@ else:
 **Hosted (Mirabase Cloud)**
 
 > [!NOTE]
-> This step requires the `knowledge:answer` capability; without it, the request returns 403 `forbidden`. Generating an answer calls a model and counts against your plan's monthly model usage; when the quota is exceeded, the request returns 429 `quota_exceeded`. `GET /v2/usage` shows your remaining usage: see [Rate limits and quotas](https://mirabase.io/developers/conventions#rate-limits). To generate the answer with your own model, fetch the evidence with [context](https://mirabase.io/developers/retrieval#context) instead.
+> This step requires the `knowledge:answer` capability; without it, the request returns 403 `forbidden`. Generating an answer calls a model and counts against your plan's model usage; when the quota is exceeded, the request returns 429 `quota_exceeded`. `GET /v2/usage` shows your remaining usage: see [Rate limits and quotas](https://mirabase.io/developers/conventions#rate-limits). To generate the answer with your own model, fetch the evidence with [context](https://mirabase.io/developers/retrieval#context) instead.
 
 <!-- switch:self-hosted -->
 **Self-hosted**
@@ -415,7 +415,7 @@ claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp?too
 
 <!-- /switch -->
 
-`?toolsets=core` in the command loads only the core tools (16 tools, about 5,500 tokens of definitions). Without it, every tool is loaded (about 40 tools, about 12,000 tokens). For the other toolsets, see [Toolsets](https://mirabase.io/developers/agents#toolsets).
+`?toolsets=core` in the command loads only the core tools (16 tools, about 4,500 tokens of definitions). Without it, every tool is loaded (about 40 tools, about 10,000 tokens). The token counts use the `cl100k` tokenizer; another model counts differently. For the other toolsets, see [Toolsets](https://mirabase.io/developers/agents#toolsets).
 
 After connecting, ask the agent: “Read /notes/launch.md in Mirabase and tell me the launch date.” The MCP tools cover reading and writing files, search, context, answers, and memory, as well as file history, diff, revert, and branches. For the tool list, see [MCP tools](https://mirabase.io/developers/agents#tools). When you are done trying, run `claude mcp remove mirabase`, or add the server again with the agent's key.
 

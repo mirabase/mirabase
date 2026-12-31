@@ -3,8 +3,10 @@
  * sent with the session that made it, and then nothing of the account stays in this tab.
  */
 import { leaveBlocked, mayLeave } from "../unsaved.ts"
+import { clearDrafts } from "../drafts.ts"
 import { flushHeld, resetHeld } from "./held.ts"
 import { resetNeeds } from "./needs-store.ts"
+import { dismissNotice } from "./notice-store.ts"
 import { clearStore } from "./store.ts"
 import { resetUploads, uploadCounts, uploadQueue } from "./upload-store.ts"
 
@@ -16,6 +18,7 @@ export function forgetWork(): void {
   resetHeld()
   resetUploads()
   resetNeeds()
+  dismissNotice()
 }
 
 /** `stopUploads` asks about files that are still uploading (their number); `out` ends the session. */
@@ -27,6 +30,7 @@ export async function signOutWith(out: () => void, stopUploads: (files: number) 
   await Promise.race([flushHeld(), new Promise<void>((resolve) => { timer = setTimeout(resolve, SIGN_OUT_WAIT_MS) })])
   clearTimeout(timer)
   forgetWork()
+  clearDrafts()
   clearStore()
   out()
 }

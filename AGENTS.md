@@ -11,7 +11,7 @@ this file in the same pull request.
 Mirabase is one self-hosted engine that gives AI agents a file system, a knowledge base and long-term memory. An
 agent writes files, text, web pages and conversations into a **Space**; Mirabase keeps every version, extracts
 searchable knowledge and long-term memories (each memory records the file version and the sentence it came from), and
-returns what a task needs: a file, search passages, memories, a file card, or a context pack that the context compiler
+returns what a task needs: a file, search passages, memories, a file card, or a context pack that the Context Compiler
 fits into a token budget.
 
 It is one TypeScript service, the **engine** (`apps/mirabase-engine`), exposing a REST API under `/v2` and an MCP
@@ -198,7 +198,7 @@ Notes:
 - `docs/quickstart.md` is the four-step quickstart also published on mirabase.io; the longer tour with curl is
   `docs/walkthrough.md`. Pages with `site:` in their front matter follow `docs/contributing-docs.md`.
 
-## The three layers and the context compiler in the code
+## The three layers and the Context Compiler in the code
 
 Paths are relative to `apps/mirabase-engine/src/` unless they start with `packages/` or `schema/`.
 

@@ -16,15 +16,17 @@
 #      registry answers the same for a package that does not exist yet and for a private one, so the warning says
 #      "not publicly pullable"; such a release stops at `image-all-in-one` → "Anonymous pull" until an organization
 #      owner makes the package public (One-time setup, step 9).
+#   5. Alpine still serves every package revision that the images pin (apk-pins-refresh.mjs --check). A superseded pin
+#      stops the release at its image, after the tag is spent: refused. When the indexes cannot be read: a warning.
 #
-# Needs git, python3 (3.11 or newer), curl and an authenticated `gh` (read access to the repository's Actions). The repository is
+# Needs git, node, python3 (3.11 or newer), curl and an authenticated `gh` (read access to the repository's Actions). The repository is
 # $GH_REPO when set, otherwise the one `gh repo view` finds for this checkout. Changes nothing.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 TAG=${1:-}
 printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' || { echo "usage: scripts/publish/preflight.sh vX.Y.Z[-rc.N]" >&2; exit 2; }
-for tool in git python3 curl gh; do
+for tool in git node python3 curl gh; do
   command -v "$tool" >/dev/null || { echo "preflight: $tool is not installed" >&2; exit 2; }
 done
 
@@ -80,6 +82,18 @@ else
   echo "  stop at image-all-in-one -> \"Anonymous pull\" until an organization owner makes the package public"
   echo "  (docs/releasing.md, One-time setup, step 9); the engine, chart and packages are released all the same."
 fi
+
+echo "5. Alpine package pins"
+pins_status=0
+pins=$(node scripts/quality/apk-pins-refresh.mjs --check 2>&1) || pins_status=$?
+case "$pins_status" in
+  0) echo "  Alpine serves every pinned revision" ;;
+  3)
+    printf '%s\n' "$pins" | sed 's/^/  /'
+    refuse "the images pin revisions Alpine no longer serves; merge the change of apk-pins-refresh.yml first (or run node scripts/quality/apk-pins-refresh.mjs --write)"
+    ;;
+  *) echo "  WARNING: could not read Alpine's package indexes: $(printf '%s\n' "$pins" | grep -m1 -i error || echo "exit $pins_status")" ;;
+esac
 
 if [ "$failed" = 1 ]; then
   echo "Do not tag $TAG yet." >&2

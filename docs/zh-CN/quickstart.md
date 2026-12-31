@@ -13,7 +13,7 @@ description: "用四步完成首次调用：写入一个文件，检索到它，
 <!-- diagram: 托管版与自部署的步骤 -->
 ```mermaid
 flowchart TB
-  subgraph hosted["托管版 · Mirabase Cloud"]
+  subgraph hosted["托管版（Mirabase Cloud）"]
     direction TB
     hosted_0["在 console.mirabase.io 登录"]
     hosted_1["创建 API Key"]
@@ -26,7 +26,7 @@ flowchart TB
     hosted_2_0 --> hosted_3
     hosted_2_1 --> hosted_3
   end
-  subgraph self_hosted["自部署 · 开源引擎"]
+  subgraph self_hosted["自部署（开源引擎）"]
     direction TB
     self_hosted_0_0["curl …/install.sh | sh"]:::code
     self_hosted_0_1["docker compose … up"]:::code
@@ -47,12 +47,12 @@ flowchart TB
 <!-- table: 使用方式; nowrap=0,2; break=1 -->
 | 方式 | 安装 | 连接地址 | 适合 |
 | --- | --- | --- | --- |
-| 托管版 · SDK | `npm install @mirabase/sdk` 或 `pip install mirabase` | `https://api.mirabase.io` | 在应用代码中调用，不运维服务器 |
-| 托管版 · MCP | `npx @mirabase/mcp install` | `https://api.mirabase.io/mcp` | 在 Claude Code、Codex、Cursor 等 Agent 中使用 |
-| 自部署 · 安装脚本 | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | `http://127.0.0.1:4010` | 数据留在本机；需要 Docker |
-| 自部署 · 容器镜像 | 在克隆的仓库中运行 `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | 在一台机器上从克隆的仓库试用，例如修改代码 |
-| 自部署 · 服务器或集群 | 单台服务器上的 Docker Compose、Helm Chart 或 AWS 模板 | 你的服务器地址 | 存放真实数据的部署，见 [部署方式](self-hosting-overview.md#deploy) |
-| 两者通用 · CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | `MIRABASE_API_URL` | 在终端中读取、同步文件；默认连接托管版 |
+| 托管版，SDK | `npm install @mirabase/sdk` 或 `pip install mirabase` | `https://api.mirabase.io` | 在应用代码中调用，不运维服务器 |
+| 托管版，MCP | `npx @mirabase/mcp install` | `https://api.mirabase.io/mcp` | 在 Claude Code、Codex、Cursor 等 Agent 中使用 |
+| 自部署，安装脚本 | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | `http://127.0.0.1:4010` | 数据留在本机；需要 Docker |
+| 自部署，容器镜像 | 在克隆的仓库中运行 `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | 在一台机器上从克隆的仓库试用，例如修改代码 |
+| 自部署，服务器或集群 | 单台服务器上的 Docker Compose、Helm Chart 或 AWS 模板 | 你的服务器地址 | 存放真实数据的部署，见 [部署方式](self-hosting-overview.md#deploy) |
+| 两者通用，CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | `MIRABASE_API_URL` | 在终端中读取、同步文件；默认连接托管版 |
 
 <!-- switch:hosted -->
 **托管版（Mirabase Cloud）**
@@ -79,10 +79,10 @@ flowchart TB
 <!-- switch:hosted -->
 **托管版（Mirabase Cloud）**
 
-**创建账户和 API Key。** 打开 [控制台](https://console.mirabase.io)，登录并接受条款，然后在 Agent 页用「新建 API Key」创建一个 Key。控制台仅显示一次密钥明文，需要立即保存。首次登录会自动创建你的账户和默认 Space。控制台可以查看文件和记忆、管理 Key 和访问权限，但控制台会话不能写入文件：写入文件请用 API Key，通过 SDK、CLI、MCP 或 REST API。
+**创建账号和 API Key。** 打开 [控制台](https://console.mirabase.io)，登录并接受条款，然后在 Agent 页用「新建 API Key」创建一个 Key，选择默认 Space 和**读写**权限（新 Key 默认只读）。控制台仅显示一次密钥明文，需要立即保存。首次登录会自动创建你的账号和默认 Space。控制台可以查看文件和记忆、管理 Key 和访问权限，但控制台会话不能写入文件：写入文件请用 API Key，通过 SDK、CLI、MCP 或 REST API。
 
 > [!NOTE]
-> 注册为自助开通：使用 GitHub 或发到邮箱的一次性验证码登录后，账户当场开通，使用 `free` 套餐（1 GiB 存储，每月 1 万次写入和 1,000 万模型 token，读请求每分钟 300 次、写请求每分钟 60 次，均为整个账户合计）。无需审批。注册受容量限制：每日新账户配额用尽或注册暂时关闭时，无法创建新账户，控制台会显示原因。
+> 注册为自助开通：使用 GitHub 或发到邮箱的一次性验证码登录后，账号当场开通，使用 `free` 套餐，整个账号合计每分钟 300 次读请求、60 次写请求。无需绑卡，付费套餐尚未开放。套餐内容和限制见[定价](https://mirabase.io/zh/pricing)。无需审批。注册受容量限制：每日新账号配额用尽或注册暂时关闭时，无法创建新账号，控制台会显示原因。
 
 <!-- switch:self-hosted -->
 **自部署**
@@ -149,7 +149,7 @@ me = mb.whoami()
 print(me["effective_capabilities"])
 ```
 
-`effective_capabilities` 列出这个 Key 实际可用的能力，即主体和 Key 共同具备的部分。在控制台创建的 Key 默认具备下面六项。第 3 步的回答需要 `knowledge:read` 和 `knowledge:answer`。收窄 Key 的方法见 [认证与 API Key](https://mirabase.io/zh/developers/authentication)。
+`effective_capabilities` 列出这个 Key 实际可用的能力，即主体和 Key 共同具备的部分。在控制台创建的 Key 默认只读。选择**读写**会加上 `knowledge:answer`、`knowledge:write` 和 `memory:candidate`。第 1 步需要 `knowledge:write`，第 3 步需要 `knowledge:read` 和 `knowledge:answer`。下面的响应来自自部署的根 Key，具备全部六项能力；控制台创建的 Key 列出的能力较少。收窄 Key 的方法见 [认证与 API Key](https://mirabase.io/zh/developers/authentication)。
 
 <!-- code: 身份响应 -->
 
@@ -373,7 +373,7 @@ else:
 **托管版（Mirabase Cloud）**
 
 > [!NOTE]
-> 这一步需要 `knowledge:answer` 能力，否则返回 403 `forbidden`。回答会调用模型，计入套餐的每月模型用量；额度用尽时返回 429 `quota_exceeded`。用 `GET /v2/usage` 查看剩余额度，见 [限流与限额](https://mirabase.io/zh/developers/conventions#rate-limits)。如果由你自己的模型生成回答，改用 [上下文](https://mirabase.io/zh/developers/retrieval#context) 获取证据。
+> 这一步需要 `knowledge:answer` 能力，否则返回 403 `forbidden`。回答会调用模型，计入套餐的模型用量；额度用尽时返回 429 `quota_exceeded`。用 `GET /v2/usage` 查看剩余额度，见 [限流与限额](https://mirabase.io/zh/developers/conventions#rate-limits)。如果由你自己的模型生成回答，改用 [上下文](https://mirabase.io/zh/developers/retrieval#context) 获取证据。
 
 <!-- switch:self-hosted -->
 **自部署**
@@ -415,7 +415,7 @@ claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp?too
 
 <!-- /switch -->
 
-命令中的 `?toolsets=core` 只加载核心工具（16 个，工具定义约 5,500 token）。省略该参数时加载全部工具（约 40 个，约 12,000 token）。其他工具集见 [工具集](https://mirabase.io/zh/developers/agents#toolsets)。
+命令中的 `?toolsets=core` 只加载核心工具（16 个，工具定义约 4,500 token）。省略该参数时加载全部工具（约 40 个，约 10,000 token）。token 数按 `cl100k` 分词器计算，不同模型的结果会有差异。其他工具集见 [工具集](https://mirabase.io/zh/developers/agents#toolsets)。
 
 连接后可以让 Agent 执行：“读取 Mirabase 中的 /notes/launch.md，告诉我发布日期。”MCP 工具覆盖文件读写、检索、上下文、回答、记忆，以及文件历史、对比、回滚和分支。工具清单见 [MCP 工具](https://mirabase.io/zh/developers/agents#tools)。试用结束后，执行 `claude mcp remove mirabase`，或用 Agent 自己的 Key 重新添加该服务。
 

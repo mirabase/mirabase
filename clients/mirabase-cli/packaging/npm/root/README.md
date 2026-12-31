@@ -1,7 +1,7 @@
 # @mirabase/cli
 
-[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/cli) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Skills for agents](https://mirabase.io/developers/skills) · [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
+[Website](https://mirabase.io), [Documentation](https://mirabase.io/developers/cli), [Console](https://console.mirabase.io), [GitHub](https://github.com/mirabase/mirabase),
+[Skills for agents](https://mirabase.io/developers/skills), [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers

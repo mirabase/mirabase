@@ -137,7 +137,7 @@
 /* ---- List ---- */
 .x-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: 13px; line-height: 1.45; container-type: inline-size; }
 .x-split-main > .x-list { flex: 1 1 auto; }
-.x-list-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.x-list-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: auto; }
 .x-list table { display: grid; grid-template-columns: var(--x-columns); column-gap: 12px; width: 100%; border-collapse: collapse; font-size: inherit; line-height: inherit; }
 .x-list thead, .x-list tbody, .x-list tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .x-list thead { position: sticky; z-index: 2; top: 0; background: var(--bg); }
@@ -278,6 +278,11 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
 .x-inspector-foot { display: flex; flex: none; align-items: center; min-height: 44px; padding: 0 8px 0 16px; border-top: 1px dashed var(--line-strong); }
 .x-inspector-foot:empty { display: none; }
 .x-verbs, .x-leave { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
+.x-leave { flex-wrap: wrap; padding: 10px 0; }
+/* One solid button in a view: the form's own while a form is open, none while the question is. */
+.x-page:has(.x-leave) .x-button[data-primary="true"]:not(:hover, :disabled),
+.x-page:has(.x-inspector .x-mem-form, .x-inspector .editor-field) .x-pagebar .x-button[data-primary="true"]:not(:hover, :disabled) { border-color: var(--line-strong); background: transparent; color: var(--ink); }
+.x-leave-text { flex: 1 1 100%; margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .x-verb { display: inline-flex; flex: none; align-items: center; gap: 6px; min-width: 0; }
 /* The foot's buttons are the same in every language: where three long labels do not fit one line, the last wraps. */
 .x-verbs[data-list="foot"] { flex-wrap: wrap; padding: 8px 0; }

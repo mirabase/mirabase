@@ -1,12 +1,12 @@
 <p align="center"><a href="https://github.com/mirabase/mirabase/blob/main/docs/assets/films/mirabase.mp4"><img src="../assets/films/mirabase.gif" alt="Mirabase: Better context, smarter AI. Many agents. One memory." width="820"></a></p>
 
-**Mirabase는 AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다. 에이전트에게 더 나은 컨텍스트를 제공하는 데 필요한 모든 것을 갖추고 있습니다.** Context Compiler는 버전 관리되는 파일, 검색 가능한 지식, 장기 메모리를 작업마다 출처가 달린 컨텍스트 팩 하나로 토큰 예산 안에서 만들고, 에이전트 네트워크 전체에서 일관되게 유지합니다. Claude Code, Codex, Cursor 등의 MCP 클라이언트는 하나의 Space를 공유하고, 애플리케이션은 REST API나 TypeScript, Python, Go SDK로 접근하며, 각자 자신의 권한을 가집니다. Mirabase는 Apache-2.0 라이선스입니다. 직접 호스팅하거나, 같은 엔진과 API로 운영되는 [Mirabase Cloud](https://mirabase.io)를 사용할 수 있습니다.
+**Files in. Context out. Mirabase는 AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다.** Context Compiler는 버전 관리되는 파일, 검색 가능한 지식, 장기 메모리를 작업마다 출처가 달린 컨텍스트 팩 하나로 토큰 예산 안에서 만들고, 에이전트 네트워크 전체에서 일관되게 유지합니다. Claude Code, Codex, Cursor 등의 MCP 클라이언트는 하나의 Space를 공유하고, 애플리케이션은 REST API나 TypeScript, Python, Go SDK로 접근하며, 각자 자신의 권한을 가집니다. Mirabase는 Apache-2.0 라이선스입니다. 직접 호스팅하거나, 같은 엔진과 API로 운영되는 [Mirabase Cloud](https://mirabase.io)를 사용할 수 있습니다.
 
 Claude Code가 `launch.md`에서 출시일을 금요일에서 월요일로 변경합니다. Mirabase가 변경 사항을 색인한 뒤 새 채팅에서 Codex에 출시일을 물어보세요. Codex는 이전 대화를 읽지 않고도 **월요일**이라고 답하고 근거가 된 파일 버전을 제시할 수 있습니다. [Docker Compose로 인수인계 체험하기](../mcp.md#pick-up-the-starter-demo).
 
 **입력 토큰 82% 절감, 전체 컨텍스트 정확도의 96%.** Claude Haiku가 답변한 [LoCoMo](#벤치마크)의 비적대적 질문 1,540개에서 Mirabase 컨텍스트 팩은 질문당 입력 토큰을 82% 줄였고(31,299개 대신 5,510개), 전체 컨텍스트 정확도의 96%를 유지했습니다(86.10% 대비 82.92%). 합성 프로젝트 홀드아웃 질문 세트에서는 Mirabase 컨텍스트 팩이 총 8,829 토큰으로 22문항을 모두 맞혔고, 상위 20개 구절 검색은 18,856 토큰으로 22문항 중 18문항을 맞혔습니다. EverOS 평가 프레임워크의 LoCoMo 1,540문항에서 모든 시스템에 같은 답변 모델(gpt-4.1-mini)을 사용했을 때 Mirabase는 82.21%를 기록해, EverMemOS 논문(arXiv 2601.02163, 표 1)이 보고한 MemOS 80.76%와 Mem0 64.20%를 앞섰습니다.
 
-[로컬에서 실행하기](#하나의-컨테이너에서-실행하기) · [에이전트 연결하기](#에이전트나-코드-연결하기) · [Mirabase 셀프 호스팅하기](#배포) · [벤치마크 보기](../benchmarks.md)
+[로컬에서 실행하기](#하나의-컨테이너에서-실행하기), [에이전트 연결하기](#에이전트나-코드-연결하기), [Mirabase 셀프 호스팅하기](#배포), [벤치마크 보기](../benchmarks.md)
 
 <p align="center"><img alt="Mirabase 콘솔의 메모리 그래프: 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="../assets/films/console-graph.gif" width="820"></p>
 <p align="center"><sub><strong>에이전트의 메모리를 출처까지 추적하세요.</strong> 콘솔(<code>mirabase web</code>)의 인터랙티브 그래프에서 메모리를 선택하면 그 근거가 되는 파일이 표시됩니다. 추출된 각 메모리는 출처 버전과 문장을 인용합니다.</sub></p>
@@ -14,11 +14,10 @@ Claude Code가 `launch.md`에서 출시일을 금요일에서 월요일로 변�
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="최신 릴리스"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/ci.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL · main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/ci.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL, main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mirabase/mirabase"><img src="https://api.scorecard.dev/projects/github.com/mirabase/mirabase/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://github.com/mirabase/mirabase/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
-  <a href="https://github.com/mirabase/mirabase"><img src="https://img.shields.io/github/stars/mirabase/mirabase" alt="GitHub stars"></a>
 </p>
 
 <details><summary>패키지, 연동, 릴리스 검증, 커뮤니티</summary>
@@ -39,7 +38,7 @@ Claude Code가 `launch.md`에서 출시일을 금요일에서 월요일로 변�
   <a href="https://www.npmjs.com/package/@mirabase/sdk"><img src="https://img.shields.io/npm/dm/@mirabase/sdk?label=npm%20SDK" alt="npm @mirabase/sdk downloads per month"></a>
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/dm/mirabase?label=PyPI%20SDK" alt="PyPI mirabase downloads per month"></a>
   <a href="https://github.com/mirabase/mirabase/releases"><img src="https://img.shields.io/github/downloads/mirabase/mirabase/total?label=GitHub%20releases" alt="GitHub release asset downloads"></a>
-  <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub pulls · mirabase/mirabase-engine"></a>
+  <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub pulls, mirabase/mirabase-engine"></a>
 </p>
 
 <p align="center">
@@ -86,11 +85,11 @@ Claude Code가 `launch.md`에서 출시일을 금요일에서 월요일로 변�
 
 <p align="center">
   <strong>빌드 및 기여</strong><br>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml/badge.svg?branch=main" alt="Image cold build · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml/badge.svg?branch=main" alt="Helm chart on kind · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml/badge.svg?branch=main" alt="Homebrew · main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/dco.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/dco.yml/badge.svg?event=pull_request" alt="DCO · pull requests"></a>
-  <a href="https://github.com/mirabase/mirabase/blob/main/CONTRIBUTING.md#commits"><img src="https://img.shields.io/badge/DCO-git%20commit%20--s-238636.svg" alt="Developer Certificate of Origin · git commit -s"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml/badge.svg?branch=main" alt="Image cold build, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml/badge.svg?branch=main" alt="Helm chart on kind, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml/badge.svg?branch=main" alt="Homebrew, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/dco.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/dco.yml/badge.svg?event=pull_request" alt="DCO, pull requests"></a>
+  <a href="https://github.com/mirabase/mirabase/blob/main/CONTRIBUTING.md#commits"><img src="https://img.shields.io/badge/DCO-git%20commit%20--s-238636.svg" alt="Developer Certificate of Origin, git commit -s"></a>
 </p>
 
 <p align="center">
@@ -107,13 +106,13 @@ Claude Code가 `launch.md`에서 출시일을 금요일에서 월요일로 변�
 </details>
 <!-- badges:end -->
 
-<p align="center"><a href="../../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="../../README.md">English</a>, <a href="README.zh-CN.md">简体中文</a>, <a href="README.es.md">Español</a>, <a href="README.ja.md">日本語</a>, <a href="README.ko.md">한국어</a>, <a href="README.de.md">Deutsch</a>, <a href="README.fr.md">Français</a></p>
 
-<p align="center"><a href="https://mirabase.io">웹사이트</a> · <a href="https://mirabase.io/developers">문서</a> · <a href="https://mirabase.io/compare">비교</a> · <a href="https://mirabase.io/pricing">요금</a> · <a href="https://mirabase.io/roadmap">로드맵</a> · <a href="https://mirabase.io/roadmap/overview">엔지니어링 개요</a></p>
+<p align="center"><a href="https://mirabase.io">웹사이트</a>, <a href="https://mirabase.io/developers">문서</a>, <a href="https://mirabase.io/compare">비교</a>, <a href="https://mirabase.io/pricing">요금</a>, <a href="https://mirabase.io/roadmap">로드맵</a>, <a href="https://mirabase.io/roadmap/overview">엔지니어링 개요</a></p>
 
 ## Mirabase란 무엇인가요?
 
-Mirabase는 Apache-2.0 라이선스로 공개된, AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다. 하나의 엔진이 버전 관리되는 파일 시스템, 지식 베이스, 장기 메모리를 같은 데이터 위에서 유지하고, Context Compiler가 작업마다 출처가 달린 컨텍스트 팩 하나를 토큰 예산 안에서 돌려줍니다. 직접 셀프 호스팅하거나, 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공하는 Mirabase Cloud를 사용할 수 있습니다. [문서](https://mirabase.io/developers) · [비교](https://mirabase.io/compare) · [요금](https://mirabase.io/pricing) · [자주 묻는 질문](#자주-묻는-질문)
+Mirabase는 Apache-2.0 라이선스로 공개된, AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다. 하나의 엔진이 버전 관리되는 파일 시스템, 지식 베이스, 장기 메모리를 같은 데이터 위에서 유지하고, Context Compiler가 작업마다 출처가 달린 컨텍스트 팩 하나를 토큰 예산 안에서 돌려줍니다. 직접 셀프 호스팅하거나, 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공하는 Mirabase Cloud를 사용할 수 있습니다. [문서](https://mirabase.io/developers), [비교](https://mirabase.io/compare), [요금](https://mirabase.io/pricing), [자주 묻는 질문](#자주-묻는-질문)
 
 **파일이 바뀌면 에이전트들은 어떻게 동기화를 유지할까요?** 팀이 `launch.md`의 출시일을 금요일에서 월요일로 바꿨다고 해 봅시다. 다음 에이전트는 현재 버전에서 월요일을 찾고, diff를 확인한 뒤 `POST /v2/retrieval/context`를 호출해 토큰 예산 안에서 출처가 달린 구절을 받습니다. 언어 모델을 연결하면 Mirabase는 백그라운드에서 메모리를 추출해 각각을 출처 버전과 문장에 연결하고, 파일이 바뀌면 갱신합니다.
 
@@ -122,7 +121,7 @@ Mirabase는 Apache-2.0 라이선스로 공개된, AI 에이전트를 위한 오�
 - **파일 시스템.** 변경할 때마다 불변 버전이 생기며, 에이전트는 main에서든 브랜치에서든 비교하고 되돌릴 수 있습니다. 파일과 대화는 REST 또는 MCP로 들어옵니다.
 - **지식 베이스.** main에 쓴 텍스트는 다음 요청부터 단어로 검색할 수 있습니다. 이어서 워커가 표를 포함해 모든 파일 버전을 파싱하고 전문 검색과 시맨틱 검색을 위해 색인합니다.
 - **장기 메모리.** 파일과 대화에서 추출한 각 메모리는 출처 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다. 대체된 사실은 기록에 남습니다. 직접 쓰는 메모리에도 출처를 붙일 수 있습니다.
-- **Context Compiler.** 한 번의 호출로 작업에 필요한 출처가 달린 구절과 메모리를 토큰 예산 안에서 돌려줍니다. LoCoMo 질문 1,540개에서 전체 컨텍스트보다 입력 토큰이 82% 적었고, 정확도는 그 96%였습니다([벤치마크](#벤치마크)).
+- **Context Compiler.** 한 번의 호출로 작업에 필요한 출처가 달린 구절과 메모리를 토큰 예산 안에서 돌려줍니다([벤치마크](#벤치마크)).
 
 **Mirabase는 다른 메모리 시스템과 비교해 어떤가요?** [mirabase.io/compare](https://mirabase.io/compare)가 각 벤더의 공개 문서와 대조해 확인하는 파일과 메모리 기능 일곱 가지 가운데 Mirabase는 일곱 가지를 모두 지원합니다. 공개 문서에 온전히 설명된 항목은 OpenViking이 네 가지, Hindsight가 세 가지, Zep이 두 가지, Letta가 한 가지이고 Mem0은 없습니다([자주 묻는 질문](#faq)).
 
@@ -135,8 +134,8 @@ Mirabase는 이미 쓰고 있는 에이전트, 채팅 앱, 워크스페이스, �
 
 | 도구 | Mirabase가 하는 일 | 설정 |
 | --- | --- | --- |
-| Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness | 연결된 각 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | `npx @mirabase/mcp install` ([모든 클라이언트](../mcp.md#all-clients-on-this-machine)) |
-| Gemini CLI, goose | 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | 설정 붙여넣기: [Gemini CLI](../../integrations/mcp/hosts/gemini-cli/README.md) · [goose](../../integrations/mcp/hosts/goose/README.md) |
+| Claude Code, Codex, Cursor, Devin Desktop(이전 이름 Windsurf), VS Code, Claude Desktop, DeepSeek Harness | 연결된 각 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | `npx @mirabase/mcp install` ([모든 클라이언트](../mcp.md#all-clients-on-this-machine)) |
+| Gemini CLI, goose | 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | 설정 붙여넣기: [Gemini CLI](../../integrations/mcp/hosts/gemini-cli/README.md), [goose](../../integrations/mcp/hosts/goose/README.md) |
 | Claude, ChatGPT | 로그인해서 쓰는 커넥터로 Mirabase Cloud의 Space를 채팅에 가져옵니다 | `https://api.mirabase.io/mcp`를 커넥터로 추가 ([호스팅 채팅 앱](../mcp.md#hosted-chat-apps)) |
 | Orca | Orca가 한 호스트에서 실행하는 에이전트들에게 공유 Mirabase 서버 하나를 제공합니다 | `/mcp` 주소와 `Authorization` 헤더로 사용자 지정 서버 추가 ([Orca](../mcp.md#orca)) |
 | Multica | Multica 에이전트마다 자체 키로 연결해, 각 에이전트의 쓰기에 그 에이전트의 이름이 남습니다 | 에이전트의 MCP 탭 ([Multica](../mcp.md#multica)) |
@@ -168,7 +167,7 @@ Mirabase는 이미 쓰고 있는 에이전트, 채팅 앱, 워크스페이스, �
 | 모델 | 로컬 시맨틱 검색 내장. 메모리와 출처가 달린 답변에 쓸 언어 모델을 고르세요: 공급자 키 또는 Ollama | 포함: 가입 직후부터 시맨틱 검색, 메모리 추출, 출처가 달린 답변을 쓸 수 있습니다 |
 | API 주소 | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | 적합한 경우 | 데이터를 완전히 직접 관리: 로컬 Docker 빠른 시작부터 서버 한 대, Kubernetes, 자체 클라우드 계정의 프로덕션까지([배포](#배포)) | 같은 엔진과 API를 관리형 서비스로 사용: 모델 포함, MCP 클라이언트는 OAuth로 로그인, 운영할 서버 없음 |
-| 비용 | Apache-2.0 오픈 소스로 무료. 스토리지와 월간 쓰기 할당량 없음, 사용 텔레메트리 없음 | 무료 플랜: 스토리지 1 GiB, 월 10,000회 쓰기, 월 1,000만 모델 토큰. 카드 불필요([요금](https://mirabase.io/pricing)) |
+| 비용 | Apache-2.0 오픈 소스로 무료. 스토리지와 월간 쓰기 할당량 없음, 사용 텔레메트리 없음 | 무료 플랜, 카드 불필요. 유료 플랜은 아직 제공하지 않습니다([요금](https://mirabase.io/pricing)) |
 
 <a id="migrate"></a>
 ### Mem0, Zep, Letta, Hindsight 등에서 옮겨 오기
@@ -191,7 +190,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # MIRABASE_API_KEY의 계정
 | ChatGPT, Claude | 데이터 내보내기 파일 | `npx @mirabase/migrate chatgpt export.zip` | 날짜가 포함된 모든 대화, 사용자 지정 지침, 프로젝트 문서 |
 | 그 밖의 시스템 | JSON Lines | `npx @mirabase/migrate generic export.jsonl` | 메모리, 대화, 문서 |
 
-원본 데이터가 늘어나면 언제든 다시 실행하세요. 새 메모리와 메시지가 추가되고, 원본에서 수정된 메모리(ID가 있는 행)는 제자리에서 고쳐지며, 어떤 것도 두 번 쓰이지 않습니다. **Mirabase에서 얻는 것:** 가져온 문서와 대화는 버전 관리되는 파일이 되고, 그로부터 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하며 파일이 바뀌면 그에 맞춰 바뀝니다. Node.js 22 이상이 필요합니다. [형식, 내보내기 절차, 옵션](../../integrations/migrate/) · [문서](https://mirabase.io/developers/integrations)
+원본 데이터가 늘어나면 언제든 다시 실행하세요. 새 메모리와 메시지가 추가되고, 원본에서 수정된 메모리(ID가 있는 행)는 제자리에서 고쳐지며, 어떤 것도 두 번 쓰이지 않습니다. **Mirabase에서 얻는 것:** 가져온 문서와 대화는 버전 관리되는 파일이 되고, 그로부터 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하며 파일이 바뀌면 그에 맞춰 바뀝니다. Node.js 22 이상이 필요합니다. [형식, 내보내기 절차, 옵션](../../integrations/migrate/), [문서](https://mirabase.io/developers/integrations)
 
 ### 에이전트에게 설정 맡기기
 
@@ -242,7 +241,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 엔진 이미지는 Docker Hub에도 [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine)으로 게시됩니다. Docker Hub의 이미지로 스타터를 시작하려면 `mirabase` 디렉터리에서 다음을 실행하세요:
 
 ```bash
-echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
 
@@ -267,7 +266,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 명령 하나로 Mirabase를 시험해 보려면 올인원 이미지 [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase)를 사용하세요. 엔진, 데이터베이스, 소형 임베딩 모델이 하나의 컨테이너에서 실행됩니다:
 
 ```bash
-docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.8
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.12.0
 docker logs -f mirabase                                               # "Mirabase is ready"가 출력되면 Ctrl-C
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
@@ -296,10 +295,10 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
 | --- | --- | --- |
 | 셀프 호스팅 MCP | `npx @mirabase/mcp install --api-url "${MIRABASE_API_URL:?}" --key-env AGENT_KEY --dry-run` | Node.js 22 이상. [에이전트 전용 키를 발급](../mcp.md#give-the-agent-its-own-key)하고 미리 보기의 주소를 확인한 다음 `--dry-run`을 빼세요 |
 | Mirabase Cloud MCP | `npx @mirabase/mcp install` | Node.js 22 이상. 어떤 에이전트를 연결할지, OAuth로 로그인할지 API 키를 사용할지 묻습니다([자세히](../mcp.md#all-clients-on-this-machine)) |
-| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([코드에서 사용하기](#코드에서-사용하기)) |
-| CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 또는 Linux, `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([CLI](../sdks.md#cli)) |
+| SDK | `npm install @mirabase/sdk` 또는 `pip install mirabase` | `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([코드에서 사용하기](#코드에서-사용하기)) |
+| CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` 또는 `npm install -g @mirabase/cli` | macOS 또는 Linux, `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([CLI](../sdks.md#cli)) |
 
-**에이전트별 안내 페이지**(영어)에 설정 단계, 확인 방법, 흔한 실수를 정리했습니다: [Claude Code](../integrations/claude-code.md) · [Codex](../integrations/codex.md) · [Cursor](../integrations/cursor.md) · [VS Code](../integrations/vscode.md) · [Windsurf](../integrations/windsurf.md) · [Claude Desktop](../integrations/claude-desktop.md) · [Gemini CLI](../integrations/gemini-cli.md) · [DeepSeek Harness](../integrations/deepseek-harness.md).
+**에이전트별 안내 페이지**(영어)에 설정 단계, 확인 방법, 흔한 실수를 정리했습니다: [Claude Code](../integrations/claude-code.md), [Codex](../integrations/codex.md), [Cursor](../integrations/cursor.md), [VS Code](../integrations/vscode.md), [Devin Desktop](../integrations/windsurf.md), [Claude Desktop](../integrations/claude-desktop.md), [Gemini CLI](../integrations/gemini-cli.md), [DeepSeek Harness](../integrations/deepseek-harness.md).
 
 파일, 버전, 메모리를 브라우저에서 보려면 CLI를 설치하고, 단일 머신 스택의 체크아웃에서 `./scripts/self-host.sh console`(스타터는 `--starter`)을 실행하거나, API 주소와 키를 불러온 셸에서 `mirabase web --open`을 실행하세요([콘솔](../sdks.md#the-console)).
 
@@ -374,7 +373,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-클론하는 것은 릴리스 태그이므로 스타터는 그 릴리스의 게시된 이미지를 받습니다. 코드를 수정하려면 대신 `main`을 클론하세요(`--branch`와 `--depth` 없이). `main`도 최신 릴리스의 게시된 이미지를 가리킵니다. 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸리고 12 GB 디스크와 6 GiB 메모리가 필요합니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8`을 설정하세요(방법은 위와 같습니다). [Docker Hub에 더 새로운 버전이 있으면](https://hub.docker.com/r/mirabase/mirabase-engine/tags) 그 버전을 쓰세요.
+클론하는 것은 릴리스 태그이므로 스타터는 그 릴리스의 게시된 이미지를 받습니다. 코드를 수정하려면 대신 `main`을 클론하세요(`--branch`와 `--depth` 없이). `main`도 최신 릴리스의 게시된 이미지를 가리킵니다. 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸리고 12 GB 디스크와 6 GiB 메모리가 필요합니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.12.0`을 설정하세요(방법은 위와 같습니다). [Docker Hub에 더 새로운 버전이 있으면](https://hub.docker.com/r/mirabase/mirabase-engine/tags) 그 버전을 쓰세요.
 
 </details>
 
@@ -613,7 +612,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 <img alt="영상: 에이전트 세 개가 하나의 Space를 공유하며, 각자 자기 키와 역할을 가집니다. 코더는 코드를 바로 쓰고, 리서처가 계획을 수정한 내용은 승인을 기다리며, 모든 변경은 변경 피드에 기록되고, 파일 하나가 이전 버전으로 되돌려집니다." src="../assets/films/01-file-system.gif" width="820">
 
-에이전트는 경로로 파일을 씁니다. 변경할 때마다 불변 버전이 생깁니다. 에이전트는 버전을 비교하고, 되돌리고, 브랜치에서 작업하고, 승인을 위한 수정을 제안하고, 휴지통에서 파일을 복원합니다.
+에이전트는 경로로 파일을 씁니다. 변경할 때마다 불변 버전이 생깁니다. 에이전트는 버전을 비교하고, 되돌리고, 브랜치에서 작업하고, 승인을 위한 수정을 제안하고, 휴지통에서 파일을 복원합니다. 제안은 사람이 셀프 호스팅 콘솔의 Reviews 페이지에서 승인하거나, Mirabase Cloud에서 API 키로 승인합니다([Reviews](../access-and-reviews.md#reviews)).
 
 <details><summary>영상 내용</summary>
 
@@ -697,7 +696,7 @@ Mirabase는 원본 파일을 기준으로 삼고 그로부터 버전, 검색 구
 
 <details><summary>클라이언트별 차이</summary>
 
-`npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness(0.11.5부터)의 설정을 씁니다. Claude Code는 플러그인의 훅을 기본으로 실행하고, `assign --codex`(아래)는 Codex 체크아웃에 같은 훅을 넣어 주므로 인계, 편집 리스, 대화 저장이 둘 다에서 작동합니다. 훅이 없으면 Codex는 MCP로 연결해 `AGENTS.md`의 한 섹션을 읽습니다. Cursor와 그 밖의 MCP 클라이언트는 파일, 검색, 메모리, 컨텍스트 팩을 위한 전체 도구를 사용합니다. Claude Code와 Codex의 훅은 여기에 대화 저장, 인계, 편집 리스를 더합니다.
+`npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Devin Desktop, VS Code, Claude Desktop, DeepSeek Harness(0.11.5부터)의 설정을 씁니다. Claude Code는 플러그인의 훅을 기본으로 실행하고, `assign --codex`(아래)는 Codex 체크아웃에 같은 훅을 넣어 주므로 인계, 편집 리스, 대화 저장이 둘 다에서 작동합니다. 훅이 없으면 Codex는 MCP로 연결해 `AGENTS.md`의 한 섹션을 읽습니다. Cursor와 그 밖의 MCP 클라이언트는 파일, 검색, 메모리, 컨텍스트 팩을 위한 전체 도구를 사용합니다. Claude Code와 Codex의 훅은 여기에 대화 저장, 인계, 편집 리스를 더합니다.
 
 `mirabase-team init`은 역할(lead, worker, reviewer, reader)마다 에이전트를 하나씩 만들고, 각각 자체 키와 표시 이름을 가집니다. worker는 다른 에이전트의 파일을 제안을 통해 변경하고, reader는 읽기만 합니다. `assign --codex`는 Codex 체크아웃에 같은 훅을 설정합니다. 인계 기록과 편집 임대가 작동하고, 대화도 Claude Code처럼 Space에 저장됩니다. 명령은 [mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)에 있습니다.
 
@@ -797,7 +796,7 @@ Claude Haiku가 답변한 [LoCoMo](#벤치마크)의 비적대적 질문 1,540�
 
 ### Mirabase 비용은 얼마인가요?
 
-Mirabase 엔진은 무료입니다. Apache-2.0 오픈 소스이며, 셀프 호스팅 배포에는 직접 정하지 않는 한 스토리지나 월간 쓰기 할당량이 없습니다. Mirabase Cloud에는 스토리지 1 GiB, 월 10,000회 쓰기, 월 1,000만 모델 토큰을 제공하는 무료 플랜이 있고, 가입에 카드가 필요 없습니다([요금](https://mirabase.io/pricing)).
+Mirabase 엔진은 무료입니다. Apache-2.0 오픈 소스이며, 셀프 호스팅 배포에는 직접 정하지 않는 한 스토리지나 월간 쓰기 할당량이 없습니다. Mirabase Cloud에는 무료 플랜이 있고, 가입에 카드가 필요 없습니다. 유료 플랜은 아직 제공하지 않습니다. 무료 플랜의 구성과 한도는 [요금](https://mirabase.io/pricing)에서 확인하세요.
 
 ### Mirabase를 셀프 호스팅할 수 있나요?
 
@@ -809,9 +808,9 @@ Mirabase는 오픈 소스 엔진이고, Mirabase Cloud는 같은 엔진과 API�
 
 ### 어떤 에이전트와 프레임워크에서 쓸 수 있나요?
 
-MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니다. `npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness의 설정을 작성합니다. TypeScript, Python, Go SDK와 LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, OpenAI Agents SDK, Vercel AI SDK 연동도 있습니다([연동](#연동)). · [내 도구와 함께 쓰기](#which-tools-does-mirabase-work-with)
+MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니다. `npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Devin Desktop, VS Code, Claude Desktop, DeepSeek Harness의 설정을 작성합니다. TypeScript, Python, Go SDK와 LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, OpenAI Agents SDK, Vercel AI SDK 연동도 있습니다([연동](#연동)). [내 도구와 함께 쓰기](#which-tools-does-mirabase-work-with)
 
-더 많은 답변: [docs/faq.md](../faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
+더 많은 답변: [docs/faq.md](../faq.md), [mirabase.io/faq](https://mirabase.io/faq).
 
 <a id="deploy"></a>
 ## 배포
@@ -881,7 +880,7 @@ mirabase web --open
 
 Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 계정 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. API 주소는 `https://api.mirabase.io`이고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다.
 
-**Mirabase Cloud 비용은 얼마인가요?** 무료 플랜에는 스토리지 1 GiB, 월 10,000회 쓰기, 월 1,000만 모델 토큰이 포함되고, 가입에 카드가 필요 없습니다: [요금](https://mirabase.io/pricing).
+**Mirabase Cloud 비용은 얼마인가요?** Mirabase Cloud에는 무료 플랜이 있고, 가입에 카드가 필요 없습니다. 유료 플랜은 아직 제공하지 않습니다. 무료 플랜의 구성과 한도는 [요금](https://mirabase.io/pricing)에서 확인하세요.
 
 <details><summary>기본 주소, 텔레메트리, 데이터 이전</summary>
 
@@ -900,10 +899,10 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 
 | 분류 | 포함 항목 |
 |---|---|
-| 에이전트 클라이언트 | `/mcp`의 MCP 서버, Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness(0.11.5부터)용 설정과 설치 스크립트([integrations/mcp](../../integrations/mcp/)), 스킬과 훅이 포함된 에이전트 플러그인([mirabase/skills](https://github.com/mirabase/skills)) |
+| 에이전트 클라이언트 | `/mcp`의 MCP 서버, Claude Code, Codex, Cursor, Devin Desktop, VS Code, Claude Desktop, DeepSeek Harness(0.11.5부터)용 설정과 설치 스크립트([integrations/mcp](../../integrations/mcp/)), 스킬과 훅이 포함된 에이전트 플러그인([mirabase/skills](https://github.com/mirabase/skills)) |
 | SDK | TypeScript(`@mirabase/sdk`), Python(`mirabase`), Go 및 Space를 마운트하고 동기화하는 Go CLI([docs/sdks.md](../sdks.md#cli)) |
 | TypeScript 프레임워크 | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
-| Python 프레임워크 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
+| Python 프레임워크 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI. Google ADK는 소스에서 빌드 |
 | 예제 | 파일 기반 채팅, 브랜치 리뷰, 사용자별 메모리, 리서치 어시스턴트, 코딩 에이전트용 메모리([예제](../../examples/README.md)) |
 
 현재 체크아웃에서 SDK와 CLI를 빌드하는 방법은 [docs/sdks.md](../sdks.md)를, 프레임워크 어댑터는 [integrations/README.md](../../integrations/README.md)를 참고하세요.
@@ -953,7 +952,7 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 
 <details><summary>기여를 검토하는 방식과 시작하는 방법</summary>
 
-승인된 풀 리퀘스트는 모두 `main`에 반영되며, 해당 커밋의 `Co-authored-by` 줄에 기여자가 기록되고 다음 버전의 릴리스 노트에도 실립니다. 그 뒤 풀 리퀘스트에는 `landed` 레이블이 붙고 해당 커밋 링크와 함께 닫힙니다([main에 반영되는 방식](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). [CONTRIBUTING.md](../../CONTRIBUTING.md)에서 [도움이 가장 필요한 곳](../../CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 설정 방법, 실행할 테스트, 변경 검토 방식을 확인하세요. [triage.md](../community/triage.md)에는 이슈와 풀 리퀘스트에 얼마나 빨리 답하는지 나와 있습니다. Claude Code나 Codex를 쓴다면 [AGENTS.md](../../AGENTS.md)를 읽습니다. 만들고 싶은 것을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
+승인된 풀 리퀘스트는 모두 메인테이너가 `main`에 스쿼시 병합합니다. 커밋 작성자는 본인 이름으로 유지되고, 다음 버전의 릴리스 노트에도 실립니다([main에 반영되는 방식](../../CONTRIBUTING.md#how-approved-pull-requests-reach-main)). [CONTRIBUTING.md](../../CONTRIBUTING.md)에서 [도움이 가장 필요한 곳](../../CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 설정 방법, 실행할 테스트, 변경 검토 방식을 확인하세요. [triage.md](../community/triage.md)에는 이슈와 풀 리퀘스트에 얼마나 빨리 답하는지 나와 있습니다. Claude Code나 Codex를 쓴다면 [AGENTS.md](../../AGENTS.md)를 읽습니다. 만들고 싶은 것을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
 
 </details>
 
@@ -963,15 +962,8 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 - 버그 제보 및 기능 요청: [Issues](https://github.com/mirabase/mirabase/issues)
 - 보안 취약점 신고: 공개 이슈로 올리지 말고 [SECURITY.md](../../SECURITY.md)를 따르세요. 저장된 콘텐츠가 에이전트에 미칠 수 있는 영향: [docs/security-model.md](../security-model.md)
 - mirabase.io와 콘솔의 디자인 토큰, 컴포넌트, 스타일 가이드: [mirabase/design-system](https://github.com/mirabase/design-system)
-- 기여 안내: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [행동 강령](../../.github/CODE_OF_CONDUCT.md) · [거버넌스](../../.github/GOVERNANCE.md)
+- 기여 안내: [CONTRIBUTING.md](../../CONTRIBUTING.md), [행동 강령](../../.github/CODE_OF_CONDUCT.md), [거버넌스](../../.github/GOVERNANCE.md)
 - 더 많은 개발자가 Mirabase를 찾을 수 있도록 저장소에 스타를 눌러 주세요
-
-<a href="https://star-history.com/#mirabase/mirabase&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
-    <img alt="mirabase/mirabase의 GitHub 스타 수 추이" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
-  </picture>
-</a>
 
 ## 라이선스
 

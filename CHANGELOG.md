@@ -95,6 +95,27 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer depends on the Space owner or the person who forgot still existing or still being allowed to erase.
 - Forgetting a memory that dreaming had merged and then purging its entry no longer brings the merged fact back into
   effect.
+- Console: what you type is no longer lost. A correction, a new memory, a note and the text of a file stay in the tab
+  (`sessionStorage`, for the signed-in principal only) until they are saved or thrown away: after a refused save, a lost
+  connection, an ended session or a reload. When a memory or a file changed meanwhile, its text now stands beside yours.
+  Leaving unsaved text is asked about in one way everywhere, and the question names what is lost and where the move goes.
+  The forms of a Space and of its members hold the page in the same way, without keeping a copy in the tab.
+  A new Space refused in the Space switcher keeps its name there, with the reason.
+- Console: a decision reads `Confirming` until the server has answered, then `Confirmed`. When a run of several stops
+  part-way, the notice says how many were done.
+- Console: another Space keeps the page, the view, the filters and the question, also on the pages of the account. Back,
+  Forward and a return to a Space show the page where it was left.
+- Console: Select all ticks every row of the list, also those that were not loaded yet, and `To review` lists every
+  memory to review. After a run that stops part-way the rest stay ticked.
+- Console: the panel of a record comes from the right and goes back there, from where it is when it is interrupted. With
+  reduced motion it only fades.
+- Console: long lists scroll with the mouse wheel and with a finger. The rows of the memory list below the first screen could
+  only be reached with the keyboard.
+- Console: a file that somebody else changes while it is open no longer shows its earlier version as the current one.
+  The console asks the engine which version is current and moves the text, the label and the processing state together.
+  Selected or scrolled text, an older version opened on purpose and text typed in the editor stay, with a link to the
+  newer version. Typed text also stays when the file is deleted meanwhile. The source chain no longer calls a proposal
+  the current version.
 - Console: the counts beside Agents, Reviews, Files and Memory in the sidebar, and what Home asks for, are of the
   current Space. A Space with few failed files or memories to review no longer shows a partial count because other
   Spaces fill the first page of the account's list.
@@ -196,6 +217,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+
+### Security
+
+- Images: the engine image has musl 1.2.5-r25 and the all-in-one image sqlite-libs 3.54.1-r2 (CVE-2026-154739,
+  CVE-2026-154740), the revisions Alpine 3.23 serves now.
 
 ## [0.12.0] - 2026-12-26
 
