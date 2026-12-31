@@ -83,6 +83,16 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was
+  erased) is no longer reported as overdue forever (`memory.forgotten_retention_failed` with `not_found`, then
+  `memory.forgotten_retention_overdue` on every run). After the retention the worker erases what the forget still hides
+  and closes the record once nothing of it is left. Until now that text stayed in the database with nothing able to read,
+  restore or erase it: the facts a correction had closed, copies of the sentence from other entries, older wordings, and a
+  fact another entry also quotes. Forgets whose own row was already gone were not even counted; the first run after the
+  upgrade erases those past the retention too. An entry whose purge has not completed keeps the record open. The erase also
+  no longer depends on the Space owner or the person who forgot still existing.
+- Forgetting a memory that dreaming had merged and then purging its entry no longer brings the merged fact back into
+  effect.
 - Console: the counts beside Agents, Reviews, Files and Memory in the sidebar, and what Home asks for, are of the
   current Space. A Space with few failed files or memories to review no longer shows a partial count because other
   Spaces fill the first page of the account's list.

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest"
 
+import { sweepExpiredForgottenMemories } from "../cloud-api/forgotten-retention.js"
 import { sweepMemoryLifecycle } from "../cloud-api/memory-lifecycle-sweep.js"
 import { processUntilIdle } from "../ingest.js"
 import type { ApiKeyFixture } from "./api-key-test-support.js"
@@ -106,6 +107,24 @@ describe("the kept fact of a merge loses its source", () => {
     expect((await stored(merged.close))?.status).toBe("active")
     // A second round finds nothing more to do.
     expect(await sweepMemoryLifecycle(fixture.engine)).toMatchObject({ revived: 0 })
+  })
+
+  test("a merge forgotten as a whole stays forgotten when the kept fact's entry is purged, and its closed fact is erased after the retention", async () => {
+    await open(answering("same"))
+    const merged = await approved()
+    await ok(await send(world, "DELETE", `/v2/memories/${encodeURIComponent(merged.keep)}`))
+    expect((await send(world, "POST", `/v2/entries/${merged.keepEntry}/purge`)).status).toBe(202)
+    await processUntilIdle(fixture.engine)
+    expect(await stored(merged.keep)).toBeUndefined()
+
+    expect(await sweepMemoryLifecycle(fixture.engine)).toMatchObject({ revived: 0 })
+    expect((await stored(merged.close))?.status).toBe("deleted")
+
+    await fixture.admin.query("UPDATE memory_relations SET created_at = created_at - interval '32 days' WHERE relation = 'forgotten'")
+    expect(await sweepExpiredForgottenMemories(fixture.engine)).toBe(1)
+    expect(await stored(merged.close)).toBeUndefined()
+    expect(await provenance(merged.close)).toEqual([])
+    expect(await count("SELECT count(*)::int AS count FROM memory_relations WHERE relation = 'forgotten'")).toBe(0)
   })
 
   test("trashing the kept fact's entry does the same, and restoring it brings the kept fact back beside the revived one", async () => {

@@ -572,13 +572,16 @@ export async function restoreClosedValidity(tx: Transaction, tenant: string, fac
   )
 }
 
+/** Who erases, as far as the writes below need it. The retention has one even when no principal is left to act as. */
+export type Eraser = { readonly tenant_id: string; readonly principal_id: string }
+
 /**
  * The exclusive lock and the suppression write are taken together, so any fact stored after release is guaranteed to
  * see this row.
  */
 export async function suppress(
   engine: Engine,
-  auth: AuthContext,
+  auth: Eraser,
   entry: Pick<EntryRow, "id" | "collection_id" | "memory_scope">,
   fact: Pick<FactRow, "statement" | "sources">,
   reason: "forget" | "correct",
@@ -790,7 +793,7 @@ async function eraseFact(
 export async function eraseFactsCorrectedBy(
   tx: Transaction,
   inTx: Engine,
-  auth: AuthContext,
+  auth: Eraser,
   replacementIds: readonly string[],
 ): Promise<void> {
   const states = replacementIds.flatMap((id) => { const { live, candidate } = supersededStates(id); return [live, candidate] })
@@ -834,7 +837,7 @@ export async function memoryEntryChain(tx: Transaction, tenant: string, entryId:
 }
 
 /** Quota is returned immediately, for the same reason as in `purgeEntryCommand`: the entry cannot come back. */
-export async function purgeMemoryEntry(tx: Transaction, scoped: Engine, auth: AuthContext, entry: EntryRow): Promise<void> {
+export async function purgeMemoryEntry(tx: Transaction, scoped: Engine, auth: Eraser, entry: EntryRow): Promise<void> {
   const stored = await storedBytesOf(tx, entry.id)
   if (await deleteEntryInTransaction(tx, scoped, { entryId: entry.id, mode: "purge" }) === undefined) throw memoryNotFound()
   await releaseStoredBytes(tx, { tenantId: auth.tenant_id, spaceId: entry.collection_id ?? "", amount: stored }, "entry_purge")

@@ -18,7 +18,7 @@ import type { EntryRow } from "../entries/entry-state.js"
 import { applyUserDirectives, keepWithdrawnAtUserRequest, withdrawnAtUserRequest } from "../consolidation/directive-retirement.js"
 import { directiveMode } from "../memory/capability-switches.js"
 import { ingestFacts } from "../memory/facts.js"
-import { dropMemoryRelationsTo, inheritMergedProvenance, recordMemoryRelations, releaseMergedProvenance } from "../memory/provenance.js"
+import { dropMemoryRelationsTo, inheritMergedProvenance, recordMemoryRelations, releaseMergedProvenance, withdrawnAtUserRequestSql } from "../memory/provenance.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
 import type { AuthContext } from "../access/auth/index.js"
 import {
@@ -480,7 +480,8 @@ const LOST_KEEPER_BATCH = 50
  * supports it (edited away, entry in the trash), and the closed fact's entry is live. A kept fact that was closed by a
  * later approval, rejected or is a pending candidate is not lost; nor is one the user withdrew (`user_request`, or
  * `policy`): what the user asked to forget must not come back as its merged twin. Undoing the request
- * restores the keeper, and the merge stands as it was.
+ * restores the keeper, and the merge stands as it was. The same holds once the keeper's row is gone: the closed fact was
+ * withdrawn with it, and says so itself.
  */
 async function findLostKeepers(engine: Engine, limit: number): Promise<readonly LostKeeperLink[]> {
   return runAcrossAllTenants("due-work-scan", async () => (await engine.db.query<LostKeeperLink>(
@@ -490,7 +491,7 @@ async function findLostKeepers(engine: Engine, limit: number): Promise<readonly 
        JOIN entries AS source ON source.tenant = link.tenant AND source.id = split_part(link.fact_id, ':', 2)
        LEFT JOIN facts AS keep ON keep.tenant = link.tenant AND keep.id = link.target_fact_id
       WHERE closed.review_state IN ('${SUPERSEDED_STATE_PREFIX}dream:' || link.dream_run_id, '${SUPERSEDED_CANDIDATE_STATE_PREFIX}dream:' || link.dream_run_id)
-        AND source.deleted = FALSE
+        AND source.deleted = FALSE AND NOT ${withdrawnAtUserRequestSql("closed")}
         AND (keep.id IS NULL OR (
           keep.status = 'deleted'
           AND (keep.review_state IS NULL OR (keep.review_state <> '${CANDIDATE_REVIEW_STATE}' AND keep.review_state <> 'rejected'

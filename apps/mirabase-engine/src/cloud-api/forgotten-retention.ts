@@ -3,12 +3,12 @@ import { runAcrossAllTenants, type Queryable, type Transaction } from "@mirabase
 import type { AuthContext } from "../access/auth/index.js"
 import { withEngineTenant, type Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
-import { entryIdOfDistilledFact } from "../consolidation/entry-distillation.js"
 import { resolveDeveloperLimits } from "../developer-api/config.js"
-import { dropForgotten, forgetHolderId, forgetHolderIdSql, forgottenByOf, FORGOTTEN_RELATION, readForgottenWith } from "../memory/provenance.js"
+import { forgetHolderId, forgetHolderIdSql, forgottenByOf, FORGOTTEN_RELATION } from "../memory/provenance.js"
 import { log } from "../observability/logger.js"
 import { createDeveloperLimiter } from "./developer-limits.js"
 import type { EntryCommandContext } from "./entry-commands.js"
+import { eraseForgottenRemains } from "./forgotten-remains.js"
 import { eraseMemory } from "./memory-governance.js"
 import { jobAuth } from "./tree-jobs/auth.js"
 
@@ -33,7 +33,11 @@ import { jobAuth } from "./tree-jobs/auth.js"
  *   tenants;
  * - a failed erase is recorded on the memory's own `forgotten` row (`erase_attempts`, `erase_retry_at`, migration 0141),
  *   which waits `retryDelay` (one hour, doubling up to a day) before it is selected again;
- * - a record whose memory and everything it hid are gone already (the entry was purged) is dropped;
+ * - when the memory can no longer be erased by its id (its entry was purged by another route, or no principal is left to
+ *   erase as), what its forget still hides is erased by the engine itself, and the record is closed once nothing of it is
+ *   left (`forgotten-remains.ts`). An entry still being purged is waited for, not counted as a failure;
+ * - a forget is due for as long as anything is recorded under it, including when the memory's own row is gone (a purge
+ *   drops it with the fact) and only what was hidden beside it remains;
  * - every run logs `memory.forgotten_retention_overdue` (an error, for the operator's alarm) while any forgotten memory
  *   is more than a day past its erase time, with the count, the number of tenants and the age of the oldest.
  */
@@ -72,7 +76,10 @@ export function retryDelayMinutes(attempts: number): number {
 
 type Expired = {
   readonly tenant: string
+  /** The memory whose forget this is. Its own row may be gone from the record. */
   readonly memory_id: string
+  /** The memory whose row carries the age, the maker and the retry state of the forget: `memory_id` while it is on record. */
+  readonly anchor_id: string
   /** Keep PostgreSQL's full precision. A JavaScript Date would drop microseconds on the round trip. */
   readonly forgotten_at: string
   readonly owner: string | null
@@ -80,31 +87,38 @@ type Expired = {
   readonly attempts: number
 }
 
+/** Which row of a forget is its anchor: the memory's own, else the latest of what is left. Orders rows aliased `r`. */
+const ANCHOR_FIRST = `(r.memory_id = ${forgetHolderIdSql("r.related_memory_id")}) DESC, r.created_at DESC, r.related_memory_id`
+
+/** One row per forget on record, its anchor. */
+const FORGETS_SQL = `
+  SELECT DISTINCT ON (r.tenant, r.memory_id) r.tenant, substr(r.memory_id, ${String(forgetHolderId("").length + 1)}) AS memory_id,
+         r.related_memory_id AS anchor_id, r.reason, r.created_at, r.erase_retry_at, COALESCE(r.erase_attempts, 0) AS attempts
+    FROM memory_relations r
+   WHERE r.relation = '${FORGOTTEN_RELATION}' AND starts_with(r.memory_id, '${forgetHolderId("")}')
+     AND NOT EXISTS (SELECT 1 FROM tenant_lifecycle_state AS state WHERE state.tenant = r.tenant AND state.state <> 'active')
+   ORDER BY r.tenant, r.memory_id, ${ANCHOR_FIRST}`
+
 const DUE_SQL = `
-  SELECT due.tenant, due.memory_id, due.created_at::text AS forgotten_at, due.owner, due.reason, due.attempts FROM (
-    SELECT r.tenant, r.related_memory_id AS memory_id, space.owner_principal_id AS owner, r.reason, r.created_at,
-           COALESCE(r.erase_attempts, 0) AS attempts,
-           row_number() OVER (PARTITION BY r.tenant ORDER BY r.created_at, r.related_memory_id) AS turn
-      FROM memory_relations r
-      LEFT JOIN entries e ON e.tenant = r.tenant
-       AND e.id = CASE WHEN r.related_memory_id LIKE 'distill:%' THEN split_part(r.related_memory_id, ':', 2) ELSE r.related_memory_id END
+  SELECT due.tenant, due.memory_id, due.anchor_id, due.created_at::text AS forgotten_at, due.owner, due.reason, due.attempts FROM (
+    SELECT f.*, space.owner_principal_id AS owner,
+           row_number() OVER (PARTITION BY f.tenant ORDER BY f.created_at, f.memory_id) AS turn
+      FROM (${FORGETS_SQL}) AS f
+      LEFT JOIN entries e ON e.tenant = f.tenant
+       AND e.id = CASE WHEN f.memory_id LIKE 'distill:%' THEN split_part(f.memory_id, ':', 2) ELSE f.memory_id END
       LEFT JOIN collections space ON space.tenant = e.tenant AND space.id = e.collection_id
-     WHERE r.relation = '${FORGOTTEN_RELATION}' AND r.memory_id = ${forgetHolderIdSql("r.related_memory_id")}
-       AND r.created_at < now() - make_interval(days => $1)
-       AND (r.erase_retry_at IS NULL OR r.erase_retry_at <= now())
-       AND NOT EXISTS (SELECT 1 FROM tenant_lifecycle_state AS state WHERE state.tenant = r.tenant AND state.state <> 'active')
+     WHERE f.created_at < now() - make_interval(days => $1)
+       AND (f.erase_retry_at IS NULL OR f.erase_retry_at <= now())
   ) AS due
   WHERE due.turn <= $3
   ORDER BY due.turn, due.created_at, due.tenant
   LIMIT $2`
 
 const OVERDUE_SQL = `
-  SELECT count(*)::int AS count, count(DISTINCT r.tenant)::int AS tenants,
-         COALESCE(floor(extract(epoch FROM now() - min(r.created_at)) / 86400), 0)::int AS oldest_days
-    FROM memory_relations r
-   WHERE r.relation = '${FORGOTTEN_RELATION}' AND r.memory_id = ${forgetHolderIdSql("r.related_memory_id")}
-     AND r.created_at < now() - make_interval(days => $1)
-     AND NOT EXISTS (SELECT 1 FROM tenant_lifecycle_state AS state WHERE state.tenant = r.tenant AND state.state <> 'active')`
+  SELECT count(*)::int AS count, count(DISTINCT f.tenant)::int AS tenants,
+         COALESCE(floor(extract(epoch FROM now() - min(f.created_at)) / 86400), 0)::int AS oldest_days
+    FROM (${FORGETS_SQL}) AS f
+   WHERE f.created_at < now() - make_interval(days => $1)`
 
 export type ForgottenRetentionOverdue = { readonly count: number; readonly tenants: number; readonly oldest_days: number }
 
@@ -114,18 +128,6 @@ export async function readOverdueForgotten(engine: Engine, retentionDays = forgo
     OVERDUE_SQL, [retentionDays + OVERDUE_GRACE_DAYS],
   ))).rows[0]
   return row ?? { count: 0, tenants: 0, oldest_days: 0 }
-}
-
-/** Whether the forgotten memory and everything its forget hid are gone already (the source entry was purged). */
-async function nothingLeft(db: Queryable, tenant: string, memoryId: string): Promise<boolean> {
-  const ids = [...new Set([memoryId, ...await readForgottenWith(db, tenant, memoryId)])]
-  const rows = await db.query(
-    `SELECT 1 FROM facts WHERE tenant = $1 AND id = ANY($2::text[])
-     UNION ALL SELECT 1 FROM entries WHERE tenant = $1 AND id = ANY($2::text[])
-     LIMIT 1`,
-    [tenant, ids],
-  )
-  return rows.rows.length === 0
 }
 
 /** Who erases: the Space owner, else the principal who forgot; undefined when neither exists any more. */
@@ -149,24 +151,28 @@ class ForgetNoLongerDue extends Error {}
  * taking the same Space and entry locks as restore. A second forget uses the same key with a new creation time.
  */
 async function lockExpiredForget(tx: Transaction, row: Expired, days: number): Promise<void> {
-  const locked = await tx.query(
-    `SELECT 1 FROM memory_relations
-      WHERE tenant = $1 AND memory_id = $2 AND related_memory_id = $3 AND relation = '${FORGOTTEN_RELATION}'
-        AND created_at = $4::timestamptz AND created_at < now() - make_interval(days => $5)
-        AND (erase_retry_at IS NULL OR erase_retry_at <= now())
-      FOR UPDATE`,
-    [row.tenant, forgetHolderId(row.memory_id), row.memory_id, row.forgotten_at, days],
-  )
-  if (locked.rows.length === 0) throw new ForgetNoLongerDue()
+  // Every row of the forget, so that nothing joins or leaves it, and the anchor chosen again: the memory may have been
+  // restored and forgotten anew since the scan, with an older row still on record beside it.
+  const anchor = (await tx.query<{ readonly anchor_id: string; readonly due: boolean }>(
+    `SELECT r.related_memory_id AS anchor_id,
+            (r.created_at = $3::timestamptz AND r.created_at < now() - make_interval(days => $4)
+             AND (r.erase_retry_at IS NULL OR r.erase_retry_at <= now())) AS due
+       FROM memory_relations r
+      WHERE r.tenant = $1 AND r.memory_id = $2 AND r.relation = '${FORGOTTEN_RELATION}'
+      ORDER BY ${ANCHOR_FIRST} FOR UPDATE`,
+    [row.tenant, forgetHolderId(row.memory_id), row.forgotten_at, days],
+  )).rows[0]
+  if (anchor === undefined || anchor.anchor_id !== row.anchor_id || !anchor.due) throw new ForgetNoLongerDue()
 }
 
-async function recordFailure(db: Queryable, row: Expired): Promise<void> {
-  const attempts = row.attempts + 1
+/** Makes the forget wait before it is selected again. A purge still running is not a failed attempt (`failed: false`). */
+async function postpone(db: Queryable, row: Expired, options: { readonly failed: boolean }): Promise<void> {
+  const attempts = row.attempts + (options.failed ? 1 : 0)
   await db.query(
     `UPDATE memory_relations SET erase_attempts = $4, erase_retry_at = now() + make_interval(mins => $5)
       WHERE tenant = $1 AND memory_id = $2 AND related_memory_id = $3 AND relation = '${FORGOTTEN_RELATION}'
         AND created_at = $6::timestamptz AND COALESCE(erase_attempts, 0) = $7`,
-    [row.tenant, forgetHolderId(row.memory_id), row.memory_id, attempts, retryDelayMinutes(attempts), row.forgotten_at, row.attempts],
+    [row.tenant, forgetHolderId(row.memory_id), row.anchor_id, attempts, retryDelayMinutes(options.failed ? attempts : 1), row.forgotten_at, row.attempts],
   )
 }
 
@@ -180,7 +186,7 @@ export async function sweepExpiredForgottenMemories(
   input: { readonly signal?: AbortSignal; readonly retentionDays?: number } = {},
 ): Promise<number> {
   const days = input.retentionDays ?? forgottenRetentionDays(engine.env)
-  // The record of a forget is the memory's own `forgotten` row (`recordForgotten`); its age is the forget's.
+  // One row per forget; its age is the forget's (`recordForgotten`).
   const expired = await runAcrossAllTenants("retention-sweep", () => engine.db.query<Expired>(DUE_SQL, [days, SWEEP_BATCH, PER_TENANT]))
   let erased = 0
   if (expired.rows.length > 0) {
@@ -196,35 +202,45 @@ export async function sweepExpiredForgottenMemories(
   return erased
 }
 
+/**
+ * Whether the ordinary erase got rid of the memory. False when it has nothing to act on: the memory is not on record
+ * under its own id any more, nobody is left to erase it as, or the command finds nothing or may not touch it.
+ */
+async function eraseById(engine: Engine, auth: AuthContext | undefined, context: EntryCommandContext, row: Expired, days: number): Promise<boolean> {
+  if (auth === undefined || row.anchor_id !== row.memory_id) return false
+  try {
+    await eraseMemory(engine, auth, context, row.memory_id, { checkRetention: (tx) => lockExpiredForget(tx, row, days) })
+    return true
+  } catch (error) {
+    // The command rolled back. The text is owed its erasure whatever the principal may do today.
+    if (error instanceof EngineError && (error.status === 404 || error.status === 403)) return false
+    throw error
+  }
+}
+
 async function eraseExpired(engine: Engine, context: EntryCommandContext, row: Expired, days: number): Promise<number> {
   // The erase command also reads the entry before it opens the write transaction. Give that read the same tenant.
   const scoped = withEngineTenant(engine, row.tenant)
   const { db } = scoped
-  const checkRetention = (tx: Transaction) => lockExpiredForget(tx, row, days)
   try {
-    if (await nothingLeft(db, row.tenant, row.memory_id)) {
-      // No entry left to lock. Lock the forget itself and check for surviving members before dropping its record.
-      return await db.transaction(async (tx) => {
-        await checkRetention(tx)
-        if (!await nothingLeft(tx, row.tenant, row.memory_id)) return 0
-        await dropForgotten(tx, row.tenant, row.memory_id)
-        return 1
-      })
-    }
-    if (row.memory_id.startsWith("distill:") && entryIdOfDistilledFact(row.memory_id) === undefined) {
-      throw new EngineError("not_found", 404, "not the id of a distilled memory")
-    }
     const auth = await eraserOf(db, row)
-    if (auth === undefined) throw new EngineError("not_found", 404, "neither the Space owner nor the principal who forgot exists")
-    await eraseMemory(scoped, auth, context, row.memory_id, { checkRetention })
-    return 1
+    if (await eraseById(scoped, auth, context, row, days)) return 1
+    const outcome = await eraseForgottenRemains(scoped, {
+      memoryId: row.memory_id,
+      lockDue: (tx) => lockExpiredForget(tx, row, days),
+      eraser: { tenant_id: row.tenant, principal_id: auth?.principal_id ?? row.owner ?? forgottenByOf(row.reason)?.principal_id ?? "retention" },
+      ...(auth === undefined ? {} : { auth }),
+    })
+    if (outcome === "closed") return 1
+    await postpone(db, row, { failed: false })
+    return 0
   } catch (error) {
     if (error instanceof ForgetNoLongerDue) return 0
     log.warn("memory.forgotten_retention_failed", {
       tenant: row.tenant, memory_id: row.memory_id, attempts: row.attempts + 1,
       code: error instanceof EngineError ? error.code : "internal_error",
     })
-    await recordFailure(db, row).catch((failure: unknown) => log.error("memory.forgotten_retention_record_failed", { tenant: row.tenant }, failure))
+    await postpone(db, row, { failed: true }).catch((failure: unknown) => log.error("memory.forgotten_retention_record_failed", { tenant: row.tenant }, failure))
     return 0
   }
 }
