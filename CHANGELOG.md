@@ -89,8 +89,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   and closes the record once nothing of it is left. Until now that text stayed in the database with nothing able to read,
   restore or erase it: the facts a correction had closed, copies of the sentence from other entries, older wordings, and a
   fact another entry also quotes. Forgets whose own row was already gone were not even counted; the first run after the
-  upgrade erases those past the retention too. An entry whose purge has not completed keeps the record open. The erase also
-  no longer depends on the Space owner or the person who forgot still existing.
+  upgrade erases those past the retention too. On this path an entry whose purge has not completed keeps the record open. The erase also
+  no longer depends on the Space owner or the person who forgot still existing or still being allowed to erase.
 - Forgetting a memory that dreaming had merged and then purging its entry no longer brings the merged fact back into
   effect.
 - Console: the counts beside Agents, Reviews, Files and Memory in the sidebar, and what Home asks for, are of the
