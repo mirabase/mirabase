@@ -1,12 +1,14 @@
 import type { Transaction } from "@mirabase/database"
 
 import { publishClaimLink } from "./claim-links.js"
+import { entryIdOfDistilledFact } from "../memory-model/distilled-facts.js"
 import {
   CLAIM_EXPLICITNESS,
   CLAIM_MODALITIES,
   CLAIM_POLARITIES,
   type MemoryFactInput,
   type MemoryFactLifecycleStatus,
+  MemoryFactValidFromSchema,
 } from "../memory-model/facts.js"
 import { hashBytes, hashParts } from "../processing-contracts/hashing.js"
 
@@ -109,6 +111,39 @@ type ExistingClaimRow = {
   readonly source_fact_id: string
   readonly content_hash: string
   readonly recorded_to: string | null
+  readonly valid_to: string | null
+}
+
+// Restore reads valid_from back from PostgreSQL as UTC with milliseconds. Only compare timestamps in
+// that spelling when the conversion is lossless. Nonzero sub-millisecond digits cannot round-trip through Date.
+function restoredStart(fact: MemoryFactInput): string | undefined {
+  const start = MemoryFactValidFromSchema.safeParse(fact.validFrom)
+  if (!start.success || /\.\d{3}0*[1-9]/u.test(start.data)) return undefined
+  const time = Date.parse(start.data)
+  return Number.isFinite(time) ? new Date(time).toISOString() : undefined
+}
+
+function matchesBoundedClaim(claim: ExistingClaimRow, fact: MemoryFactInput): boolean {
+  if (claim.valid_to === null || fact.validFrom == null) return false
+  const validFrom = restoredStart(fact)
+  if (validFrom === undefined) return false
+  if (validFrom !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom })) return true
+  // A file claim can already have an end before review or restoration. Its original extraction may
+  // have used whole UTC seconds. Compare the full assertion in that spelling without rewriting its ID.
+  if (!validFrom.endsWith(".000Z") || entryIdOfDistilledFact(fact.id) === undefined) return false
+  const seconds = validFrom.slice(0, -5) + "Z"
+  return seconds !== fact.validFrom && claim.content_hash === claimContentHash({ ...fact, validFrom: seconds })
+}
+
+// Confirming a candidate opens an untyped claim. The next extraction can add a predicate even if only a
+// heading changed. Still record the typed revision, but keep the explicit end of that exact assertion.
+// Comparing against the untyped hash also rules out a change from one predicate to another.
+function endOnFirstTyping(claim: ExistingClaimRow | undefined, fact: MemoryFactInput): string | null {
+  if (claim?.valid_to == null || fact.validFrom == null || entryIdOfDistilledFact(fact.id) === undefined) return null
+  const untyped = { id: fact.id, kind: fact.kind, statement: fact.statement, validFrom: fact.validFrom }
+  return claim.content_hash === claimContentHash(untyped) || matchesBoundedClaim(claim, untyped)
+    ? claim.valid_to
+    : null
 }
 
 type DerivedObservation = {
@@ -217,7 +252,7 @@ export async function dualWriteSemanticKernel(
   const entries = new Map(entryRows.rows.map((row) => [row.id, row]))
 
   const claimRows = await tx.query<ExistingClaimRow>(
-    `SELECT id, source_fact_id, content_hash, recorded_to
+    `SELECT id, source_fact_id, content_hash, recorded_to, valid_to::text AS valid_to
        FROM claims
       WHERE tenant = $1 AND source_fact_id = ANY($2::text[])`,
     [tenant, [...byId.keys()]],
@@ -263,9 +298,9 @@ export async function dualWriteSemanticKernel(
       if (openClaim !== undefined) await closeClaim(tx, tenant, openClaim.id)
       continue
     }
-    const contentHash = claimContentHash(fact)
+    const incomingHash = claimContentHash(fact)
     let claimId: string
-    if (openClaim !== undefined && openClaim.content_hash === contentHash) {
+    if (openClaim !== undefined && (openClaim.content_hash === incomingHash || matchesBoundedClaim(openClaim, fact))) {
       claimId = openClaim.id
       const existing = evidenceByClaim.get(claimId) ?? new Set<string>()
       if (
@@ -276,23 +311,28 @@ export async function dualWriteSemanticKernel(
       }
     } else {
       if (openClaim !== undefined) await closeClaim(tx, tenant, openClaim.id)
+      // Typed and untyped are all or nothing: two CHECK constraints on `claims` require all four typed fields to be
+      // present or all four to be empty. Typed fields are written only when the extractor supplies all four dimensions;
+      // if any is missing the claim falls back to untyped and nothing is filled in here. An inferred role must never be
+      // stored as an explicit assertion.
+      const typed = typedClaimFields(fact)
+      const validTo = typed === undefined ? null : endOnFirstTyping(openClaim, fact)
+      // Give the first typed revision the same start spelling as a restored claim. Otherwise the next
+      // extraction can reopen the assertion just by switching from Z to an equivalent offset.
+      const start = validTo === null ? undefined : restoredStart(fact)
+      const contentHash = start === undefined || start === fact.validFrom ? incomingHash : claimContentHash({ ...fact, validFrom: start })
       claimId = stableClaimId(
         tenant,
         fact.id,
         contentHash,
         occurrenceByFactContent.get(occurrenceKey(fact.id, contentHash)) ?? 0,
       )
-      // Typed and untyped are all or nothing: two CHECK constraints on `claims` require all four typed fields to be
-      // present or all four to be empty. Typed fields are written only when the extractor supplies all four dimensions;
-      // if any is missing the claim falls back to untyped and nothing is filled in here. An inferred role must never be
-      // stored as an explicit assertion.
-      const typed = typedClaimFields(fact)
       await tx.query(
         `INSERT INTO claims (
            id, tenant, source_fact_id, statement, content_hash, typing,
            predicate, polarity, modality, explicitness,
-           valid_from, extraction_activity
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+           valid_from, extraction_activity, valid_to
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           claimId,
           tenant,
@@ -304,8 +344,9 @@ export async function dualWriteSemanticKernel(
           typed?.polarity ?? null,
           typed?.modality ?? null,
           typed?.explicitness ?? null,
-          fact.validFrom ?? null,
+          start ?? fact.validFrom ?? null,
           SEMANTIC_KERNEL_ACTIVITY,
+          validTo,
         ],
       )
       // The revision chain of one fact is a deterministically grounded `updates` edge: the new claim updates the old

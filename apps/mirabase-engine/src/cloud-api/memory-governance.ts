@@ -545,32 +545,7 @@ export async function closeFacts(
   await settleAttributeRevisions(engine, factIds, false)
 }
 
-/**
- * When undo restores a fact (`ingestFacts` opens a new claim with `valid_to` NULL), carries a validity interval set by
- * `PATCH` over to the new claim. An interval written by `closeFacts` itself is not carried: it has `valid_to =
- * recorded_to` (`now()` in the same transaction), or `valid_to = valid_from` when `valid_from` is in the future, and
- * `PATCH` requires `valid_to > valid_from`, so neither can come from `PATCH`. Restoring a candidate opens no claim and
- * matches nothing here.
- */
-export async function restoreClosedValidity(tx: Transaction, tenant: string, factIds: readonly string[]): Promise<void> {
-  if (factIds.length === 0) return
-  await tx.query(
-    `UPDATE claims AS fresh
-        SET valid_from = COALESCE(fresh.valid_from, prior.valid_from), valid_to = prior.valid_to
-       FROM (
-         SELECT DISTINCT ON (c.source_fact_id) c.source_fact_id, c.valid_from, c.valid_to, c.recorded_to
-           FROM claims AS c
-          WHERE c.tenant = $1 AND c.source_fact_id = ANY($2::text[]) AND c.recorded_to IS NOT NULL
-          ORDER BY c.source_fact_id, c.recorded_from DESC, c.id
-       ) AS prior
-      WHERE fresh.tenant = $1 AND fresh.source_fact_id = prior.source_fact_id
-        AND fresh.recorded_to IS NULL AND fresh.valid_to IS NULL
-        AND prior.valid_to IS NOT NULL
-        AND prior.valid_to IS DISTINCT FROM prior.recorded_to
-        AND prior.valid_to IS DISTINCT FROM prior.valid_from`,
-    [tenant, [...factIds]],
-  )
-}
+export { restoreClosedValidity } from "../memory/facts.js"
 
 /**
  * The exclusive lock and the suppression write are taken together, so any fact stored after release is guaranteed to

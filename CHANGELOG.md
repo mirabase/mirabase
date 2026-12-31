@@ -63,6 +63,18 @@ Template for each release. Keep the headings in this order and leave out the emp
   entries with non-retryable `invalid_response`, and failing with `upload_incomplete` when a requested part is missing),
   rejects empty or white-space-only `ETag` headers on part `PUT`s with `upload_part_no_etag`, and completes in ascending
   part-number order.
+- Restoring a file from the trash keeps the end time set on each suspended memory. A restored memory could
+  previously lose its explicit `valid_to` and appear to apply again. An unrelated edit after restore also
+  keeps the end time when extraction spells the same start time differently or the database returns the
+  same predicate fields in a different order (#757). A confirmed file memory also keeps its end time when
+  extraction first adds a predicate to the same statement, kind and start time, even if a later edit
+  expresses that start time with a different UTC offset (#770). This also works before a restore for
+  file claims originally written in whole UTC seconds. If you undo a forget
+  request while the only source is in the trash, restoring the same file before cleanup now brings the
+  memory back with its original dates (#759). This also covers a new version that restores the exact
+  document with all its citations at their original positions. A partial match leaves the memory
+  suspended. Both before and after cleanup, the restore checks for a later request to forget or erase
+  the same statement.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
 - MCP: `mira_forget` no longer says that a forgotten account memory can be restored, since forgetting one erases it

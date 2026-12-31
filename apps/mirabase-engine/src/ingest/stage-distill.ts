@@ -15,6 +15,8 @@ import {
 } from "../adapters/fact-extraction-prompt.js"
 import { attributeSlotsEnabled, directiveMode } from "../memory/capability-switches.js"
 import { DIRECTIVE_KIND, guardDirectiveFacts } from "../memory/directive-guard.js"
+import type { SuppressionEntry } from "../memory/suppression-scopes.js"
+import type { SuspendedFact } from "../memory/provenance.js"
 import { withoutUngroundedFacts } from "../consolidation/fact-grounding.js"
 import { readKnownAttributes } from "../memory/attribute-slots.js"
 import { documentLanguage } from "../memory-model/document-language.js"
@@ -43,6 +45,7 @@ import {
   reusableDistillation,
   retireEntryDistillation,
   reconcileEntryMemoriesOnPublish,
+  resumeEntryMemories,
   settleEntryDistillation,
   suspendEntryDistillation,
   writeEntryDistillation,
@@ -557,6 +560,7 @@ export async function scheduleDistillAfterPublish(
     versionId: job.versionId,
     willDistill: () => distillSchedulable(tx, engine, job),
     relinkCell: memoryEvidenceEnabled(engine.env),
+    applyDirectives: developerApiEnabled(engine.env) && directiveMode(engine.env) === "apply",
   })
   // A new id for every publish: the same version can be published again (a restore from trash reruns it), and an id
   // derived from (tenant, entry, version) would hit the old job's primary key and be silently dropped by
@@ -611,7 +615,18 @@ export async function reconcileDistillationWithoutPublish(
     versionId: input.versionId,
     willDistill: () => Promise.resolve(false),
     relinkCell: memoryEvidenceEnabled(engine.env),
+    applyDirectives: developerApiEnabled(engine.env) && directiveMode(engine.env) === "apply",
   })
+}
+
+/** No publish follows a restore before cleanup. An undo may still have suspended facts to resume. */
+export async function resumeDistillationBeforeCleanup(
+  tx: Transaction, engine: Engine, entry: SuppressionEntry, suspended: readonly SuspendedFact[],
+): Promise<void> {
+  await resumeEntryMemories(inTenantTransaction(engine, engine.tenant, tx), {
+    entryId: entry.id, relinkCell: memoryEvidenceEnabled(engine.env),
+    inPlace: entry, applyDirectives: directiveMode(engine.env) === "apply",
+  }, suspended)
 }
 
 /**

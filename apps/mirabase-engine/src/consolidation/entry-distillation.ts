@@ -5,11 +5,11 @@ import { normalizeMemoryText } from "../memory-store/fingerprint.js"
 import { isTruncatedFinishReason, ProviderCallsAbortedError, type ExtractionResult, type FactExtractor } from "../adapters/llm.js"
 import type { EvoEventTag } from "../memory-model/event-tags.js"
 import { replaceFactCustomFields } from "../memory/fact-custom-fields.js"
-import { ingestFacts } from "../memory/facts.js"
+import { ingestFacts, restoreClosedValidity } from "../memory/facts.js"
 import { entriesReadableBy } from "../memory/directive-reach.js"
 import {
   clearSuspendedStatus, confirmProvenance, recordMemoryRelations, readEntryMemorySupport, reanchorEntryProvenance, retireProvenance, trashEntryProvenance,
-  FORGOTTEN_RELATION, forgottenByOf, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor,
+  FORGOTTEN_RELATION, forgottenByOf, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor, type SuspendedFact,
 } from "../memory/provenance.js"
 import type { SpaceExtractionSettings } from "../memory-model/extraction-settings.js"
 import { CANDIDATE_REVIEW_STATE, distilledFactId, entryIdOfDistilledFact } from "../memory-model/distilled-facts.js"
@@ -22,7 +22,7 @@ import { calendarWeekday } from "../recall/answer-dates.js"
 import { dropCache } from "../processing/meta-cache.js"
 import { attributePartition, settleAttributeRevisions, type AttributeLinkScope } from "./attribute-revision.js"
 import type { RawEventLike } from "./content-attribution.js"
-import { dayPrompt, failedExtraction, parseFacts, type MalformedReplyClass } from "./consolidation-facts.js"
+import { dayPrompt, extractedPredicate, failedExtraction, parseFacts, type MalformedReplyClass } from "./consolidation-facts.js"
 import {
   durableExtractionBatch,
   EXTRACTION_SCHEMA,
@@ -31,6 +31,7 @@ import {
 } from "./consolidation-extraction.js"
 import { ingestEpisodeRelations } from "./episode-relation-storage.js"
 import { durableEpisodeRelations } from "./episode-relations.js"
+import type { SuppressionEntry } from "../memory/suppression-scopes.js"
 import { isPrivateMemoryScope, withoutSuppressedFacts } from "./fact-suppressions.js"
 import { applyUserDirectives } from "./directive-retirement.js"
 import { pairEditReplacements, pairUnchangedRestatements } from "./edit-pairing.js"
@@ -629,6 +630,7 @@ export async function reconcileEntryMemoriesOnPublish(
     readonly entryId: string
     readonly versionId: string
     readonly willDistill: () => Promise<boolean>
+    readonly applyDirectives: boolean
     /**
      * `/v2` attribute timelines are on (`MIRABASE_MEMORY_EVIDENCE`): memories brought back from the trash are relinked
      * in the entry's own cell, trying its lock for at most `BRIEF_CELL_LOCK_WAIT_MS` (then the relink is deferred to the
@@ -645,45 +647,7 @@ export async function reconcileEntryMemoriesOnPublish(
   const unchanged = ledger !== undefined && await versionContentHash(engine, input.versionId) === ledger.content_hash
   await reanchorEntryProvenance(engine.db, engine.tenant, { entryId: input.entryId, versionId: input.versionId, unchanged })
   const suspended = before.filter((memory) => memory.memoryStatus !== null)
-  if (suspended.length > 0) {
-    const ids = suspended.map((memory) => memory.memoryId)
-    const status = new Map(suspended.map((memory) => [memory.memoryId, memory.memoryStatus]))
-    const rows = await engine.db.query<FactRow>(
-      `SELECT id, kind, statement, review_state, valid_from, sources
-         FROM facts WHERE tenant = $1 AND id = ANY($2::text[]) AND status = 'deleted' AND review_state IS DISTINCT FROM '${CANDIDATE_REVIEW_STATE}'`,
-      [engine.tenant, ids],
-    )
-    // The typed dimensions live only on the claim the trash closed. Without them the revived claim would be untyped,
-    // off every attribute timeline, and a value replaced while it was in the trash would read as current again.
-    const typed = new Map((await engine.db.query<TypedClaimRow>(
-      `SELECT DISTINCT ON (source_fact_id) source_fact_id, predicate, polarity, modality, explicitness
-         FROM claims WHERE tenant = $1 AND source_fact_id = ANY($2::text[]) AND typing = 'typed'
-        ORDER BY source_fact_id, recorded_from DESC, id DESC`,
-      [engine.tenant, rows.rows.map((row) => row.id)],
-    )).rows.map((row) => [row.source_fact_id, row]))
-    const revived = rows.rows.map((row): MemoryFactInput => {
-      const claim = typed.get(row.id)
-      return {
-        id: row.id,
-        kind: row.kind,
-        statement: row.statement,
-        status: (status.get(row.id) ?? "active") as NonNullable<MemoryFactInput["status"]>,
-        ...(row.review_state === null ? {} : { reviewState: row.review_state }),
-        ...(row.valid_from === null ? {} : { validFrom: new Date(row.valid_from).toISOString() }),
-        ...(row.sources === null ? {} : { sources: row.sources }),
-        ...(claim === undefined ? {} : { predicate: claim.predicate, polarity: claim.polarity, modality: claim.modality, explicitness: claim.explicitness }),
-      }
-    })
-    if (revived.length > 0) await ingestFacts(engine, revived)
-    await clearSuspendedStatus(engine.db, engine.tenant, ids)
-    const partition = input.relinkCell === true ? attributePartition((await engine.db.query<{ readonly collection_id: string | null; readonly memory_scope: string | null }>(
-      "SELECT collection_id, memory_scope FROM entries WHERE tenant = $1 AND id = $2",
-      [engine.tenant, input.entryId],
-    )).rows[0]) : undefined
-    // Inside the worker's publish transaction: try the cell lock briefly and defer the relink rather than hold the
-    // publish open behind a running relink.
-    await settleAttributeRevisions(engine, ids, partition === undefined ? evalLinksAttributeVersions(engine.env) : { ...partition, contended: "brief" })
-  }
+  await resumeEntryMemories(engine, input, suspended)
   if (ledger !== undefined) {
     const resumed = unchanged && before.some((memory) => memory.trashed > 0)
     await engine.db.query(
@@ -695,6 +659,89 @@ export async function reconcileEntryMemoriesOnPublish(
     )
   }
   if (!unchanged && !await input.willDistill()) await retireStaleEntryMemories(engine, input.entryId, "version_switched")
+}
+
+/** Restore the saved facts and their claim bounds together in the caller's transaction. */
+export async function resumeEntryMemories(
+  engine: Engine,
+  input: {
+    readonly entryId: string
+    readonly relinkCell?: boolean
+    readonly inPlace?: SuppressionEntry
+    readonly applyDirectives: boolean
+  },
+  suspended: readonly SuspendedFact[],
+): Promise<void> {
+  if (suspended.length > 0) {
+    const ids = suspended.map((memory) => memory.memoryId)
+    const status = new Map(suspended.map((memory) => [memory.memoryId, memory.memoryStatus]))
+    const rows = await engine.db.query<FactRow>(
+      `SELECT id, kind, statement, review_state, valid_from, sources
+         FROM facts WHERE tenant = $1 AND id = ANY($2::text[]) AND status = 'deleted' AND review_state IS DISTINCT FROM '${CANDIDATE_REVIEW_STATE}'`,
+      [engine.tenant, ids],
+    )
+    // The typed dimensions live only on the claim the trash closed. Without them the revived claim would be untyped,
+    // off every attribute timeline, and a value replaced while it was in the trash would read as current again.
+    // Choose the same predecessor as restoreClosedValidity before checking its type. A later untyped
+    // assertion must not inherit a predicate from an earlier version of the fact.
+    const typed = new Map((await engine.db.query<TypedClaimRow>(
+      `SELECT source_fact_id, predicate, polarity, modality, explicitness
+         FROM (
+           SELECT DISTINCT ON (source_fact_id) source_fact_id, typing, predicate, polarity, modality, explicitness
+             FROM claims
+            WHERE tenant = $1 AND source_fact_id = ANY($2::text[]) AND recorded_to IS NOT NULL
+            ORDER BY source_fact_id, recorded_from DESC, id
+         ) AS prior
+        WHERE typing = 'typed'`,
+      [engine.tenant, rows.rows.map((row) => row.id)],
+    )).rows.map((row) => [row.source_fact_id, row]))
+    const pending = rows.rows.map((row): MemoryFactInput => {
+      const claim = typed.get(row.id)
+      return {
+        id: row.id,
+        kind: row.kind,
+        statement: row.statement,
+        status: (status.get(row.id) ?? "active") as NonNullable<MemoryFactInput["status"]>,
+        ...(row.review_state === null ? {} : { reviewState: row.review_state }),
+        ...(row.valid_from === null ? {} : { validFrom: new Date(row.valid_from).toISOString() }),
+        ...(row.sources === null ? {} : { sources: row.sources }),
+        ...(claim === undefined ? {} : {
+          predicate: extractedPredicate(claim.predicate),
+          polarity: claim.polarity,
+          modality: claim.modality,
+          explicitness: claim.explicitness,
+        }),
+      }
+    })
+    // A request made while the file was in the trash could only reach a copy in another entry.
+    // Recheck the same cell before restoring, whether or not cleanup made us publish again.
+    const entry = input.inPlace ?? (await engine.db.query<SuppressionEntry>(
+      "SELECT id, collection_id, memory_scope FROM entries WHERE tenant = $1 AND id = $2",
+      [engine.tenant, input.entryId],
+    )).rows[0]
+    if (entry === undefined) throw new Error("Missing entry while restoring its memories")
+    const allowed = await withoutSuppressedFacts(engine, entry, pending)
+    const forgotten = await forgottenThroughApi(engine, entry, allowed)
+    const revived = allowed.filter((fact) => !forgotten.held.has(fact.id) && !forgotten.dropped.has(fact.id))
+    const kept = new Set(revived.map((fact) => fact.id))
+    const blocked = pending.map((fact) => fact.id).filter((id) => !kept.has(id))
+    await retireProvenance(engine.db, engine.tenant, { entryId: entry.id, memoryIds: blocked, reason: "retired" })
+    if (revived.length > 0) {
+      // Before cleanup the original spans are intact. Rewriting them could pick an archived copy of the quote.
+      await ingestFacts(engine, revived, input.inPlace ? { provenance: "manual" } : {})
+      // The file is back, but a deadline set on a memory before it was suspended still applies.
+      await restoreClosedValidity(engine.db, engine.tenant, revived.map((fact) => fact.id))
+    }
+    await clearSuspendedStatus(engine.db, engine.tenant, ids)
+    const partition = input.relinkCell === true ? attributePartition(entry) : undefined
+    // A new request may cover the fact since the undo. Apply it before relinking the attribute timeline.
+    const spaceId = entry.collection_id
+    if (input.applyDirectives && spaceId !== null && revived.length > 0) {
+      await applyUserDirectives(engine, { spaceId, written: [], factIds: revived.map((fact) => fact.id) })
+    }
+    // Defer a contended relink so it does not hold the publish or restore transaction open.
+    await settleAttributeRevisions(engine, ids, partition === undefined ? evalLinksAttributeVersions(engine.env) : { ...partition, contended: "brief" })
+  }
 }
 
 /**

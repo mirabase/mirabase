@@ -432,17 +432,50 @@ export async function reanchorEntryProvenance(
 /**
  * The entry left the trash before its cleanup ran, so nothing was removed and this restore publishes no version again.
  * Rows can be `trashed` all the same: the jobs of an earlier restore ran while the entry was in the trash and wrote
- * them so, with the memories in effect. Those return here. A row that still remembers a status belongs to a memory
- * that is still suspended: the publish that earlier restore queued has yet to bring it back
- * (`reconcileEntryMemoriesOnPublish`), and needs the status for it.
+ * them so, with the memories in effect. Those return here. Undoing a forget while the file is in the trash can also
+ * leave a suspended fact. Its own distillation must still include the fact on the published version.
+ * If a file was reverted while the fact was forgotten, the version ID can differ. In that case require the
+ * entire document and each quote at its saved byte offsets to match. Restoring even one quote clears
+ * the suspension for the whole fact, so a partial match could let a later restore revive an unchecked quote.
+ * If an earlier restore is still processing, leave the status for that publish to consume.
  */
-export async function untrashEntryProvenance(db: Queryable, tenant: string, entryId: string): Promise<void> {
-  await db.query(
-    `UPDATE memory_provenance SET state = 'live', reason = 'restored', state_changed_at = now()
-      WHERE tenant = $1 AND entry_id = $2 AND state = 'trashed' AND memory_status IS NULL`,
-    [tenant, entryId],
+export async function untrashEntryProvenance(
+  db: Queryable, tenant: string, entryId: string, publishedVersion: string | null,
+): Promise<readonly SuspendedFact[]> {
+  const rows = await db.query<SuspendedFact>(
+    `WITH published AS MATERIALIZED (
+       SELECT ${documentHashSql("d")} AS document_hash, convert_to(d.content, 'UTF8') AS bytes
+         FROM documents d WHERE d.version_id = $3 ORDER BY d.created_at DESC LIMIT 1
+     ), eligible AS (
+       SELECT p.memory_id FROM memory_provenance p
+        WHERE p.tenant = $1 AND p.entry_id = $2 AND p.state = 'trashed'
+          AND p.memory_kind = 'fact' AND p.memory_status IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM entry_distillations d JOIN versions v ON v.id = d.version_id AND v.entry_id = d.entry_id
+             WHERE d.tenant = $1 AND d.entry_id = $2 AND d.version_id = $3 AND v.status = 'published'
+               AND p.memory_id = ANY(d.fact_ids))
+        GROUP BY p.memory_id
+       HAVING bool_and((p.origin = 'source' AND (p.version_id = $3 OR (p.version_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM published doc
+           WHERE doc.document_hash = p.document_hash AND p.byte_end <= octet_length(doc.bytes)
+             AND encode(sha256(substring(doc.bytes FROM p.byte_start + 1 FOR p.byte_end - p.byte_start)), 'hex') = p.quote_hash
+       )))) IS TRUE)
+     ), restored AS (
+       UPDATE memory_provenance p
+          SET state = 'live', reason = 'restored', state_changed_at = now(),
+              version_id = CASE WHEN p.memory_status IS NULL THEN p.version_id ELSE $3 END
+        WHERE p.tenant = $1 AND p.entry_id = $2 AND p.state = 'trashed'
+          AND (p.memory_status IS NULL OR (p.memory_kind = 'fact' AND p.memory_id IN (SELECT memory_id FROM eligible)))
+       RETURNING memory_id, memory_status
+     )
+     SELECT memory_id AS "memoryId", max(memory_status) AS "memoryStatus"
+       FROM restored WHERE memory_status IS NOT NULL GROUP BY memory_id ORDER BY memory_id`,
+    [tenant, entryId, publishedVersion],
   )
+  return rows.rows
 }
+
+export type SuspendedFact = Pick<EntryMemorySupport, "memoryId" | "memoryStatus">
 
 /**
  * The entry went to the trash: its supporting rows become `trashed`. `suspended` maps a memory that the caller
