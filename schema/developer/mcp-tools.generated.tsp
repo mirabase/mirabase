@@ -220,7 +220,7 @@ namespace MirabaseDev {
     #{
       name: "mira.files.write",
       title: "Write file",
-      description: "Creates or replaces a text file. Keep one stable path: writes add versions and keep old ones; never write copies like plan-v2.md. Not for single facts (mira.memory.remember), scratch output or secrets. Becomes a proposal without direct write permission.",
+      description: "Creates or replaces a text file. Keep one stable path: old versions are kept; never write copies like plan-v2.md. Not for single facts (mira.memory.remember), scratch output or secrets. Becomes a proposal without direct write permission.",
       annotations: #{
         title: "Write file",
         readOnlyHint: false,
@@ -237,7 +237,7 @@ namespace MirabaseDev {
           },
           path: #{
             type: "string",
-            description: "Absolute path, e.g. /notes/plan.md; creates missing directories.",
+            description: "Absolute path; creates missing directories.",
           },
           content: #{
             type: "string",
@@ -248,12 +248,17 @@ namespace MirabaseDev {
             type: "string",
           },
           if_match: #{
-            description: "Last-read etag; 412 precondition_failed if file changed.",
+            description: "Last-read etag; 412 if file changed.",
             type: "string",
           },
           create_only: #{
             description: "true fails with 412 if file exists.",
             type: "boolean",
+          },
+          occurred_at: #{
+            description: "When content happened, if known.",
+            type: "string",
+            format: "date-time",
           },
           branch: #{
             description: "Branch id or name; default main.",
@@ -322,7 +327,7 @@ namespace MirabaseDev {
             description: "1-100 ordered replacements. old_text must match exactly once unless replace_all is true.",
           },
           if_match: #{
-            description: "Last-read etag; 412 precondition_failed if file changed.",
+            description: "Last-read etag; 412 if file changed.",
             type: "string",
           },
           branch: #{
@@ -371,7 +376,7 @@ namespace MirabaseDev {
             description: "Absolute path, e.g. /notes/plan.md.",
           },
           if_match: #{
-            description: "Last-read etag; 412 precondition_failed if file changed.",
+            description: "Last-read etag; 412 if file changed.",
             type: "string",
           },
           branch: #{
@@ -1362,7 +1367,7 @@ namespace MirabaseDev {
             description: "id from mira.search, mira.entries.read, or mira.memory.forget remaining_sources.",
           },
           if_match: #{
-            description: "Last-read etag; 412 precondition_failed if file changed.",
+            description: "Last-read etag; 412 if file changed.",
             type: "string",
           },
         },

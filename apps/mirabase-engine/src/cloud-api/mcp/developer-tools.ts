@@ -352,7 +352,7 @@ const Segment = z.string().min(1).max(256).refine(isSafePathSegment, UNSAFE_SEGM
 const SpaceRef = Segment.optional().describe("Space id or ext:<external_id>. Omit for default Space.")
 const FilePath = z.string().min(1).max(4096).describe("Absolute path, e.g. /notes/plan.md.")
 const IdempotencyKey = z.string().min(1).max(256).optional().describe("Reuse only to retry this exact call (24 h).")
-const IfMatch = z.string().min(1).max(256).optional().describe("Last-read etag; 412 precondition_failed if file changed.")
+const IfMatch = z.string().min(1).max(256).optional().describe("Last-read etag; 412 if file changed.")
 const Wait = z.number().int().min(1).max(10).optional().describe("Max seconds to wait for indexing; write commits either way.")
 const Id = Segment
 const SpaceIds = z.array(Id).min(1).max(64).optional().describe("Spaces to read (id or ext:<id>); omit for all key can read.")
@@ -399,8 +399,8 @@ export function spacePath(spaceId: string | undefined, rest: string): string {
   return `/v2/spaces/${pathSegment(spaceId ?? "default")}/${rest}`
 }
 
-export function filePath(spaceId: string | undefined, path: string, sessionId?: string, branch?: string): string {
-  return spacePath(spaceId, `files${queryOf({ path, session_id: sessionId, branch })}`)
+export function filePath(spaceId: string | undefined, path: string, sessionId?: string, branch?: string, occurredAt?: string): string {
+  return spacePath(spaceId, `files${queryOf({ path, session_id: sessionId, branch, occurred_at: occurredAt })}`)
 }
 
 /**
@@ -1010,22 +1010,23 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
   }),
   developerTool({
     name: "mira.files.write", title: "Write file", behavior: UPDATES, group: "core",
-    description: "Creates or replaces a text file. Keep one stable path: writes add versions and keep old ones; never write copies like plan-v2.md. Not for single facts (mira.memory.remember), scratch output or secrets. Becomes a proposal without direct write permission.",
+    description: "Creates or replaces a text file. Keep one stable path: old versions are kept; never write copies like plan-v2.md. Not for single facts (mira.memory.remember), scratch output or secrets. Becomes a proposal without direct write permission.",
     requiredCapability: "knowledge:write", lane: "write",
     input: z.object({
       space_id: SpaceRef,
-      path: FilePath.describe("Absolute path, e.g. /notes/plan.md; creates missing directories."),
+      path: FilePath.describe("Absolute path; creates missing directories."),
       content: z.string().describe("Full file text."),
       media_type: z.string().min(1).max(256).optional().describe("Default text/markdown; text/csv for tables."),
       if_match: IfMatch,
       create_only: z.boolean().optional().describe("true fails with 412 if file exists."),
+      occurred_at: z.iso.datetime({ offset: true }).optional().describe("When content happened, if known."),
       branch: BranchRef,
       session_id: WriteSessionId,
       wait_seconds: Wait,
       idempotency_key: IdempotencyKey,
     }).strict(),
     run: async (context, input) => fileReceipt(context, await withSavedSpace(context, withIndexingNote(await forward(context, {
-      method: "PUT", path: filePath(input.space_id, input.path, input.session_id, input.branch), body: input.content,
+      method: "PUT", path: filePath(input.space_id, input.path, input.session_id, input.branch, input.occurred_at), body: input.content,
       headers: { "content-type": input.media_type ?? "text/markdown", ...writeHeaders(input) },
       ...idempotency(input.idempotency_key),
     }), FILE_CHECK), input.space_id), input.path),

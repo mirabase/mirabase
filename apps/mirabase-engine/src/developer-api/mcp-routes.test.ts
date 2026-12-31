@@ -622,6 +622,30 @@ describe("file tools", () => {
     expect(versions.rows).toHaveLength(1)
   })
 
+  test("occurred_at: a write stores when the content happened, search filters by it, and a later write without it keeps it", async () => {
+    const dated = await ok("mira.files.write", { path: "/reading/old.md", content: "蓝莓协议的旧笔记\n", occurred_at: "2024-03-05T10:00:00+08:00" })
+    expect(dated).toMatchObject({ entry: { occurred_at: "2024-03-05T02:00:00.000Z" } })
+    const undated = await ok("mira.files.write", { path: "/reading/new.md", content: "蓝莓协议的新笔记\n" })
+    expect(undated["entry"]).not.toHaveProperty("occurred_at")
+
+    const found = await ok("mira.search", { query: "蓝莓协议", filter: { occurred_to: "2024-12-31T00:00:00Z" } })
+    expect([...new Set((found["data"] as readonly { path: string }[]).map((hit) => hit.path))]).toEqual(["/reading/old.md"])
+
+    expect(await ok("mira.files.write", { path: "/reading/old.md", content: "蓝莓协议的旧笔记，第二版\n" }))
+      .toMatchObject({ version_created: true, entry: { occurred_at: "2024-03-05T02:00:00.000Z" } })
+    // The same text with another date corrects the date and adds no version.
+    expect(await ok("mira.files.write", { path: "/reading/old.md", content: "蓝莓协议的旧笔记，第二版\n", occurred_at: "2023-01-01T00:00:00Z" }))
+      .toMatchObject({ version_created: false, entry: { occurred_at: "2023-01-01T00:00:00.000Z" } })
+  })
+
+  test("occurred_at without a time zone is refused by name, and nothing is written", async () => {
+    for (const value of ["2024-03-05", "2024-03-05T10:00:00", "last spring"]) {
+      const reply = await toolRpc("mira.files.write", { path: "/bad-date.md", content: "x\n", occurred_at: value })
+      expect(reply.error, value).toMatchObject({ code: -32_602, data: { tool: "mira.files.write", field: "occurred_at" } })
+    }
+    expect((await tool("mira.files.read", { path: "/bad-date.md" })).structuredContent.error).toMatchObject({ status: 404 })
+  })
+
   test("a narrowed key: a Space outside the scope gets the same 404 as a missing one, and `default` resolves inside the scope", async () => {
     const narrow = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: [OTHER_SPACE] })
     await ok("mira.files.write", { path: "/secret.md", content: "x\n" })

@@ -33,6 +33,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/n8n-nodes-mirabase`: the Conversation (store a batch of turns), Memory (create, list, forget) and Space
   (list, create, find by external ID) resources, and a Space picker that loads the key's Spaces from `/v2/spaces` and,
   with a filter, reads on to later pages (#226).
+- MCP: `mira.files.write` takes `occurred_at`, the time the content is about, as `mira.text.ingest` and
+  `mira.url.ingest` do. The `occurred_from` and `occurred_to` filters of `mira.search` and `mira.context` use it; a file
+  that was never given one is dated by when it was first stored. A proposal carries content only: a write that would
+  become one is refused with `occurred_at`. A branch merge carries the time to the file, except where the merge proposes
+  new content for another member's file. `/mcp/lean` does not take it.
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
 - Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
   `If-Match`, and checks whether a task was lost. It uses no model.

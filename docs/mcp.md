@@ -831,7 +831,7 @@ To check, give the agent an issue that asks it to call `mira.whoami`; the result
 | Tool | What it does |
 |---|---|
 | `mira.whoami` | The key's principal, capabilities and Spaces |
-| `mira.files.list`, `mira.files.read`, `mira.files.write`, `mira.files.edit`, `mira.files.delete` | Files by path; reads return the version and `etag`, writes accept `if_match` |
+| `mira.files.list`, `mira.files.read`, `mira.files.write`, `mira.files.edit`, `mira.files.delete` | Files by path; reads return the version and `etag`, writes and deletes accept `if_match`, and `mira.files.write` accepts `occurred_at` (when the content happened, RFC 3339 with an offset), which the time filters of `mira.search` and `mira.context` use |
 | `mira.files.card` | What a file holds without reading it: summary, outline with read offsets, memories distilled from it, table columns, related files (by path, or by `entry_id`) |
 | `mira.trash.list`, `mira.trash.restore`, `mira.entries.delete` | The trash: list it, restore from it, and move an Entry there by id (for content without a path, such as the source of a forgotten memory) |
 | `mira.search` | Ranked passages, optionally including memories |

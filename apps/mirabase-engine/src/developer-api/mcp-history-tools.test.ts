@@ -153,6 +153,14 @@ describe("branches", () => {
     await done(app, owner.token, "mira.branches.change", { action: "abandon", branch: other })
     expect((await done(app, owner.token, "mira.branches", { action: "get", branch: other }))["state"]).toBe("abandoned")
   })
+
+  test("occurred_at given on a branch write reaches the file when the branch is merged", async () => {
+    const { app, owner } = await proposalWorld()
+    const branch = String((await done(app, owner.token, "mira.branches.change", { action: "open", name: "dated" }))["id"])
+    await done(app, owner.token, "mira.files.write", { path: "/dated.md", content: "old note\n", branch, occurred_at: "2024-03-05T02:00:00Z" })
+    await done(app, owner.token, "mira.branches.change", { action: "merge", branch, message: "ship", idempotency_key: "merge-dated" })
+    expect(await done(app, owner.token, "mira.files.read", { path: "/dated.md", view: "meta" })).toMatchObject({ occurred_at: "2024-03-05T02:00:00.000Z" })
+  })
 })
 
 describe("proposal write mode", () => {
@@ -187,6 +195,33 @@ describe("proposal write mode", () => {
     expect(deleted.text).toContain("ask the user, the Space owner or a reviewer")
     const reverted = await call(app, author.token, "mira.files.revert", { space_id: TREE_SPACE, path: "/theirs.md", version_id: "ver_x", if_match: "\"ver_x\"" })
     expect(reverted.ok).toBe(false)
+  })
+
+  test("an Agent in proposal mode: occurred_at is stored on its own file, and refused by name on another member's file", async () => {
+    const { app, owner, author } = await proposalWorld()
+    await done(app, owner.token, "mira.files.write", { path: "/theirs.md", content: "human text\n" })
+    const refused = await call(app, author.token, "mira.files.write", {
+      space_id: TREE_SPACE, path: "/theirs.md", content: "agent text\n", occurred_at: "2024-03-05T02:00:00Z",
+    })
+    expect(refused.error).toMatchObject({ code: "validation_error", status: 422, field: "occurred_at" })
+    expect(refused.text).toContain("a proposal carries content only")
+    expect((await done(app, owner.token, "mira.proposals", { action: "list" }))["data"]).toEqual([])
+    expect(await done(app, author.token, "mira.files.write", {
+      space_id: TREE_SPACE, path: "/mine.md", content: "mine\n", occurred_at: "2024-03-05T02:00:00Z",
+    })).toMatchObject({ entry: { occurred_at: "2024-03-05T02:00:00.000Z" } })
+
+    // Through a branch the merge proposes the content; the time stays the owner's to set.
+    const branch = String((await done(app, author.token, "mira.branches.change", { space_id: TREE_SPACE, action: "open", name: "dated" }))["id"])
+    await done(app, author.token, "mira.files.write", {
+      space_id: TREE_SPACE, path: "/theirs.md", content: "agent text\n", branch, occurred_at: "2024-03-05T02:00:00Z",
+    })
+    const merged = await done(app, author.token, "mira.branches.change", {
+      space_id: TREE_SPACE, action: "merge", branch, message: "ship", idempotency_key: "merge-proposed",
+    })
+    const [proposed] = merged["proposed_items"] as readonly { proposal_id: string }[]
+    await done(app, owner.token, "mira.proposals.review", { proposal_id: String(proposed?.proposal_id), decision: "approve", message: "ok" })
+    expect((await done(app, owner.token, "mira.files.read", { path: "/theirs.md" }))["text"]).toBe("agent text\n")
+    expect(await done(app, owner.token, "mira.files.read", { path: "/theirs.md", view: "meta" })).not.toHaveProperty("occurred_at")
   })
 })
 
