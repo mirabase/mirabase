@@ -188,8 +188,8 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 #   newest one. An unknown architecture fails the build instead of installing an unpinned busybox.
 # libstdc++ and libgcc are what the node binary links to (with musl).
 # pcre2 10.49-r0 fixes CVE-2026-103111; it is only a transitive dependency of the packages below, so it is pinned
-# explicitly to keep the fix in place. musl (with musl-utils) 1.2.5-r24 fixes CVE-2026-107891; the base has it already,
-# and the pin keeps it.
+# explicitly to keep the fix in place. musl (with musl-utils) 1.2.5-r25 has the fixes of r24 (CVE-2026-107891), which
+# the base has, and of r25 (OVE-20261229-0001), which it does not.
 # Require exact v3.23 revisions so a mirror change fails the build instead of silently producing a different OS-package
 # state. Alpine drops superseded revisions from v3.23 when it ships a security update, and a cold build then fails with
 # "unable to select packages": scripts/quality/apk-pins-refresh.mjs moves the pins, and this comment is updated by hand.
@@ -213,8 +213,8 @@ RUN case "$(apk --print-arch)" in \
       libssl3=3.5.10-r0 \
       pcre2=10.49-r0 \
       zlib=1.4-r0 \
-      musl=1.2.5-r24 \
-      musl-utils=1.2.5-r24 \
+      musl=1.2.5-r25 \
+      musl-utils=1.2.5-r25 \
       poppler-utils=25.12.0-r0 \
       libreoffice-common=25.8.1.1-r5 \
       libreoffice-writer=25.8.1.1-r5 \

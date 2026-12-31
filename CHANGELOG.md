@@ -195,6 +195,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
 
+### Security
+
+- Images: the engine image has musl 1.2.5-r25 and the all-in-one image sqlite-libs 3.54.1-r2 (CVE-2026-154739,
+  CVE-2026-154740), the revisions Alpine 3.23 serves now.
+
 ## [0.12.0] - 2026-12-26
 
 This release rebuilds the console and adds what a team needs around it. Every Space has five pages (Home, Files,

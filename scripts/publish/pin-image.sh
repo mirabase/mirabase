@@ -20,7 +20,9 @@
 # The second also moves the Docker Hub lines (`docker.io/mirabase/mirabase-engine:X.Y.Z` in the README files and
 # docs/troubleshooting.md), but only when Docker Hub, asked without credentials, serves the version at the same digest:
 # the Docker Hub copy is optional and can be missing or late (docs/releasing.md, "Docker Hub"). Otherwise those lines
-# keep the version they name, which Docker Hub has, and the script says so; it never fails on Docker Hub.
+# keep the version they name, which Docker Hub has, and the script says so; it never fails on Docker Hub. In the same way
+# it moves the all-in-one lines (`mirabase/mirabase:X.Y.Z`), when Docker Hub serves that image at the digest ghcr.io has
+# for the version.
 # The second also moves the clone lines of the documentation (`git clone --branch vX.Y.Z` in the README files and
 # docs/) to a final version: they name the newest release whose image is published. A clone of main pulls that image
 # too, except between a release commit and this step, when main names an image that does not exist yet and Compose
@@ -40,6 +42,7 @@ DIGEST=${2:-}
 REPOSITORY=${MIRABASE_IMAGE_REPOSITORY:-ghcr.io/mirabase/mirabase-engine}
 FILES=(compose.quickstart.yml docker-compose.yml)
 HUB_REPOSITORY=${MIRABASE_HUB_REPOSITORY:-docker.io/mirabase/mirabase-engine}
+ALL_IN_ONE_REPOSITORY=mirabase/mirabase # on ghcr.io and on Docker Hub
 HUB_FILES=(README.md docs/i18n/README.*.md docs/troubleshooting.md)
 
 usage() {
@@ -54,22 +57,30 @@ else
   printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || usage
 fi
 
+# <ghcr.io or docker.io> <repository> <tag or digest>: the digest the registry serves for it, asked logged out.
+digest_of() {
+  local token base
+  case "$1" in
+    ghcr.io) base=https://ghcr.io token=$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:$2:pull") || return 1 ;;
+    docker.io) base=https://registry-1.docker.io token=$(curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$2:pull") || return 1 ;;
+    *) return 1 ;;
+  esac
+  token=$(printf '%s' "$token" | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
+  curl -fsI "$base/v2/$2/manifests/$3" -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+    | tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p'
+}
+
 if [ "$VERIFY" = 1 ]; then
   # Asked without credentials, with a token anyone can get: this is what a fresh clone can pull.
   case "$REPOSITORY" in ghcr.io/*) ;; *) echo "only ghcr.io images can be checked; use --no-verify for $REPOSITORY" >&2; exit 2 ;; esac
   name=${REPOSITORY#ghcr.io/}
-  token=$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:pull" | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p') || true
-  digest_of() { # <tag or digest>: the digest the registry serves for it
-    curl -fsSI "https://ghcr.io/v2/$name/manifests/$1" -H "Authorization: Bearer $token" \
-      -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
-      | tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p'
-  }
-  have=$(digest_of "$DIGEST") || true
+  have=$(digest_of ghcr.io "$name" "$DIGEST") || true
   if [ "$have" != "$DIGEST" ]; then
     echo "$REPOSITORY@$DIGEST cannot be pulled anonymously; is the image published and the package public?" >&2
     exit 1
   fi
-  have=$(digest_of "$VERSION") || true
+  have=$(digest_of ghcr.io "$name" "$VERSION") || true
   if [ "$have" != "$DIGEST" ]; then
     echo "$REPOSITORY:$VERSION points at ${have:-nothing}, not at $DIGEST" >&2
     exit 1
@@ -78,6 +89,7 @@ fi
 
 # Docker Hub, asked the same way: HUB is 1 only when it serves this version at this digest. Never a reason to stop.
 HUB=0
+ALL_IN_ONE_HUB=0
 HUB_NOTE=
 if [ "$TAG_ONLY" = 1 ]; then
   :
@@ -88,16 +100,15 @@ elif [ "${VERSION#*-}" != "$VERSION" ]; then
 elif [ "${HUB_REPOSITORY#docker.io/}" = "$HUB_REPOSITORY" ]; then
   HUB_NOTE="only docker.io images can be checked, not $HUB_REPOSITORY"
 else
-  hub_name=${HUB_REPOSITORY#docker.io/}
-  hub_token=$(curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$hub_name:pull" | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p') || true
-  hub_have=$(curl -fsI "https://registry-1.docker.io/v2/$hub_name/manifests/$VERSION" -H "Authorization: Bearer $hub_token" \
-    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
-    | tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p') || true
+  hub_have=$(digest_of docker.io "${HUB_REPOSITORY#docker.io/}" "$VERSION") || true
   if [ "$hub_have" = "$DIGEST" ]; then
     HUB=1
   else
     HUB_NOTE="Docker Hub serves $HUB_REPOSITORY:$VERSION at ${hub_have:-nothing}, not at $DIGEST"
   fi
+  all_have=$(digest_of docker.io "$ALL_IN_ONE_REPOSITORY" "$VERSION") || true
+  all_want=$(digest_of ghcr.io "$ALL_IN_ONE_REPOSITORY" "$VERSION") || true
+  if [ -n "$all_want" ] && [ "$all_have" = "$all_want" ]; then ALL_IN_ONE_HUB=1; fi
 fi
 
 # Every file is checked before any is changed, so that a refusal leaves the tree as it was.
@@ -143,6 +154,21 @@ else
   echo "Once Docker Hub serves $VERSION at this digest (docs/releasing.md, \"Docker Hub\"), run this script again to"
   echo "move them. Lines:"
   grep -n -E "$hub_re:[0-9]+\.[0-9]+\.[0-9]+" "${HUB_FILES[@]}" 2>/dev/null || true
+fi
+
+# Not `ghcr.io/mirabase/mirabase:…`, nor the engine's name: only a reference that starts with the repository or docker.io.
+all_re="(^|[^[:alnum:]./-])((docker\.io/)?$ALL_IN_ONE_REPOSITORY):[0-9]+\.[0-9]+\.[0-9]+"
+if [ "$ALL_IN_ONE_HUB" = 1 ]; then
+  for file in "${HUB_FILES[@]}"; do
+    grep -Eq "$all_re" "$file" || continue
+    next=$(mktemp)
+    sed -E "s#$all_re#\1\2:$VERSION#g" "$file" >"$next"
+    cat "$next" >"$file"
+    rm -f "$next"
+    echo "$file: all-in-one image is $ALL_IN_ONE_REPOSITORY:$VERSION. Run the line once as written before you commit (docs/releasing.md, step 4)"
+  done
+elif [ "$HUB" = 1 ]; then
+  echo "All-in-one lines left as they are: Docker Hub does not serve $ALL_IN_ONE_REPOSITORY:$VERSION at ghcr.io's digest yet."
 fi
 
 # The clone lines, for a final version only: a release candidate's image is not what a new user should start.

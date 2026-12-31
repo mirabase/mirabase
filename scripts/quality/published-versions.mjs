@@ -3,9 +3,9 @@
 //
 // - every default engine image (the Compose files, the AWS template, the chart's appVersion and the all-in-one
 //   image's ENGINE_IMAGE) exists on ghcr.io, by tag and, when pinned, by digest;
-// - on Docker Hub, `latest` of mirabase/mirabase-engine and mirabase/mirabase is the image of the latest GitHub
-//   release (the tag of that version exists and has the same digest), and the images the README files and
-//   docs/troubleshooting.md name there are that release, once Docker Hub has it;
+// - the Docker Hub images the README files and docs/troubleshooting.md name are the latest GitHub release, once Docker
+//   Hub has it (that it gets there is the task of scripts/publish/dockerhub-sync.mjs, which also reports when it does not);
+// - the Helm chart on ghcr.io, the cask of the Homebrew tap and the installation page of mirabase.io are on that release;
 // - the lower bound on `mirabase` (PyPI) and `@mirabase/sdk` (npm) of every integration is a version that PyPI or npm
 //   serves as its latest release or older.
 //
@@ -23,7 +23,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ENGINE = 'ghcr.io/mirabase/mirabase-engine'
+const CHART = 'mirabase/charts/mirabase'
 const HUB_REPOSITORIES = ['mirabase/mirabase-engine', 'mirabase/mirabase']
+const CASK_URL = 'https://raw.githubusercontent.com/mirabase/homebrew-tap/main/Casks/mirabase.rb'
+/** The page of the website that says how to install a self-hosted engine; its clone line names a release. */
+const SITE_URL = 'https://mirabase.io/docs/self-hosting'
 
 /** Compares two `X.Y.Z` (optionally `-rc.N`) versions; a pre-release sorts before its release. */
 export function compareVersions(a, b) {
@@ -102,7 +106,10 @@ export function sdkLowerBounds(files) {
  * The drift, one message per problem. `state` holds what the registries answered:
  *   ghcr: Map of `tag` or `tag@digest` -> true when ghcr.io serves it
  *   release: the tag of the latest GitHub release (`v0.11.4`)
- *   hub: { [repository]: { latest: digest or undefined, [version]: digest or undefined } }
+ *   hub: { [repository]: { [version]: digest or undefined } }
+ *   chart: true when ghcr.io serves the chart of that release
+ *   cask: the version of the Homebrew cask, or undefined
+ *   site: the versions the website's clone lines name
  *   published: { PyPI: latest version of mirabase, npm: latest version of @mirabase/sdk }
  */
 export function driftProblems({ images, bounds, hubDocs = [] }, state) {
@@ -113,15 +120,16 @@ export function driftProblems({ images, bounds, hubDocs = [] }, state) {
       problems.push(`\`${image.file}\` defaults to \`${ENGINE}:${ref}\`, which ghcr.io does not serve, so it cannot be pulled (Compose falls back to building it from source). Publish the release, or move the default back to the last published image.`)
   }
   const version = state.release.replace(/^v/u, '')
-  for (const repository of HUB_REPOSITORIES) {
-    const tags = state.hub[repository] ?? {}
-    if (tags[version] === undefined) problems.push(`Docker Hub \`${repository}\` has no \`${version}\`, the latest GitHub release (${state.release}); \`latest\` there is still an older image.`)
-    else if (tags.latest !== tags[version]) problems.push(`Docker Hub \`${repository}:latest\` (${tags.latest ?? 'missing'}) is not \`${version}\` (${tags[version]}), the latest GitHub release.`)
+  if (!state.chart) problems.push(`The Helm chart \`oci://ghcr.io/${CHART}\` has no version ${version}, the latest GitHub release. Re-run the job \`chart\` of its release run ("Re-run failed jobs").`)
+  if (state.cask !== version) problems.push(`The Homebrew cask installs ${state.cask ?? 'an unknown version'}, not ${version}, the latest GitHub release. The release's job \`cli\` writes it (docs/releasing.md, Every release, step 3).`)
+  // Only a line that names an older release: the page may leave the version out.
+  for (const named of state.site) {
+    if (compareVersions(named, version) < 0) problems.push(`The website (${SITE_URL}) installs ${named}, not ${version}, the latest GitHub release. The website is another repository: point it at v${version} and publish it (docs/releasing.md, Every release, step 5).`)
   }
   for (const doc of hubDocs) {
-    // A release Docker Hub does not have yet is reported above; until it does, the documentation rightly names an older one.
+    // A release Docker Hub does not have yet is reported by docker-hub-sync.yml; until it does, the documentation rightly names an older one.
     if (doc.version !== version && state.hub[doc.repository]?.[version] !== undefined)
-      problems.push(`\`${doc.file}:${doc.line}\` runs \`${doc.repository}:${doc.version}\` from Docker Hub, which has \`${version}\`, the latest GitHub release. Move the line (docs/releasing.md, step 4).`)
+      problems.push(`\`${doc.file}:${doc.line}\` runs \`${doc.repository}:${doc.version}\` from Docker Hub, which has \`${version}\`, the latest GitHub release. Move the lines with \`scripts/publish/pin-image.sh\` (docs/releasing.md, step 4).`)
   }
   for (const bound of bounds) {
     const latest = state.published[bound.registry]
@@ -139,14 +147,34 @@ function filesUnder(root, dir, predicate) {
   })
 }
 
-async function getJson(url, headers = {}) {
+/** The version a Homebrew cask installs. */
+export function caskVersion(text) {
+  return /^\s*version\s+"([0-9]+\.[0-9]+\.[0-9]+)"\s*$/mu.exec(text ?? '')?.[1]
+}
+
+/** The releases a page clones: `git clone --branch vX.Y.Z`, whatever markup stands between the words. */
+export function clonedVersions(html) {
+  let text = ''
+  let hidden = false
+  for (const piece of (html ?? '').split(/(<[^<>]*>)/u)) {
+    const tag = /^<(\/?)([a-z0-9]*)/iu.exec(piece)
+    if (tag === null) text += hidden ? '' : piece
+    else if (['script', 'style'].includes(tag[2].toLowerCase())) hidden = tag[1] === ''
+  }
+  return [...new Set([...text.matchAll(/--branch\s+v([0-9]+\.[0-9]+\.[0-9]+)/gu)].map((match) => match[1]))]
+}
+
+const getJson = (url, headers) => get(url, headers, (response) => response.json())
+const getText = (url) => get(url, {}, (response) => response.text())
+
+async function get(url, headers, read) {
   let lastError
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) })
       if (response.status === 404) return undefined
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return await response.json()
+      return await read(response)
     } catch (error) {
       lastError = error
       await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)))
@@ -194,13 +222,17 @@ async function readState(images) {
   const hub = {}
   for (const repository of HUB_REPOSITORIES) {
     hub[repository] = {}
-    for (const tag of ['latest', version]) hub[repository][tag] = (await getJson(`https://hub.docker.com/v2/repositories/${repository}/tags/${tag}`))?.digest
+    hub[repository][version] = (await getJson(`https://hub.docker.com/v2/repositories/${repository}/tags/${version}`))?.digest
   }
+  const { token: chartToken } = await getJson(`https://ghcr.io/token?service=ghcr.io&scope=repository:${CHART}:pull`)
+  const chart = (await ghcrServes(CHART, version, chartToken)).ok
+  const cask = caskVersion(await getText(CASK_URL))
+  const site = clonedVersions(await getText(SITE_URL))
   const published = {
     PyPI: (await getJson('https://pypi.org/pypi/mirabase/json'))?.info?.version,
     npm: (await getJson('https://registry.npmjs.org/@mirabase%2Fsdk'))?.['dist-tags']?.latest,
   }
-  return { ghcr, release, hub, published }
+  return { ghcr, release, hub, published, chart, cask, site }
 }
 
 /** The README in every language: README.md at the root, its translations in docs/i18n/. */
@@ -228,7 +260,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const problems = driftProblems({ images, bounds, hubDocs }, state)
   const report = problems.length === 0
-    ? 'Every default image exists, Docker Hub serves the latest release as `latest`, the documentation names it, and every SDK lower bound is published.\n'
+    ? 'Every default image exists; the documentation, the chart, the Homebrew cask and the website are on the latest release; every SDK lower bound is published.\n'
     : `${problems.map((problem) => `- ${problem}`).join('\n')}\n`
   if (reportFile !== undefined) writeFileSync(reportFile, report)
   process.stdout.write(report)

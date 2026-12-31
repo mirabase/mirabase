@@ -11,8 +11,10 @@
 #   image      builds, scans, tries, signs and publishes the engine image for amd64 and arm64 (release-image.yml)
 #   image-all-in-one
 #              the all-in-one image (deploy/all-in-one/Dockerfile) on that engine digest, with the same checks, to
-#              ghcr.io/<owner>/mirabase and Docker Hub (release-image-all-in-one.yml). Nothing waits for it but
+#              ghcr.io/<owner>/mirabase (release-image-all-in-one.yml). Nothing waits for it but its Docker Hub copy and
 #              all-in-one-notes: when it fails, the run shows it, and the engine, chart and packages go out all the same
+#   dockerhub-engine, dockerhub-all-in-one
+#              the same digests, tags and signatures on Docker Hub. A failure makes the run red and stops nothing
 #   chart      the Helm chart as an OCI artifact, with the release's version, once the image has its tags
 #   install-script
 #              the README's one-line installer (scripts/install.sh) of this tag, logged out, on the tagged image; cli
@@ -1134,8 +1136,6 @@ jobs:
       version: ${{ needs.verify.outputs.version }}
     secrets:
       MIRABASE_RELEASE_SCAN_RULES: ${{ secrets.MIRABASE_RELEASE_SCAN_RULES }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     permissions:
       contents: read
       packages: write
@@ -1143,8 +1143,8 @@ jobs:
       attestations: write
 
   # The all-in-one image, built on the engine digest that `image` signed and tagged. A job that calls a reusable workflow
-  # cannot have continue-on-error, so its failure fails the run; it stays harmless because no job but all-in-one-notes
-  # needs it (chart, install-script, image-notes and install-notes run without it).
+  # cannot have continue-on-error, so its failure fails the run; it stays harmless because no job but dockerhub-all-in-one
+  # and all-in-one-notes needs it (chart, install-script, image-notes and install-notes run without it).
   image-all-in-one:
     needs: [verify, image]
     uses: ./.github/workflows/release-image-all-in-one.yml
@@ -1153,13 +1153,165 @@ jobs:
       engine_digest: ${{ needs.image.outputs.digest }}
     secrets:
       MIRABASE_RELEASE_SCAN_RULES: ${{ secrets.MIRABASE_RELEASE_SCAN_RULES }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
+
+  # The second registry, Docker Hub, for both images: the digest that was signed on ghcr.io, with the same tags and the
+  # same signature (scripts/publish/dockerhub-sync.mjs). Nothing is built or signed here, so the jobs can write nothing
+  # on GitHub. When one fails, the run is red and says so, but only the notes of its image come after it, and they run
+  # all the same: every package, the chart and the images on ghcr.io are out. "Re-run failed jobs" tries again, and so
+  # does docker-hub-sync.yml, after this run and every day.
+  #
+  # The credentials are secrets of the environment `dockerhub`, which accepts main and v* tags only. The jobs are here
+  # and not in the reusable workflows, whose jobs get an environment's secrets only through the caller.
+  dockerhub-engine:
+    name: Copy the engine image to Docker Hub
+    needs: [verify, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: dockerhub
+    permissions:
+      contents: read
+    # One writer per image at a time, with docker-hub-sync.yml.
+    concurrency:
+      group: dockerhub-mirabase-engine
+      cancel-in-progress: false
+    outputs:
+      image: ${{ steps.copy.outputs.image }}
+    env:
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'mirabase' }}
+    steps:
+      - name: Docker Hub is set up
+        id: enabled
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          text="$GITHUB_REF_NAME was not copied to Docker Hub: the environment dockerhub has no DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (docs/releasing.md, One-time setup, step 12). Nothing else in this release waits for it."
+          if [ "$PRERELEASE" != false ]; then
+            echo "::warning title=Docker Hub not set up::$text"
+            exit 0
+          fi
+          echo "::error title=Docker Hub does not have this release::$text Once they are set, use Re-run failed jobs."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # else setup-node runs the pnpm in package.json, which this job does not install
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.enabled.outputs.enabled == 'true'
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          cosign-release: v2.5.2 # the format release-image.yml signs in
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Verify, copy and tag
+        id: copy
+        if: steps.enabled.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          status=0
+          node scripts/publish/dockerhub-sync.mjs --image mirabase-engine --version "$VERSION" --digest "$DIGEST" --report "$RUNNER_TEMP/report.md" || status=$?
+          if [ -f "$RUNNER_TEMP/report.md" ]; then cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"; fi
+          if [ "$status" != 0 ]; then
+            echo "::error title=Docker Hub does not have this release::The copy did not complete (see the summary). Nothing else in this release waits for it: use Re-run failed jobs, or leave it to docker-hub-sync.yml, which tries again after this run and every day."
+            exit "$status"
+          fi
+          echo "image=docker.io/$DOCKERHUB_NAMESPACE/mirabase-engine" >>"$GITHUB_OUTPUT"
+
+  dockerhub-all-in-one:
+    name: Copy the all-in-one image to Docker Hub
+    needs: [verify, image-all-in-one]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: dockerhub
+    permissions:
+      contents: read
+    # One writer per image at a time, with docker-hub-sync.yml.
+    concurrency:
+      group: dockerhub-mirabase
+      cancel-in-progress: false
+    outputs:
+      image: ${{ steps.copy.outputs.image }}
+    env:
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'mirabase' }}
+    steps:
+      - name: Docker Hub is set up
+        id: enabled
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          text="$GITHUB_REF_NAME was not copied to Docker Hub: the environment dockerhub has no DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (docs/releasing.md, One-time setup, step 12). Nothing else in this release waits for it."
+          if [ "$PRERELEASE" != false ]; then
+            echo "::warning title=Docker Hub not set up::$text"
+            exit 0
+          fi
+          echo "::error title=Docker Hub does not have this release::$text Once they are set, use Re-run failed jobs."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # else setup-node runs the pnpm in package.json, which this job does not install
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.enabled.outputs.enabled == 'true'
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          cosign-release: v2.5.2 # the format release-image.yml signs in
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Verify, copy and tag
+        id: copy
+        if: steps.enabled.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          DIGEST: ${{ needs.image-all-in-one.outputs.digest }}
+        run: |
+          status=0
+          node scripts/publish/dockerhub-sync.mjs --image mirabase --version "$VERSION" --digest "$DIGEST" --report "$RUNNER_TEMP/report.md" || status=$?
+          if [ -f "$RUNNER_TEMP/report.md" ]; then cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"; fi
+          if [ "$status" != 0 ]; then
+            echo "::error title=Docker Hub does not have this release::The copy did not complete (see the summary). Nothing else in this release waits for it: use Re-run failed jobs, or leave it to docker-hub-sync.yml, which tries again after this run and every day."
+            exit "$status"
+          fi
+          echo "image=docker.io/$DOCKERHUB_NAMESPACE/mirabase" >>"$GITHUB_OUTPUT"
 
   # What the README's one-line install runs, once the image has its tag: scripts/install.sh of this tag, logged out,
   # with MIRABASE_IMAGE unset, so the Compose file's own default image is the one that starts (the image jobs always
@@ -1257,7 +1409,7 @@ jobs:
   # Publishing (cli-bundle) changes only the draft flag, so the two may run at the same time. Runs when the image is
   # out even if a package job failed or is still waiting to be re-run: the draft then already names the image.
   image-notes:
-    needs: [verify, notes, cli, image, chart]
+    needs: [verify, notes, cli, image, chart, dockerhub-engine]
     if: ${{ !cancelled() && needs.notes.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1270,7 +1422,7 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/mirabase-engine
           VERSION: ${{ needs.verify.outputs.version }}
           DIGEST: ${{ needs.image.outputs.digest }}
-          HUB_IMAGE: ${{ needs.image.outputs.dockerhub }}
+          HUB_IMAGE: ${{ needs.dockerhub-engine.outputs.image }}
           CHART_RESULT: ${{ needs.chart.result }}
         run: |
           gh release view "$GITHUB_REF_NAME" --json body --jq .body >notes.md
@@ -1341,7 +1493,7 @@ jobs:
   # Last of all, so that it never edits the notes at the same time as image-notes or install-notes (install-notes
   # replaces only its own section, so a re-run of it keeps this one).
   all-in-one-notes:
-    needs: [verify, notes, install-notes, image-all-in-one]
+    needs: [verify, notes, install-notes, image-all-in-one, dockerhub-all-in-one]
     if: ${{ !cancelled() && needs.notes.result == 'success' && needs.image-all-in-one.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1354,7 +1506,7 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/mirabase
           VERSION: ${{ needs.verify.outputs.version }}
           DIGEST: ${{ needs.image-all-in-one.outputs.digest }}
-          HUB_IMAGE: ${{ needs.image-all-in-one.outputs.dockerhub }}
+          HUB_IMAGE: ${{ needs.dockerhub-all-in-one.outputs.image }}
         run: |
           case "$DIGEST" in sha256:*) ;; *) echo "image-all-in-one gave no digest" >&2; exit 1 ;; esac
           gh release view "$GITHUB_REF_NAME" --json body --jq .body >notes.md

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { compareVersions, defaultEngineImages, driftProblems, hubDocImages, readmeFiles, sdkLowerBounds } from './published-versions.mjs'
+import { caskVersion, clonedVersions, compareVersions, defaultEngineImages, driftProblems, hubDocImages, readmeFiles, sdkLowerBounds } from './published-versions.mjs'
 
 const digest = `sha256:${'c'.repeat(64)}`
 
@@ -50,23 +50,23 @@ const healthy = {
   release: 'v0.11.5',
   hub: { 'mirabase/mirabase-engine': { latest: 'sha256:e', '0.11.5': 'sha256:e' }, 'mirabase/mirabase': { latest: 'sha256:a', '0.11.5': 'sha256:a' } },
   published: { PyPI: '0.11.5', npm: '0.11.5' },
+  chart: true,
+  cask: '0.11.5',
+  site: ['0.11.5'],
 }
 
 test('reports nothing when main and the registries agree', () => {
   assert.deepEqual(driftProblems({ images, bounds }, healthy), [])
 })
 
-test('reports a default image nobody can pull, a stale Docker Hub latest and an unpublished lower bound', () => {
+test('reports a default image nobody can pull and an unpublished lower bound', () => {
   const problems = driftProblems({ images, bounds }, {
+    ...healthy,
     ghcr: new Map([['0.11.5', false], [`0.11.4@${digest}`, true]]),
-    release: 'v0.11.5',
-    hub: { 'mirabase/mirabase-engine': { latest: 'sha256:old', '0.11.5': 'sha256:e' }, 'mirabase/mirabase': { latest: 'sha256:old', '0.11.5': undefined } },
     published: { PyPI: '0.11.4', npm: '0.11.5' },
   }).join('\n')
   assert.match(problems, /`compose\.quickstart\.yml` defaults to `ghcr\.io\/mirabase\/mirabase-engine:0\.11\.5`, which ghcr\.io does not serve/u)
   assert.doesNotMatch(problems, /docker-compose\.yml/u)
-  assert.match(problems, /Docker Hub `mirabase\/mirabase-engine:latest` \(sha256:old\) is not `0\.11\.5`/u)
-  assert.match(problems, /Docker Hub `mirabase\/mirabase` has no `0\.11\.5`/u)
   assert.match(problems, /`a\/pyproject\.toml` requires `mirabase` 0\.11\.5 or newer, but PyPI serves 0\.11\.4/u)
 })
 
@@ -88,8 +88,24 @@ test('reports documentation behind Docker Hub, but not while Docker Hub lacks th
   assert.equal(problems.length, 1)
   assert.match(problems[0], /`README\.md:1` runs `mirabase\/mirabase:0\.11\.4` from Docker Hub, which has `0\.11\.5`/u)
   const missing = driftProblems({ images, bounds, hubDocs }, { ...healthy, hub: { ...healthy.hub, 'mirabase/mirabase': { latest: 'sha256:a' } } })
-  assert.equal(missing.length, 1)
-  assert.match(missing[0], /has no `0\.11\.5`/u)
+  assert.deepEqual(missing, [], 'docker-hub-sync.yml reports that one')
+})
+
+test('reports a chart, a Homebrew cask and a website that stayed behind the release', () => {
+  const problems = driftProblems({ images, bounds }, { ...healthy, chart: false, cask: '0.11.4', site: ['0.11.4', '0.11.5'] })
+  assert.equal(problems.length, 3)
+  assert.match(problems[0], /Helm chart .* has no version 0\.11\.5/u)
+  assert.match(problems[1], /Homebrew cask installs 0\.11\.4, not 0\.11\.5/u)
+  assert.match(problems[2], /website .* installs 0\.11\.4, not 0\.11\.5/u)
+  // A page that names no version says nothing wrong.
+  assert.deepEqual(driftProblems({ images, bounds }, { ...healthy, site: [] }), [])
+})
+
+test('reads the version of a cask and the releases a page clones', () => {
+  assert.equal(caskVersion('cask "mirabase" do\n  version "0.12.0"\n  url "v#{version}"\n'), '0.12.0')
+  assert.equal(caskVersion(undefined), undefined)
+  assert.deepEqual(clonedVersions('<code>git <b>clone</b> --branch <span>v0.12.0</span> x</code><script>"--branch v0.1.0"</script> --branch v0.12.0'), ['0.12.0'])
+  assert.deepEqual(clonedVersions('<SCRIPT>if (a < b) "--branch v0.1.0"</SCRIPT >--branch v0.12.0<style>--branch v0.2.0</style>'), ['0.12.0'])
 })
 
 test('finds the default images and the SDK lower bounds of this repository', () => {
