@@ -2,8 +2,9 @@
 
 Three agents each run in their own process: a LangGraph agent researches, an OpenAI Agents SDK agent writes a plan from
 the research, and another LangGraph agent reviews the plan. They share one Mirabase Space and nothing else. Each
-handoff is a Markdown file, and the plan records which research version it was based on. When the research changes, the
-reviewer sends the plan back.
+handoff is a Markdown file. Before calling the model, the reviewer checks that the plan's `Based on` line names
+`/handoffs/payments/research.md` and its current version. It sends the plan back if the reference is missing, malformed,
+points to another file or is out of date. Both LF and CRLF line endings work.
 
 ```text
 researcher.py  LangGraph           /handoffs/payments/research.md

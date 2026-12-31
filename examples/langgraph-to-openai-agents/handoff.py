@@ -14,7 +14,7 @@ from mirabase import Mirabase, MirabaseNotFoundError
 
 RESEARCH = "/handoffs/payments/research.md"
 PLAN = "/handoffs/payments/plan.md"
-HEADER = re.compile(r"\ATask: .*\n(?:Based on: (\S+), version (\S+)\n)?\n")
+HEADER = re.compile(r"\ATask: [^\r\n]*\r?\n(?:Based on: (\S+), version (\S+)\r?\n)?\r?\n")
 
 
 @dataclass
