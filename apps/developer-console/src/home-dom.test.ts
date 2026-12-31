@@ -491,11 +491,91 @@ test("a memory row shows the part that changed and the old value struck; one tha
   assert.ok(second?.querySelector(".x-home-square"))
 })
 
+test("a memory timeout leaves files and failed uploads visible, then both parts recover", async () => {
+  const { ApiError } = await server.ssrLoadModule("/src/api.ts") as typeof import("./api.ts")
+  const base = engine()
+  let slow = true
+  const timeout = (): Promise<never> => Promise.reject(new ApiError(504, "deadline_exceeded", "deadline"))
+  const api = new Proxy(base, { get: (target, name: string) => {
+    if (slow && name === "memoriesEverywhere") return timeout
+    if (slow && name === "more") return (kind: string) => kind === "memories" ? timeout() : (target[name] as (what: string) => unknown)(kind)
+    return target[name]
+  } })
+  world.failed = [entry("f1", "/reports/q4.pdf", { knowledge: { state: "failed" } })]
+  world.memories = [memory("m1", "Ship on Friday")]
+  const host = await mount("owner", { api })
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
+  assert.equal(question(host).dataset["question"], "failed:f1")
+  assert.match(host.querySelector(".x-home-partial")?.textContent ?? "", /memor/i)
+  const warning = host.querySelector('[data-block="activity"] [role="alert"]')
+  assert.match(warning?.textContent ?? "", /memor/i)
+  assert.doesNotMatch(warning?.textContent ?? "", /narrow the search/i)
+  slow = false
+  await click(warning?.querySelector("button"))
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="memory"]'))
+  assert.equal(host.querySelector('[data-block="activity"] [role="alert"]'), null)
+  await click(host.querySelector(".x-home-partial button"))
+  assert.equal(host.querySelector(".x-home-partial"), null)
+})
+
+test("a slow memory list does not block files and cannot start a history read after leaving", async () => {
+  let finish: (value: unknown) => void = () => undefined
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "more" ? (kind: string) => (
+    kind === "memories" ? new Promise((resolve) => { finish = resolve }) : (target[name] as (what: string) => unknown)(kind)
+  ) : target[name] })
+  const host = await mount("owner", { api })
+  await settle(180)
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
+  assert.ok(host.querySelector('[data-block="activity"] [role="status"]'))
+  act(() => { root?.unmount() })
+  root = undefined
+  await act(async () => { finish({ items: [memory("m2", "Friday", { supersedes: "m1" })] }) })
+  assert.equal(calls.some((call) => call.startsWith("more:superseded(")), false)
+})
+
+test("optional history cannot hold back current changes", async () => {
+  world.memories = [memory("m2", "Friday", { supersedes: "m1" })]
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "more" ? (kind: string) => (
+    kind === "superseded" ? new Promise(() => {}) : (target[name] as (what: string) => unknown)(kind)
+  ) : target[name] })
+  const host = await mount("owner", { api })
+  await settle(180)
+  assert.deepEqual(keysOf(host), ["memory:m2", "file:e1"])
+  assert.equal(host.querySelector('[data-block="activity"] [role="status"]'), null)
+})
+
+test("a slow review check is pending, without a retry or an all-clear", async () => {
+  const api = new Proxy(engine(), { get: (target, name: string) => name === "memoriesEverywhere" ? () => new Promise(() => {}) : target[name] })
+  const host = await mount("owner", { api })
+  await settle(2600)
+  assert.match(question(host).textContent ?? "", /loading/i)
+  assert.equal(button(question(host), "Retry"), undefined)
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))
+})
+
+test("a file failure leaves recent memories visible, without a history read for new memories", async () => {
+  world.fail.add("more:entries")
+  world.memories = [memory("m1", "Ship on Friday")]
+  const host = await mount()
+  assert.ok(host.querySelector('[data-testid="feed"] [data-type="memory"]'))
+  assert.match(host.querySelector('[data-block="activity"] [role="alert"]')?.textContent ?? "", /file/i)
+  assert.equal(calls.some((call) => call.startsWith("more:superseded(")), false)
+})
+
+test("both feed sources failing cannot be mistaken for an empty Space", async () => {
+  world.fail.add("more:entries")
+  world.fail.add("more:memories")
+  const host = await mount()
+  assert.ok(host.querySelector('[data-block="activity"] [role="alert"] button'))
+  assert.equal(host.querySelector('[data-mode="setup"]'), null)
+})
+
 test("the feed that cannot be read says so with Retry, and reads again", async () => {
   world.fail.add("more:entries")
   const host = await mount()
   const alert = host.querySelector('[data-block="activity"] [role="alert"]')
-  assert.match(alert?.textContent ?? "", /more:entries is down/u)
+  assert.match(alert?.textContent ?? "", /File changes could not be loaded/u)
+  assert.equal(host.querySelector('[data-mode="setup"]'), null)
   world.fail.clear()
   await click(alert?.querySelector("button"))
   assert.ok(host.querySelector('[data-testid="feed"] [data-type="file"]'))

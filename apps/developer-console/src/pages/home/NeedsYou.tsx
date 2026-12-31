@@ -94,7 +94,8 @@ export type NeedsYouProps = {
   /** The path of the file a memory came from, where Home knows it. */
   readonly pathOf: (entryId: string) => string | undefined
   /** Some of the checks (keys, requests, alerts) could not be read. */
-  readonly partial: boolean
+  readonly partial: string | undefined
+  readonly checking: boolean
   readonly onRetry: () => void
   /** A verb ran on a record: the lists of Home are read again. */
   readonly onChanged: () => void
@@ -103,7 +104,7 @@ export type NeedsYouProps = {
 /** What a row asks: its kind where the question does not say it, the question in one sentence, what it rests on, and the answers. */
 type Asked = { readonly kind?: string; readonly bad?: boolean; readonly text: string; readonly evidence?: ReactNode; readonly answers: ReactNode }
 
-export function NeedsYou({ api, space, caps, input, pathOf, partial, onRetry, onChanged }: NeedsYouProps) {
+export function NeedsYou({ api, space, caps, input, pathOf, partial, checking, onRetry, onChanged }: NeedsYouProps) {
   const { t, language } = useI18n()
   const s = useStrings(HOME_STRINGS)
   const openLabel = useOpenLabel()
@@ -280,7 +281,7 @@ export function NeedsYou({ api, space, caps, input, pathOf, partial, onRetry, on
       <div ref={block} className="x-home-question" data-testid="question" data-question={current?.key ?? ""} data-type={current?.type} data-keys="list" tabIndex={current?.type === "memory" ? 0 : -1} aria-labelledby="x-home-question">
         {asked === undefined ? (
           <>
-            <p id="x-home-question" className="x-home-ask-text">{s(partial ? "home.needs.partial" : "home.nothing")}</p>
+            <p id="x-home-question" className="x-home-ask-text" role="status">{partial ?? (checking ? t("common.loading") : s("home.nothing"))}</p>
             {partial && <p className="x-home-answers"><button type="button" className="x-button" onClick={onRetry}>{t("common.retry")}</button></p>}
           </>
         ) : (
@@ -312,7 +313,7 @@ export function NeedsYou({ api, space, caps, input, pathOf, partial, onRetry, on
         </ul>
         {partial && asked !== undefined && (
           <p className="x-home-partial">
-            <span>{s("home.needs.partial")}</span>
+            <span>{partial}</span>
             <button type="button" className="x-button x-home-bare" data-size="small" onClick={onRetry}>{t("common.retry")}</button>
           </p>
         )}
