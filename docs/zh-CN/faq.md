@@ -46,7 +46,7 @@ Mirabase 是面向 AI Agent 的开源上下文系统，官方地址为 [mirabase
 <a id="can-i-self-host-mirabase"></a>
 ### 可以自部署 Mirabase 吗？
 
-可以，有四种方式，使用同一个镜像和同一套迁移：用于试用的入门环境、单机上的 Docker Compose、使用 Helm chart 的 Kubernetes，以及在你自有云账号中部署的云模板。自部署部署没有存储或每月写入配额，除非你自行设置。见[自部署](../self-hosting.md)。
+可以，有四种方式，使用同一个镜像和同一套迁移：用于试用的入门环境、单机上的 Docker Compose、使用 Helm chart 的 Kubernetes，以及在你自有云账号中部署的云模板。自部署时没有存储或每月写入配额，除非你自行设置。见[自部署](../self-hosting.md)。
 
 <a id="what-do-i-need-to-try-it"></a>
 ### 试用需要准备什么？

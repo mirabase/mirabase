@@ -21,6 +21,8 @@ npx @mirabase/migrate <your export> --apply    # 导入到 MIRABASE_API_KEY 所�
 
 导入读取的是你手上已有的文件，从不连接原服务，也不需要原服务的任何凭据。`pull mem0` 是一个独立的只读命令，它使用你自己放在 `MEM0_API_KEY` 里的 Mem0 密钥，先把完整列表保存到文件。`pull openwebui` 同样只读：它使用 `OPENWEBUI_API_KEY` 里的密钥，把你的 Open WebUI 账号的记忆和你自己创建的知识库文件保存到一个新文件夹；再把这个文件夹传给 `mirabase-migrate`，记忆会存为记忆，知识库文件会存到 `/imports/openwebui/<知识库>/` 下（PDF、Word 文档存为提取出的文本，文件名后加 `.txt`）。
 
+> **尚未发布。** `pull openwebui` 和读取 Open WebUI 导出文件的功能不在已发布的 0.12.0 中。下一版本发布前，请构建本仓库，并用 `node integrations/migrate/dist/cli.js` 代替 `npx @mirabase/migrate`。
+
 | 来源 | 如何导出数据 | Mirabase 保留的内容 |
 | --- | --- | --- |
 | Mem0 Platform | `MEM0_API_KEY=… npx @mirabase/migrate pull mem0 --out mem0.jsonl`（每个用户、Agent、应用和运行，每一页） | 全部记忆，按用户、Agent、应用或运行归属，保留分类、元数据和日期 |

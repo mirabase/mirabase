@@ -901,7 +901,7 @@ Mirabase Cloud は、同じエンジンと API をホスト型サービスとし
 
 | カテゴリ | 内容 |
 |---|---|
-| エージェントクライアント | `/mcp` の MCP サーバー。Claude Code、Codex、Cursor、Devin Desktop、VS Code、Claude Desktop、DeepSeek Harness（0.11.5 以降） 向けの設定とインストーラー（[integrations/mcp](../../integrations/mcp/)）。スキルとフックを備えたエージェントプラグイン（[mirabase/skills](https://github.com/mirabase/skills)） |
+| エージェントクライアント | `/mcp` の MCP サーバー。Claude Code、Codex、Cursor、Devin Desktop、VS Code、Claude Desktop、DeepSeek Harness（0.11.5 以降）向けの設定とインストーラー（[integrations/mcp](../../integrations/mcp/)）。スキルとフックを備えたエージェントプラグイン（[mirabase/skills](https://github.com/mirabase/skills)） |
 | SDK | TypeScript（`@mirabase/sdk`）、Python（`mirabase`）、Go、および Space をマウントして同期する Go 製 CLI（[docs/sdks.md](../sdks.md#cli)） |
 | TypeScript フレームワーク | Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK、Mastra |
 | Python フレームワーク | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI。Google ADK はソースからビルド |

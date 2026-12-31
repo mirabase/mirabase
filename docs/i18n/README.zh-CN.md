@@ -10,7 +10,7 @@ Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 
 
 **输入 token 减少 82%，准确率达到全量上下文的 96%。** 在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的合成项目问题集上，Mirabase 上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 1,540 道 LoCoMo 题目上，各系统使用同一回答模型（gpt-4.1-mini），Mirabase 得分 82.21%，领先 EverMemOS 论文（arXiv 2601.02163，表 1）报告的 MemOS（80.76%）和 Mem0（64.20%）。
 
-[本机运行](#在单个容器中运行)、[接入 Agent](#接入-agent-或代码)、[自部署部署](#部署)、[查看基准评测](../benchmarks.md)
+[本机运行](#在单个容器中运行)、[接入 Agent](#接入-agent-或代码)、[自部署](#部署)、[查看基准评测](../benchmarks.md)
 
 <p align="center"><img alt="Mirabase 控制台的记忆图谱：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，随后视图缩回全图。" src="../assets/films/console-graph.gif" width="820"></p>
 <p align="center"><sub><strong>Agent 的记忆从哪里来？</strong>在控制台（<code>mirabase web</code>）的交互式记忆图谱中选中一条记忆，即可查看支撑它的来源文件；每条提取的记忆都标注对应的文件版本和原句。</sub></p>
@@ -18,8 +18,8 @@ Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="当前发布版本"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/ci.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI、main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL、main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/ci.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL, main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mirabase/mirabase"><img src="https://api.scorecard.dev/projects/github.com/mirabase/mirabase/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://github.com/mirabase/mirabase/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
 </p>
@@ -42,7 +42,7 @@ Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 
   <a href="https://www.npmjs.com/package/@mirabase/sdk"><img src="https://img.shields.io/npm/dm/@mirabase/sdk?label=npm%20SDK" alt="npm @mirabase/sdk downloads per month"></a>
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/dm/mirabase?label=PyPI%20SDK" alt="PyPI mirabase downloads per month"></a>
   <a href="https://github.com/mirabase/mirabase/releases"><img src="https://img.shields.io/github/downloads/mirabase/mirabase/total?label=GitHub%20releases" alt="GitHub release asset downloads"></a>
-  <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub pulls、mirabase/mirabase-engine"></a>
+  <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub pulls, mirabase/mirabase-engine"></a>
 </p>
 
 <p align="center">
@@ -89,11 +89,11 @@ Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 
 
 <p align="center">
   <strong>构建和贡献</strong><br>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml/badge.svg?branch=main" alt="Image cold build、main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml/badge.svg?branch=main" alt="Helm chart on kind、main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml/badge.svg?branch=main" alt="Homebrew、main"></a>
-  <a href="https://github.com/mirabase/mirabase/actions/workflows/dco.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/dco.yml/badge.svg?event=pull_request" alt="DCO、pull requests"></a>
-  <a href="https://github.com/mirabase/mirabase/blob/main/CONTRIBUTING.md#commits"><img src="https://img.shields.io/badge/DCO-git%20commit%20--s-238636.svg" alt="Developer Certificate of Origin、git commit -s"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/image-cold-build.yml/badge.svg?branch=main" alt="Image cold build, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/helm-kind.yml/badge.svg?branch=main" alt="Helm chart on kind, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/homebrew-verify.yml/badge.svg?branch=main" alt="Homebrew, main"></a>
+  <a href="https://github.com/mirabase/mirabase/actions/workflows/dco.yml"><img src="https://github.com/mirabase/mirabase/actions/workflows/dco.yml/badge.svg?event=pull_request" alt="DCO, pull requests"></a>
+  <a href="https://github.com/mirabase/mirabase/blob/main/CONTRIBUTING.md#commits"><img src="https://img.shields.io/badge/DCO-git%20commit%20--s-238636.svg" alt="Developer Certificate of Origin, git commit -s"></a>
 </p>
 
 <p align="center">
@@ -813,7 +813,7 @@ Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含�
 
 ### Mirabase 如何收费？
 
-Mirabase 引擎免费：以 Apache-2.0 开源，自部署部署除非你自己设置，否则不限制存储量和每月写入次数。Mirabase Cloud 提供免费版，注册无需绑卡。付费套餐尚未开放。免费版的内容和限制见[定价](https://mirabase.io/zh/pricing)。
+Mirabase 引擎免费：以 Apache-2.0 开源，自部署时，除非你自己设置，否则不限制存储量和每月写入次数。Mirabase Cloud 提供免费版，注册无需绑卡。付费套餐尚未开放。免费版的内容和限制见[定价](https://mirabase.io/zh/pricing)。
 
 ### 可以自部署 Mirabase 吗？
 
@@ -906,7 +906,7 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 <details><summary>默认地址、遥测与数据迁移</summary>
 
 - 除非你指定其他地址，SDK、CLI 和 MCP 安装器都会连接 `https://api.mirabase.io`。
-- **自部署不设配额。** 除非你自己设置，自部署部署不限制存储量和每月写入次数，引擎也不发送使用遥测数据。自部署版与托管版的差异见 [docs/editions.md](../editions.md)。
+- **自部署不设配额。** 除非你自己设置，否则不限制存储量和每月写入次数，引擎也不发送使用遥测数据。自部署版与托管版的差异见 [docs/editions.md](../editions.md)。
 - 代码可以原样在两者之间迁移。每个文件的最新版本通过 Space 导出和导入迁移，目标部署用自己的模型从这些文件重建记忆（[迁移范围与留在源部署的内容](../editions.md#moving-data-between-deployments)）。
 
 </details>
