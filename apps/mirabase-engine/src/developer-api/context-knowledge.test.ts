@@ -137,6 +137,8 @@ describe("knowledge items in the context pack", () => {
   test.each([
     ["Approved plan", "first"], ["Approved plan", "last"],
     ["Archived plan", "first"], ["Archived plan", "last"],
+    ["Approved plan", "first with two archived copies"], ["Archived plan", "first with two archived copies"],
+    ["Approved plan", "last with two archived copies"], ["Archived plan", "last with two archived copies"],
     ["Approved plan", "first with intervening edit"],
     ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
     ["Approved plan", "first with preface and footer revert"], ["Archived plan", "first with preface and footer revert"],
@@ -190,9 +192,10 @@ describe("knowledge items in the context pack", () => {
     const intro = (wrap ? "前言 🪐.\n\n" : "") + progress
     const shorten = order.includes("after shortening")
     const shorter = addCopy || order.endsWith("one prompt") ? 21 : 80
+    const repeated = order.endsWith("two archived copies")
     const plan = (archive: string, release: string, lines = 118) => {
       const background = Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
-      const a = `# Archived plan 📝\n\n${archive}`
+      const a = `# Archived plan 📝\n\n${archive}` + (repeated ? `\n\nPrevious release: ${archive}` : "")
       const b = `# Approved plan ✅\n\n${release}` + (shorten ? "\n\nRelease owner signs off." : "")
       return (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
     }
@@ -257,7 +260,7 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const readDecision = review || preface || restore || addCopy ? await decisionReader(at) : undefined
+    const readDecision = review || preface || restore || addCopy || repeated ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
     if (readDecision) expect(decision).toMatchObject([{ memory_id: expect.any(String), quote: old, status: review ? "candidate" : "confirmed" }])

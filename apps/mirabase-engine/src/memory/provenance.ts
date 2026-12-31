@@ -400,6 +400,17 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 // always refer to the exact bytes of each document.
 const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
 
+// Several copies may survive on the same side of the cited range. Require that whole side
+// to be byte-identical. For a prefix, also look for a match straddling its end. For a suffix,
+// the first hit already tells us whether any quote starts outside it.
+const copiesOutsideRange = `(
+  (l.pos + l.width <= l.byte_start
+    AND substr(doc.body, 1, l.byte_start) = substr(prev.body, 1, l.byte_start)
+    AND position(l.quote IN substr(doc.body, l.byte_start - l.width + 2)) = 0)
+  OR (l.pos >= octet_length(doc.body) - prev.tail + l.width
+    AND substr(doc.body, octet_length(doc.body) - prev.tail + l.width + 1) = substr(prev.body, l.byte_end + 1))
+)`
+
 // A first match can outlive its original version. Before following it past a new duplicate,
 // check the written version too. A previously ambiguous quote can become unique merely by
 // losing the cited copy. Require one document with one hit and all the text that introduced
@@ -467,8 +478,8 @@ export function displacedQuoteSql(fact: string, entry: string): string {
  * represent the same quote hash. Check a window's old byte range against its exact document before falling back
  * to the first match. An unchanged prefix or suffix can prove which occurrence survived:
  * - Even with one hit, carry the window when the unchanged part covers it, including across successive edits.
- * - With just one hit, if that part ends before or starts after the window and contains the hit, it is a different
- *   copy. Keep the stale window even if both copies disappear. Only reuse it when its own occurrence returns.
+ * - If all hits are in an unchanged part before or after the window, they are different copies.
+ *   Keep the stale window even if both copies disappear. Only reuse it when its own occurrence returns.
  */
 export async function reanchorEntryProvenance(
   db: Queryable,
@@ -534,13 +545,13 @@ export async function reanchorEntryProvenance(
                    -- Check for the other copy first. At a file edge the suffix or prefix can be just the quote.
                    WHEN (position(l.quote IN substr(prev.body, 1, l.byte_start)) > 0
                       OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0)
-                    AND (l.pos IS NULL OR (position(l.quote IN substr(doc.body, l.pos + 2)) = 0 AND (
+                    AND (l.pos IS NULL OR CASE WHEN position(l.quote IN substr(doc.body, l.pos + 2)) = 0 THEN
                       starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
                                   ${lineText("substr(doc.body, 1, l.pos + l.width)")})
                       OR starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
                                      reverse(${lineText("substr(doc.body, l.pos + 1)")}))
                       OR ${replacedLine}
-                    ))) THEN 'displaced'
+                    ELSE ${copiesOutsideRange} END) THEN 'displaced'
                    -- A short file may end at the quote. A new copy at EOF can then match the
                    -- entire suffix even when the original file survives intact elsewhere.
                    WHEN l.first_match AND wrapped.pad >= 0 THEN
