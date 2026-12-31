@@ -138,3 +138,22 @@ test("the calls the pages build on: a page of the log, a page of changes, a prin
     "GET /v2/audit/events?limit=100&key_id=key_1&cursor=next", 'PATCH /v2/principals/prn_bot {"display_name":"Release notes"}',
   ])
 })
+
+test("an agent that uses a key a person named is listed under its client's name, with the key's name beside it", async () => {
+  const used = "2026-12-20T00:00:00Z"
+  const keys = [
+    key("key_team", "prn_me", { name: "Acme team", last_used_at: used }), key("key_own", "prn_me", { name: "My own client", last_used_at: used }),
+    key("key_laptop", "prn_me", { name: "Laptop", last_used_at: used }),
+  ]
+  const clients: Readonly<Record<string, string>> = { key_team: "claude-code", key_own: "acme-runner", key_laptop: "claude-code" }
+  const mine = await readAgents({
+    ...source, keys: () => whole(keys),
+    lastRequest: (id: string) => Promise.resolve({ client: "mcp", client_name: clients[id], created_at: used }),
+  } as unknown as Parameters<typeof readAgents>[0], SPACES, { isRefused: () => false })
+  const named = rowsOf({ session: SESSION, spaces: SPACES, read: mine }).filter((row) => row.group === "agent" && row.kind === "key")
+  assert.deepEqual(named.map((row) => [row.id, rowName(row, "zh"), row.keyName, row.twin]).toSorted(), [
+    ["key_laptop", "Claude Code", "Laptop", true],
+    ["key_own", "My own client", undefined, undefined],
+    ["key_team", "Claude Code", "Acme team", true],
+  ], "two keys of one client stay two rows, told apart by the key's name; an unknown client keeps the key's name")
+})

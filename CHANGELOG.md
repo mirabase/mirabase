@@ -68,6 +68,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: an agent that uses a key you named yourself is listed under its client's name, such as Claude Code, with the
+  key's name beside it.
 - Console: a memory you just confirmed stays readable. Only rejected memories are struck through.
 - Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
   longer looks up claim dates and superseded memories for every fact in the Space.

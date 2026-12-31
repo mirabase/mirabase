@@ -4,11 +4,11 @@
  */
 import { createAccessApi, isRefused, type AccessKey } from "../../access-api.ts"
 import {
-  accessOf, agentOfConnection, agentOfKey, agentOfKeyAgent, buildAgents, finishAgents, keyAgentName, olderConnections,
+  accessOf, agentKeyParts, agentOfConnection, agentOfKey, agentOfKeyAgent, buildAgents, finishAgents, keyAgentName, olderConnections,
   readAgents, STATIC_KEY_PREFIX, TENANT_ADMIN_ROLE, type Agent, type AgentsRead, type ConnectedAgent,
 } from "../../agents-model.ts"
 import { ApiError, managesTeam, type Api, type McpConnection, type McpSettings, type Session, type Space } from "../../api.ts"
-import { clientOfName, parseConnectClient } from "../../connect-clients.ts"
+import { clientOfName, connectClient, localText, parseConnectClient } from "../../connect-clients.ts"
 import type { Language } from "../../i18n.ts"
 import { isLive } from "../../key-owners.ts"
 import { peopleOf } from "../../people.ts"
@@ -20,6 +20,16 @@ const SPACES_MAX = 1000
 /** The name a row is drawn with. */
 export function rowName(row: Pick<AgentSource, "name">, language: Language): string {
   return keyAgentName(row.name, language)
+}
+
+/**
+ * The name of the client behind a person's key, where the console knows it. A person names a key after a project or a
+ * team, so the key's name does not say which agent uses it. A key "Connect an agent" issued names its client itself.
+ */
+function clientBehind(agent: Agent): string | undefined {
+  if (agent.personal !== true || agentKeyParts(agent.name) !== undefined) return undefined
+  const client = clientOfName(agent.client?.label ?? "")
+  return client === undefined ? undefined : localText(connectClient(client).name, "en")
 }
 
 /** Every key id the request log may hold a row of this agent under. */
@@ -118,13 +128,13 @@ export function rowsOf({ session, spaces, read, connections = [], settings, peop
     access: phraseOf(view, spaces, read, connection.principal_id), keys: [], connection,
     connectionAccess: accessOf(connection, writesEnabled, session),
   })
-  const agentRow = (agent: Agent, group: "agent" | "key") => (view: ConnectedAgent): AgentSource => {
+  const agentRow = (agent: Agent, group: "agent" | "key", keyName?: string) => (view: ConnectedAgent): AgentSource => {
     const keys = agent.keys.flatMap((key) => rawKeys.get(key.id) ?? [])
     const expires = expiryOf(keys)
     const owner = principals.get(agent.principal_id)?.kind === "human" || agent.principal_id === self || people?.names.has(agent.principal_id) === true
     return {
       ...common(view), id: agent.manageable ? agent.principal_id : agent.keys[0]?.id ?? agent.id, open: agent.manageable ? "agent" : "key",
-      kind: agent.manageable ? "principal" : "key", group,
+      kind: agent.manageable ? "principal" : "key", group, ...(keyName === undefined ? {} : { keyName }),
       ...(agent.client === undefined ? {} : { client: agent.client }), ...personOf(owner ? agent.principal_id : view.connected_by),
       access: phraseOf(view, spaces, read, agent.principal_id), ...(expires === undefined ? {} : { expiresAt: expires }), keys, agent,
     }
@@ -135,8 +145,9 @@ export function rowsOf({ session, spaces, read, connections = [], settings, peop
       const principal = principals.get(agent.principal_id)
       // A key without a Space limit reaches the Spaces of its principal; an administrator's, every Space.
       const view = agentOfKeyAgent(agent, agent.manageable || principal?.roles.includes(TENANT_ADMIN_ROLE) === true ? undefined : read?.members, self)
-      const given = agent.manageable ? principal?.display_name || undefined : undefined
-      return { view: given === undefined ? view : { ...view, name: given }, row: agentRow(agent, group) }
+      const client = group === "agent" ? clientBehind(agent) : undefined
+      const given = agent.manageable ? principal?.display_name || undefined : client
+      return { view: given === undefined ? view : { ...view, name: given }, row: agentRow(agent, group, client === undefined ? undefined : agent.name) }
     }),
   ]
   const make = new Map(drafts.map((draft) => [draft.view.id, draft.row]))

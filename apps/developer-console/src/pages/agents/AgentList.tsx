@@ -329,7 +329,7 @@ export function AgentList(p: AgentListProps) {
     if (item === undefined) return <span className="x-row-after x-num">{tallyText(row.group === "host" ? exactly(row.count ?? 0) : tallyOf(row.count ?? 0, complete), language)}</span>
     const who = item.personId === undefined ? undefined : item.personId === self ? s("you") : item.person
     // Two agents of one name: the day each connected tells them apart.
-    const extra = [who, item.twin === true && item.createdAt !== undefined ? formatShortDate(item.createdAt, language) : undefined, item.older === true ? s("older") : undefined].filter((part) => part !== undefined)
+    const extra = [who, item.keyName, item.twin === true && item.createdAt !== undefined ? formatShortDate(item.createdAt, language) : undefined, item.older === true ? s("older") : undefined].filter((part) => part !== undefined)
     return extra.length === 0 ? null : <Also className="x-agt-who">{joinParts(extra, language)}</Also>
   }
   const toggle = (row: Row) => {

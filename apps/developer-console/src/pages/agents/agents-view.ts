@@ -71,7 +71,7 @@ export function filterRows<T extends AgentSource>(rows: readonly T[], filters: A
     if (!filters.revoked && filters.access !== undefined && row.access.level !== filters.access) return false
     if (!filters.revoked && options.expiring && !expiresSoon(row, options.now)) return false
     if (filters.space !== undefined && row.access.spaces !== "all" && !row.access.spaces.some((space) => space.id === filters.space)) return false
-    return needle === "" || has(rowName(row, options.language), needle) || has(row.name, needle) || has(row.person, needle)
+    return needle === "" || has(rowName(row, options.language), needle) || has(row.name, needle) || has(row.keyName, needle) || has(row.person, needle)
       || (row.personId === options.self && has(options.you, needle)) || has(row.client?.label, needle) || row.keys.some((key) => has(key.prefix, needle))
   })
 }
