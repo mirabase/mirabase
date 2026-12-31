@@ -96,11 +96,18 @@ export async function memoryKit(name: string) {
       calls.push(call)
       // A test holds an answer back to order two reads as it needs them.
       await gate.wait?.(call)
+      if (route === "GET /v2/spaces" && failing.has("spaces")) return json({ error: { code: "deadline_exceeded", message: "deadline" } }, 504)
       if (route === "GET /v2/spaces") return json({ data: [SPACE] })
       if (route === "GET /v2/api-keys" || route === "GET /v2/audit/events" || route === "GET /v2/forget-requests") return json({ data: [] })
       if (route === "GET /v2/whoami") return json({ tenant_id: "t", principal: { id: "prn_me" }, effective_capabilities: options.capabilities ?? ["knowledge:read", "knowledge:write", "memory:confirm"] })
       if (route === `GET /v2/spaces/${SPACE.id}/tree`) return json({ data: [] })
-      if (route === "GET /v2/entries") return json({ data: options.entries ?? [ENTRY] })
+      if (route === "GET /v2/entries") {
+        // As the engine lists them, 100 a page. `entries` refuses the list, `entries:<cursor>` the page from that cursor.
+        const from = Number(url.searchParams.get("cursor") ?? "0")
+        if (failing.has("entries") || failing.has(`entries:${String(from)}`)) return json({ error: { code: "deadline_exceeded", message: "deadline" } }, 504)
+        const all = options.entries ?? [ENTRY]
+        return json({ data: all.slice(from, from + 100), ...(from + 100 < all.length ? { next_cursor: String(from + 100) } : {}) })
+      }
       if (route === `GET /v2/entries/${ENTRY.id}`) return json(ENTRY)
       const one = /^(GET|DELETE) \/v2\/memories\/([^/]+)$/u.exec(route)
       const review = /^POST \/v2\/memories\/([^/]+)\/(review|correct|restore)$/u.exec(route)

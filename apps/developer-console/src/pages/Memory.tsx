@@ -8,7 +8,8 @@
  * filter by text or kind asks the server while the default list is not read to its end, and every other filter
  * narrows the loaded rows. The list, the graph and the count in the bar are of the same rows. No read returns a
  * total, so the count is a lower bound until its lists are read to their end, and a dash while one of them is on its
- * way or could not be read.
+ * way or could not be read. The files are read apart, only to name where a memory came from: the memories are shown
+ * without waiting for them, and when they cannot be read one line says so, with Retry.
  *
  * Confirm, Reject and Correct are held calls (`shell/held.ts`): the row stays, struck through, the focus moves to the
  * next row, and the row carries the Undo until the call is sent. Once nothing is held or on its way the lists are
@@ -25,7 +26,7 @@ import * as heldStore from "../shell/held.ts"
 import { useKeys } from "../shell/keys.ts"
 import { needCount, useNeeds } from "../shell/needs-store.ts"
 import { notify } from "../shell/notices.tsx"
-import { buildMemoryGraph, EMPTY_SNAPSHOT, linkReplacements, MEMORY_KINDS, MEMORY_LISTS, type GraphNode, type Memory as MemoryRecord } from "../space-data.ts"
+import { buildMemoryGraph, EMPTY_SNAPSHOT, linkReplacements, MEMORY_KINDS, MEMORY_LISTS, sourceIds, type GraphNode, type Memory as MemoryRecord } from "../space-data.ts"
 import { tallyText, type Tally } from "../tally.ts"
 import { placeHref } from "../routes.ts"
 import { Skeleton, useErrorText } from "../ui.tsx"
@@ -47,7 +48,7 @@ import { ForgottenView } from "./memory/ForgottenView.tsx"
 import { MemoryInspector, ProfileInspector } from "./memory/MemoryInspector.tsx"
 import { MemoryList } from "./memory/MemoryList.tsx"
 import {
-  DEFAULT_VIEW, hasOrigin, listsOf, MEMORY_SOURCES, MEMORY_VIEWS, nextAfter, rowsOf, sourceOf, statusOf, statusTally, viewOf,
+  DEFAULT_VIEW, firstSource, hasOrigin, listsOf, MEMORY_SOURCES, MEMORY_VIEWS, nextAfter, rowsOf, sourceOf, statusOf, statusTally, viewOf,
   type MemoryStatusParam, type MemoryViewName,
 } from "./memory/rows.ts"
 import { MEMORY_STRINGS, type MemoryKey } from "./memory/strings.ts"
@@ -121,7 +122,7 @@ export function Memory(props: MemoryProps) {
   const view = viewOf(params)
   const everyState = view === "timeline" && status === undefined
   const needed = useMemo(() => everyState ? MEMORY_LISTS : listsOf(status), [everyState, status])
-  const board = useBoard(api, { history: true, historyLists: needed, keys: false })
+  const board = useBoard(api, { history: true, historyLists: needed, keys: false, filesApart: true })
   // The board follows the Space of the address a moment later: until then its rows are another Space's.
   const mine = space !== undefined && board.space?.id === space.id
   const snapshot = mine ? board.snapshot : EMPTY_SNAPSHOT
@@ -420,6 +421,9 @@ export function Memory(props: MemoryProps) {
   const total = counted === undefined ? "–" : s(everyState ? "count.all" : COUNT_KEY[status ?? "in_effect"], { n: tallyText(counted, language) })
   // The foot is there for what is not loaded yet, or for a further page that failed.
   const more = !forgotten && listState.kind === "ready" && partial
+  // The timeline names no files; elsewhere the line is there only while a row below lacks its path.
+  const pathsUnread = mine && board.filesUnread && listState.kind === "ready" && !forgotten && view !== "timeline"
+    && rows.some((memory) => sourceIds(memory).length > 0 && firstSource(memory, paths) === undefined)
   const foundError = found !== undefined && found.items.length > 0 ? found.error : ""
 
   return (
@@ -438,6 +442,12 @@ export function Memory(props: MemoryProps) {
             <p className="x-mem-unread" role="alert">
               <span>{s("unread")}</span>
               <button type="button" className="x-link" onClick={readAgain}>{t("common.retry")}</button>
+            </p>
+          )}
+          {pathsUnread && (
+            <p className="x-mem-unread" data-tone="quiet" role="status">
+              <span>{s("filesUnread")}</span>
+              <button type="button" className="x-link" aria-disabled={board.filesReading ? true : undefined} onClick={board.retryFiles}>{t("common.retry")}</button>
             </p>
           )}
           {body}
