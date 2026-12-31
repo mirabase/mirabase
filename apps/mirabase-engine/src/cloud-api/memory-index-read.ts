@@ -15,7 +15,6 @@ import { listRecentMemories, revisionsOf } from "./memory-view.js"
 import { entryVisibility } from "../entries/entry-store.js"
 import type { MemoryContextSection } from "../contracts/memory-context-contract.js"
 import { scopeEngine } from "../access/tenant-scope.js"
-import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 /**
  * Reads for `MEMORY.md` and `RECENT.md` when dreaming is enabled. Rendering is in `dreaming/memory-index.ts`; this file
@@ -46,8 +45,7 @@ type IndexFactRow = {
  * `review_state = 'confirmed'`, or `review_state` is NULL while the source version came from a conversation ingest
  * holding `memory:confirm` and the source entry is a confirmed memory-layer entry. Dreaming never marks such facts
  * dormant. The fact must also be in the ledger, not a candidate, without an effective dormant mark, and within its
- * validity interval. Facts distilled from ordinary files are excluded, and so are facts distilled from memory entries,
- * which appear in the human-written half.
+ * validity interval. A fact from an ordinary file needs confirmation. Memory entries appear in the human-written half.
  *
  * Grouping uses the same key as `/v2/memories` (cell plus `statementKeySql`); the group id is the smallest visible id
  * and the text and kind come from that row. Order: `created_at` of the group id row descending, then group id
@@ -64,7 +62,15 @@ async function readIndexFacts(engine: Engine, auth: AuthContext, spaceId: string
     ...scope.where,
     `e.collection_id = $${params.push(spaceId)}`,
     "e.deleted = FALSE", "e.source_type <> 'agent_profile'", "e.memory_kind IS NULL",
-    "e.superseded_by IS NULL", "e.memory_exclude = FALSE", `NOT ${replacedTextSql("e")}`,
+    "e.superseded_by IS NULL", "e.memory_exclude = FALSE",
+    // MEMORY.md promises current values. Wait for publish, even on the first processing attempt. Until the
+    // ledger catches up, admit only facts whose own support survived the edit, before choosing a group id.
+    "e.current_version_id = e.latest_version_id",
+    `(ledger.version_id = e.current_version_id OR EXISTS (
+       SELECT 1 FROM memory_provenance p
+        WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id AND p.origin = 'source'
+          AND p.entry_id = e.id AND p.version_id = e.current_version_id AND p.state = 'live'
+     ))`,
     "f.status = 'active'",
     // A forget request restates what the user asked to forget; `/v2/forget-requests` lists it.
     "f.kind <> 'directive'",

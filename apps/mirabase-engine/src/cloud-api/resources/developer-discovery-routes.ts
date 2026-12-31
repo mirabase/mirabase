@@ -1413,10 +1413,10 @@ and in a context pack it counts toward \`tokens_used\`.
 
 A memory can be history. When the same attribute later took a newer value (the user moved, changed jobs), the older
 memory is still attached, with \`valid_to\`, the moment the newer value took effect, and
-\`replaced_by: {id, text}\`, the current value. A context item carrying such a memory is flagged \`stale\`. Before you
-state a fact from \`memory.text\`, check \`replaced_by\`: when it is present, the current answer is
-\`replaced_by.text\` and \`memory.text\` is what used to be true. Without \`replaced_by\` the memory is the latest value
-you can read. Values stated in the same conversation batch at the same moment are not ordered against each other.
+\`replaced_by: {id, text}\`, the current value. A context item carrying such a memory is flagged \`stale\`.
+When present, use \`replaced_by.text\` for the current answer. A file edit can precede re-extraction. Even without
+\`replaced_by\`, check the latest file version and the sentence in its section before quoting a confirmed memory.
+Values stated in the same conversation batch at the same moment are not ordered against each other.
 In search results a hit carrying the current value is listed before a hit carrying the value it replaced, whatever
 their scores, so the first hit is not an outdated one when both are on the page.
 

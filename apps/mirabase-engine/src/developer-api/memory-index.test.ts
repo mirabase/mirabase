@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { countContextTokens } from "../adapters/context-tokenizer.js"
 import { factDigestSql } from "../dreaming/marks.js"
 import { MEMORY_FILE_NOTICE } from "../dreaming/memory-index.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import {
   DREAMING_ENV, dreamingFixtureOptions, factIdOf, ok, openDreamWorld, send, writeAndDistill, TREE_SPACE, TREE_TENANT,
@@ -70,6 +70,44 @@ async function spaceMemories(token: string = world.admin.token): Promise<readonl
 }
 
 describe("new MEMORY.md format", () => {
+  test("an edited file stops advertising the old launch date before re-distillation", async () => {
+    const path = "/notes/launch.md"
+    const entry = await writeAndDistill(world, path, "周五发布", "核对手册")
+    const friday = await factIdOf(world, entry, "做过：周五发布")
+    const manual = await factIdOf(world, entry, "要做：核对手册")
+    await confirm(friday, manual)
+    const first = await read(MEMORY_FILE, world.agent.token)
+    expect(first.body).toContain(friday)
+    expect(first.body).toContain(manual)
+
+    const next = await world.files.write(path, "周一发布。\n核对手册。")
+    const cached = await world.app.request(`/v2/spaces/${TREE_SPACE}/files?path=${encodeURIComponent(MEMORY_FILE)}`, {
+      headers: keyHeaders(world.agent.token, { "if-none-match": first.etag }),
+    })
+    expect(cached.status).toBe(200)
+    expect(await cached.text()).not.toContain("周五发布")
+
+    // Stop after publish. The quote has gone but review and extraction still belong to the previous version.
+    for (let step = 0; step < 30; step += 1) {
+      const current = await fixture.admin.query("SELECT 1 FROM entries WHERE id = $1 AND current_version_id = $2", [entry, next.version_id])
+      if (current.rows.length > 0) break
+      expect(await processOneJob(fixture.engine)).toBe(true)
+    }
+    const old = await ok<{ status: string }>(await send(world, "GET", `/v2/memories/${encodeURIComponent(friday)}`))
+    expect(old.status).toBe("confirmed")
+    const published = await read(MEMORY_FILE, world.agent.token)
+    expect(published.body).toContain(manual)
+    expect(published.body).not.toContain(friday)
+    expect(published.body).not.toContain("周五发布")
+
+    await processUntilIdle(fixture.engine)
+    const monday = await factIdOf(world, entry, "做过：周一发布")
+    await confirm(monday)
+    const latest = await read(MEMORY_FILE, world.agent.token)
+    expect(latest.body).toContain(monday)
+    expect(latest.body).not.toContain("周五发布")
+  })
+
   test("has sections with human-written entries first, confirmed distilled facts next and a citation table; the same input gives the same bytes; plain distilled and sensitive facts are excluded", async () => {
     const rule = await remember("用中文回答", "preference")
     const ship = await remember("周三发布", "decision")
@@ -187,6 +225,16 @@ describe("callers with different read roots", () => {
     await ok(await send(world, "PUT", `/v2/spaces/${TREE_SPACE}/members/principal-reader`, { role: "viewer", read_root: "/b" }))
     carol = world.carol
     reader = await fixture.seedKey({ principalId: "principal-reader", capabilities: ["knowledge:read"] })
+  })
+
+  test("MEMORY.md keeps a shared statement only where the other source is visible", async () => {
+    const other = await read(MEMORY_FILE, reader.token)
+    await world.files.write("/a/x.md", "新决定。\n甲说的。")
+    const forAdmin = await read(MEMORY_FILE)
+    expect(forAdmin.body).toContain(sameB)
+    expect(forAdmin.body).not.toContain(sameA)
+    expect((await read(MEMORY_FILE, carol.token)).body).not.toContain("同一句话")
+    expect(await read(MEMORY_FILE, reader.token)).toEqual(other)
   })
 
   test("MEMORY.md: group ids, line counts, citations and ETags differ and contain no id outside the read root", async () => {
