@@ -177,6 +177,42 @@ describe("what was said after the request (A4)", () => {
   })
 })
 
+test.each([
+  ["restore", "2020-01-01T00:00:00.123Z"],
+  ["restore", at(10)],
+  ["restore", undefined],
+  ["undo", "2020-01-01T00:00:00.123Z"],
+] as const)("%s keeps the explicit validity of a forgotten file memory (valid_to %s)", async (route, end) => {
+  const o = await open()
+  await putFile(o, "/notes/pay.md", "Since 2019 my salary has been 150k.\n")
+  type Memory = { id: string; status: string; valid_from?: string; valid_to?: string }
+  const { data } = await ok<{ data: Memory[] }>(await send(o, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
+  expect(data).toHaveLength(1)
+  const path = `/v2/memories/${encodeURIComponent(data[0]?.id ?? "")}`
+  if (end !== undefined) await ok(await send(o, "PATCH", path, { valid_to: end }))
+  const before = await ok<Memory>(await send(o, "GET", path))
+  expect(before.status).toBe("confirmed")
+  if (end === undefined) expect(before.valid_to).toBeUndefined()
+  else expect(Date.parse(before.valid_to ?? "")).toBe(Date.parse(end))
+
+  let restore = `${path}/restore`
+  if (route === "restore") {
+    await ok(await send(o, "DELETE", path))
+  } else {
+    await talk(o, "s-1", 5, "Please forget what I told you about my salary.")
+    const [request] = await forgetRequests(o)
+    restore = `/v2/forget-requests/${encodeURIComponent(request?.id ?? "")}/undo`
+  }
+  expect((await send(o, "GET", path)).status).toBe(404)
+  const { restored } = await ok<{ restored: Memory[] }>(await send(o, "POST", restore))
+  expect(restored).toHaveLength(1)
+  for (const memory of [...restored, await ok<Memory>(await send(o, "GET", path))]) {
+    expect(memory).toMatchObject({ id: before.id, status: before.status })
+    expect(memory.valid_from).toBe(before.valid_from)
+    expect(memory.valid_to).toBe(before.valid_to)
+  }
+})
+
 describe("a forgotten file memory stays forgotten when the file is distilled again (A2)", () => {
   test("memory_exclude off and on, and an edit, do not bring it back; undo does", async () => {
     const o = await open()

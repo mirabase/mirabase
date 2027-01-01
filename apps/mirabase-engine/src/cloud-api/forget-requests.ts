@@ -20,7 +20,7 @@ import { withSpaceWriteSlot } from "./developer-limits.js"
 import { openEntryWrite, type EntryCommandContext } from "./entry-commands.js"
 import {
   DeveloperMemorySchema, dropFromLedger, eraseFacts, lockEntriesNowait, lockFactEntry, memoryNotFound, memoryTargetOf, readLiveFact,
-  suppress, type DeveloperMemory,
+  restoreClosedValidity, suppress, type DeveloperMemory,
 } from "./memory-governance.js"
 import { entryScopeClauses, parseCursor, readDeveloperMemory } from "./memory-view.js"
 import { entryVisibility, readVisibleEntry } from "../entries/entry-store.js"
@@ -270,6 +270,8 @@ export async function restoreWithdrawnFacts(tx: Transaction, inTx: Engine, tenan
     ...(fact.valid_from === null ? {} : { validFrom: new Date(fact.valid_from).toISOString() }),
     ...(fact.sources === null ? {} : { sources: fact.sources }),
   })), { releaseWithdrawn: true })
+  // Restoring an active fact opens a new claim. Keep the end time set by PATCH on the claim we withdrew.
+  await restoreClosedValidity(tx, tenant, facts.flatMap((fact) => priorStatus(fact) === "active" ? [fact.id] : []))
   // `ingestFacts` wrote the rows back as `live` (`written`); the reason says why they came back.
   await tx.query(
     `UPDATE memory_provenance SET reason = 'restored', memory_status = NULL
