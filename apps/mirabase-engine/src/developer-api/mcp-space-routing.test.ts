@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
+import { processUntilIdle } from "../ingest.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
@@ -134,8 +135,9 @@ test("an agent's proposed date stays out of the handoff until the reviewer appro
   const { version_id, monday, proposalId, check } = await proposeMonday()
   const reviewed = await call("/mcp/full", "mira.proposals.review", { proposal_id: proposalId, decision: "approve" })
   expect(reviewed.isError, reviewed.content[0]?.text).toBe(false)
-  const approved = (JSON.parse(reviewed.content[0]?.text ?? "") as { approved_version_id: string }).approved_version_id
-  expect(approved).toEqual(expect.any(String))
+  const receipt = JSON.parse(reviewed.content[0]?.text ?? "") as Record<string, unknown>
+  const approved = identifier(receipt["approved_version_id"])
+  expect(approved).not.toBe(identifier(receipt["proposed_version_id"]))
   expect(approved).not.toBe(version_id)
   await check(approved, monday)
 })
@@ -285,6 +287,8 @@ test("a decision shared across lean and full MCP tools survives a stale save and
     })
     return (meta["file"] as { etag: string }).etag
   }
+  // Publish Friday, then keep the worker idle while both editors change the file.
+  await processUntilIdle(fixture.engine)
   const etag = await review(code.token, version, content)
   const secondEtag = await review(secondCode.token, version, content)
   const target = { space_id: DESIGN, path }
@@ -295,8 +299,9 @@ test("a decision shared across lean and full MCP tools survives a stale save and
   expect(ambiguous._meta?.["dev.mirabase/error"]).toMatchObject({ code: "edit_ambiguous", status: 422 })
   const edit = await full(code.token, "mira.files.edit", { if_match: etag, edits: [{ old_text: friday, new_text: monday }] })
   const moved = written(edit, version)
+  expect(edit).toMatchObject({ entry: { current_version_id: version }, status: { is_current: false } })
 
-  // The other editor's line still matches. It must review the new decision before reporting progress.
+  // A 412 names the latest file version even while the index still points at Friday.
   const progress = { edits: [{ old_text: "Checks pending.", new_text: "Checks passed." }] }
   const late = await call("/mcp/full", "mira.files.edit", { ...target, ...progress, if_match: secondEtag }, secondCode.token)
   expect(late.isError).toBe(true)
@@ -310,6 +315,7 @@ test("a decision shared across lean and full MCP tools survives a stale save and
   expect(outdated._meta?.["dev.mirabase/error"]).toMatchObject({ code: "edit_no_match", status: 422 })
   const checked = await full(secondCode.token, "mira.files.edit", { ...progress, if_match: current })
   const final = written(checked, moved)
+  expect(checked).toMatchObject({ entry: { current_version_id: version }, status: { is_current: false } })
 
   const stale = await call("/mcp/lean", "mira_save", { ...file, content: "The release is on Tuesday.", if_match: version }, chat.token)
   expect(stale.isError).toBe(true)
@@ -319,6 +325,11 @@ test("a decision shared across lean and full MCP tools survives a stale save and
   expect(fresh.isError).toBe(false)
   expect(fresh.structuredContent).toMatchObject({
     path, version_id: final, etag: JSON.stringify(final), text: latest, truncated: false,
+  })
+
+  await processUntilIdle(fixture.engine)
+  expect(await full(secondCode.token, "mira.files.read", { view: "meta" })).toMatchObject({
+    latest_version_id: final, current_version_id: final,
   })
 
   // An old citation and a matching ETag identify content. Neither grants access after revocation.
