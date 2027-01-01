@@ -176,6 +176,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Opening one memory, the list of forgotten memories, the topics on the knowledge map and the entity list no longer time
   out in Spaces with many facts. Like the memory list, they now read facts in bulk. If finding the other sources of one
   memory still takes too long, the memory is returned without `group_id` and `sources` instead of failing.
+- Console: a future end time alone no longer hides a memory from Home’s Just changed feed or marks it as replaced
+  on the file’s Learned tab and Knowledge cards. All three still respect a named replacement.
 - Console: a memory you just confirmed stays readable. Only rejected memories are struck through.
 - Knowledge fact lists avoid a query plan that could time out after a large import. Grouping visible facts no
   longer looks up claim dates and superseded memories for every fact in the Space.

@@ -82,6 +82,23 @@ test("a file opens on Content with its text, its state and who changed it, and t
   assert.equal(footVerbs().includes("Reprocess"), false)
 })
 
+test("a Learned row is replaced at its end time, not before", async (t) => {
+  const { learnedState } = await kit.load<typeof import("./pages/files/LearnedTab.tsx")>("/src/pages/files/LearnedTab.tsx")
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-22T10:00:00Z") })
+  const valid_to = "2026-12-22T10:00:00.001Z"
+  assert.equal(learnedState({ status: "confirmed", valid_to }), undefined)
+  assert.equal(learnedState({ status: "superseded", valid_to }), "replaced")
+  const replaced_by = { id: "next", text: "Ship March 6." }
+  assert.equal(learnedState({ status: "confirmed", valid_to, replaced_by }), "replaced")
+  assert.equal(learnedState({ status: "confirmed", replaced_by }), "replaced")
+  assert.equal(learnedState({ status: "candidate", valid_to, replaced_by }), "review")
+  assert.equal(learnedState({ status: "rejected", valid_to, replaced_by }), "rejected")
+  t.mock.timers.tick(1)
+  assert.equal(learnedState({ status: "confirmed", valid_to }), "replaced")
+  assert.equal(learnedState({ status: "candidate", valid_to }), "review")
+  assert.equal(learnedState({ status: "rejected", valid_to }), "rejected")
+})
+
 test("a content read refused to a console session shows Learned first, without an error", async () => {
   kit.reset("/files?open=file:ent_a")
   const { api } = engine({ routes: { "GET /v2/entries/ent_a/content": { status: 403, code: "api_key_required" } } })
