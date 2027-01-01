@@ -62,11 +62,28 @@ function sentences(text: string): readonly string[] {
   return text.split(/(?<=[。！？!?；;])|(?<=\.)\s+|\n+/u).map((part) => part.trim()).filter((part) => part.length > 0)
 }
 
-/** Best similarity between any sentence of one quote and any sentence of the other. */
-function quoteSimilarity(a: string, b: string): number {
-  let best = 0
+/** Normalized common leading prefix length between two strings. */
+function commonPrefix(a: string, b: string): number {
+  const left = [...normalizeMemoryText(a).replace(/\s+/gu, " ")]
+  const right = [...normalizeMemoryText(b).replace(/\s+/gu, " ")]
+  const limit = Math.min(left.length, right.length)
+  let length = 0
+  while (length < limit && left[length] === right[length]) length += 1
+  return length
+}
+
+/**
+ * Best similarity and shared leading prefix between any sentence of one quote and any sentence of the other.
+ * Comparing the shared prefix breaks ties on swapped values (e.g. "US ... Monday" / "UK ... Friday" swapped to
+ * "US ... Friday" / "UK ... Monday"), where bigram overlap alone favors the matching value over the matching subject.
+ */
+function quoteMatch(a: string, b: string): { readonly score: number; readonly prefix: number } {
+  let best = { score: 0, prefix: 0 }
   for (const left of sentences(a)) {
-    for (const right of sentences(b)) best = Math.max(best, bigramSimilarity(left, right))
+    for (const right of sentences(b)) {
+      const score = bigramSimilarity(left, right)
+      if (score > best.score) best = { score, prefix: commonPrefix(left, right) }
+    }
   }
   return best
 }
@@ -212,10 +229,10 @@ function containsQuote(text: string, collapsed: Collapsed, quote: string): boole
   return locate(text, collapsed, quote) !== undefined
 }
 
-type Candidate = { readonly oldId: string; readonly newId: string; readonly score: number }
+type Candidate = { readonly oldId: string; readonly newId: string; readonly score: number; readonly prefix?: number }
 
 function greedy(candidates: Candidate[], pairs: Map<string, string>, taken: Set<string>): void {
-  candidates.sort((a, b) => b.score - a.score || a.oldId.localeCompare(b.oldId) || a.newId.localeCompare(b.newId))
+  candidates.sort((a, b) => (b.prefix ?? 0) - (a.prefix ?? 0) || b.score - a.score || a.oldId.localeCompare(b.oldId) || a.newId.localeCompare(b.newId))
   for (const candidate of candidates) {
     if (pairs.has(candidate.oldId) || taken.has(candidate.newId)) continue
     pairs.set(candidate.oldId, candidate.newId)
@@ -262,9 +279,14 @@ export function pairEditReplacements(
         const to = newPlaces.get(next.id)
         if (to === undefined || ![...to.hunks].some((hunk) => from.hunks.has(hunk))) continue
         if (changed(old) === changed(next)) continue
-        let score = 0
-        for (const left of quotesOf(old)) for (const right of quotesOf(next)) score = Math.max(score, quoteSimilarity(left, right))
-        if (score >= QUOTE_SIMILARITY) candidates.push({ oldId: old.id, newId: next.id, score })
+        let best = { score: 0, prefix: 0 }
+        for (const left of quotesOf(old)) {
+          for (const right of quotesOf(next)) {
+            const match = quoteMatch(left, right)
+            if (match.score > best.score || (match.score === best.score && match.prefix > best.prefix)) best = match
+          }
+        }
+        if (best.score >= QUOTE_SIMILARITY) candidates.push({ oldId: old.id, newId: next.id, score: best.score, prefix: best.prefix })
       }
     }
     greedy(candidates, pairs, taken)

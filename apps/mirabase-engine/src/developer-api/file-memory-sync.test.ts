@@ -521,6 +521,21 @@ describe("replaced_by on a fact an edit of its file superseded", () => {
     expect((await byId(o, old)).replaced_by?.text).toBe("The Redis cache TTL is 90 seconds.")
   }, 120_000)
 
+  test("swapping two release dates keeps each superseded decision linked to its own region", async () => {
+    const o = await open(EVIDENCE)
+    const path = "/decisions/regions.md"
+    const dates = (us: string, uk: string) => `The US release is on ${us}.\nThe UK release is on ${uk}.\n`
+    await sync(o, path, dates("Monday", "Friday"))
+    const us = await current(o, "The US release is on Monday.")
+    const uk = await current(o, "The UK release is on Friday.")
+    await sync(o, path, dates("Friday", "Monday"))
+    const history = await Promise.all([us, uk].map((m) => byId(o, m?.id ?? "")))
+    expect(history.map((m) => m.replaced_by?.text)).toEqual([
+      "The US release is on Friday.",
+      "The UK release is on Monday.",
+    ])
+  }, 120_000)
+
   test("evidence-based memory off (the default): no replaced_by, as before", async () => {
     const o = await open()
     const { entry } = await sync(o, "/docs/plan.md", PLAN(300))

@@ -133,6 +133,22 @@ describe("pairing an edit's retired facts with their new values", () => {
     ]
     expect(pairEditReplacements(retired, added, { before, after })).toEqual(new Map([["old_east", "new_east"], ["old_west", "new_west"]]))
   })
+
+  test("swapping two values keeps each region linked to its own replacement, even when reordered or renumbered", () => {
+    const before = "The US release is on Monday.\nThe UK release is on Friday.\n"
+    const after = "The US release is on Friday.\nThe UK release is on Monday.\n"
+    const reordered = "The UK release is on Monday.\nThe US release is on Friday.\n"
+    const retired = [
+      fact("fact_1", "decision", "The US release is on Monday.", "The US release is on Monday."),
+      fact("fact_2", "decision", "The UK release is on Friday.", "The UK release is on Friday."),
+    ]
+    const added = [
+      fact("fact_9", "decision", "The US release is on Friday.", "The US release is on Friday."),
+      fact("fact_10", "decision", "The UK release is on Monday.", "The UK release is on Monday."),
+    ]
+    expect(pairEditReplacements(retired, added, { before, after })).toEqual(new Map([["fact_1", "fact_9"], ["fact_2", "fact_10"]]))
+    expect(pairEditReplacements(retired, added, { before, after: reordered })).toEqual(new Map([["fact_1", "fact_9"], ["fact_2", "fact_10"]]))
+  })
 })
 
 describe("pairUnchangedRestatements: a reworded memory of a sentence the edit did not touch keeps its id", () => {
