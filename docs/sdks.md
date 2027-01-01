@@ -126,6 +126,8 @@ In the checkout of a one-machine stack no variable is needed. `./scripts/self-ho
 
 These are the pages of the Mirabase Cloud console, from the same code. Billing needs accounts and is not part of the local console; Members takes the place of Team, and Agents lists the agents that use API keys, without the sign-in connections of Mirabase Cloud.
 
+On the Files page, CSV and TSV previews use the first record as the header. They skip blank lines and keep rows of empty fields. For example, `,,` is a CSV row with three empty fields.
+
 The local console writes files with the key it holds: on the Files page, upload files, create a folder or edit a text file. The Mirabase Cloud console signs in with a session instead, and a console session cannot write files: write them with an API key, through the SDKs, the CLI, MCP or the REST API.
 
 What the console offers follows the key `mirabase web` holds. With an administrator key that is not narrowed (the root key, or a key whose principal has `tenant_admin`, that has `knowledge:manage`, and that is not limited to Spaces or to a metadata scope), every page is listed. With any other key, such as an agent's key, a key limited to some Spaces or a key without `knowledge:manage`, the console does not list Agents, Activity and Members, and does not offer to issue keys or to connect an agent: the engine would refuse those requests with `403`. The engine decides what a key may do; the console only leaves out what would fail.

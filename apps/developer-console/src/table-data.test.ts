@@ -16,6 +16,15 @@ test("parseDelimited: rows are cut or padded to the header's width; blank lines 
   assert.deepEqual(table.rows, [["1", "2"], ["4", ""]])
 })
 
+test("parseDelimited: empty fields keep their row, including the header, while blank lines are skipped", () => {
+  const table = parseDelimited("\r\n,\r\na,b\r\n\r\n,\r\nc,d\r\n", ",")
+  assert.deepEqual(table.header, ["", ""])
+  assert.deepEqual(table.rows, [["a", "b"], ["", ""], ["c", "d"]])
+  assert.equal(table.total, 3)
+  assert.deepEqual(parseDelimited("a\tb\n\t", "\t").rows, [["", ""]])
+  assert.deepEqual(parseDelimited('name\n""\n\nLee\n', ",").rows, [[""], ["Lee"]])
+})
+
 test("parseDelimited: past the row limit only the first rows are kept, and it says so", () => {
   const source = ["n", ...Array.from({ length: DELIMITED_MAX_ROWS + 5 }, (_, index) => String(index))].join("\n")
   const table = parseDelimited(source, ",")

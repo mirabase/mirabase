@@ -35,10 +35,13 @@ export function parseDelimited(source: string, delimiter: Delimiter): DelimitedT
   let row: string[] = []
   let cell = ""
   let quoted = false
-  const endRow = () => {
+  let rowStart = 0
+  const endRow = (end: number) => {
+    // Only skip a blank line. Delimiters and quotes can describe a row of empty fields.
+    if (end === rowStart) return
     row.push(cell)
+    rows.push(row)
     cell = ""
-    if (row.some((value) => value !== "")) rows.push(row)
     row = []
   }
   for (let index = 0; index < source.length; index += 1) {
@@ -54,11 +57,12 @@ export function parseDelimited(source: string, delimiter: Delimiter): DelimitedT
       row.push(cell)
       cell = ""
     } else if (char === "\n" || char === "\r") {
+      endRow(index)
       if (char === "\r" && source[index + 1] === "\n") index += 1
-      endRow()
+      rowStart = index + 1
     } else cell += char
   }
-  endRow()
+  endRow(source.length)
   const [header = [], ...body] = rows
   const width = Math.min(header.length, DELIMITED_MAX_COLUMNS)
   const kept = Math.min(DELIMITED_MAX_ROWS, Math.floor(DELIMITED_MAX_CELLS / Math.max(width, 1)))
