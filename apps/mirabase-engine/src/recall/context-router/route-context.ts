@@ -63,7 +63,7 @@ import { cachedFeedbackMultipliers, contextFeedbackWeightsEnabled } from "./feed
 import { contextPlannerMetrics, contextRerankMetrics } from "./metrics.js"
 import { MAX_HITS_PER_NEED, plannerCredential, type ContextNeedsPlan } from "./planner.js"
 import { plannerRule, runContextPlanner, type PlannerOutcome } from "./planner-run.js"
-import { entityCardSourcesHeld, routeEntities, skippedEntityRoute, type EntityRouteOutcome } from "./entity-route.js"
+import { entityCardSourcesHeld, routeEntities, skippedEntityRoute, type EntityCardSource, type EntityRouteOutcome } from "./entity-route.js"
 import { ENTITY_CARD, maskEntityCard } from "./entity-card-item.js"
 import type { ContextEntityRouteConfig } from "../../developer-api/knowledge-ontology-config.js"
 import { capPerEntry, knobsRerank, type RetrievalKnobs } from "../retrieval-profiles.js"
@@ -1248,6 +1248,7 @@ async function finishContextPack(input: {
   // Rehydrates once more after all side reads: after tables and the ledger this is the last authorization by content,
   // and paths are given only for entries still alive here.
   const authorized = await timePhase("context.rehydrate", () => rehydrateAuthorizedRecallCandidates(engine, refs, withSource))
+  const expectedPendingVersionIds = [...new Set(authorized.filter((hit) => hit.context?.pendingEdit === true).map((hit) => hit.version_id))]
   // Skills and agent profiles do not pass the selection recheck; the readable ones are added to the `explain` counts
   // here.
   explain?.authorized(authorized.map((hit) => hit.chunk_id))
@@ -1397,7 +1398,8 @@ async function finishContextPack(input: {
     return {
       plan: packPlan, packId: traceId, context,
       finalCheck: () => confirmStillAuthorized({
-        engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, plan: packPlan,
+        engine, auth, request, allowedSpaces, filter, authority, refs, context, fresh, memoryView, plan: packPlan,
+        boundary: { ...boundary, context: { ...input.selection, expectedPendingVersionIds } },
         entitySources: entitySourcesOf(context.items, entities),
       }),
       standingEntries: input.standingEntries,
@@ -1411,7 +1413,7 @@ async function finishContextPack(input: {
 }
 
 /** The entry versions behind the entity cards that are in the pack. */
-function entitySourcesOf(items: readonly RoutedItem[], entities: EntityRouteOutcome | undefined): readonly { readonly entry_id: string; readonly version_id: string }[] {
+function entitySourcesOf(items: readonly RoutedItem[], entities: EntityRouteOutcome | undefined): readonly EntityCardSource[] {
   if (entities === undefined) return []
   const packed = new Set(items.flatMap((item) => item[ENTITY_CARD]?.id ?? []))
   return entities.cards.flatMap((card) => {
@@ -1518,7 +1520,7 @@ async function confirmStillAuthorized(input: {
   readonly memoryView: MemoryViewInput | undefined
   readonly plan: ContextPlan
   /** The entry versions behind the entity cards in the pack (`entity-route.ts`); checked on their own. */
-  readonly entitySources?: readonly { readonly entry_id: string; readonly version_id: string }[]
+  readonly entitySources?: readonly EntityCardSource[]
 }): Promise<void> {
   const { engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, plan } = input
   const freshItems = context.items.filter((item) => item.freshness !== undefined)

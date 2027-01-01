@@ -93,9 +93,26 @@ describe("source partition", () => {
       ["c4", "files", "ent-named"], ["c5", "knowledge", "ent-task"], ["c6", "changes", "ent-change"],
     ])
     expect(result.items[2]).toMatchObject({ title: "report", text: "写报告" })
+    expect(result.items[2]?.flags).toBeUndefined()
     expect(JSON.stringify(result)).not.toContain("技能的正文")
     expect(result.items[3]?.change).toBeUndefined()
     expect(result.items[5]?.change).toEqual({ op: "update", at: "2026-11-06T00:00:00.000000Z" })
+  })
+
+  test.each(["compact", "json"] as const)("a skill description preserves the pending edit warning (%s)", (metering) => {
+    const skill = hit("release", "Private skill body", { source_type: "file" })
+    const result = assemble({
+      plan: plan({ metering, budgetTokens: 6_000 }),
+      hits: [{ ...skill, context: { ...skill.context!, staleSources: true, pendingEdit: true } }],
+      skills: new Map([[skill.chunk_id, { name: "release", description: "Publish on Friday" }]]),
+    })
+    expect(result.items).toMatchObject([{
+      selected_by: "skill_index", version_id: skill.version_id, text: "Publish on Friday", flags: [{ type: "stale" }],
+    }])
+    const rendered = metering === "compact" ? renderCompactContext(result) : bodyOf(result)
+    expect(rendered).toContain("stale")
+    expect(rendered).not.toContain(skill.text)
+    expect(countContextTokens(rendered)).toBeLessThanOrEqual(result.budget_tokens)
   })
 
   test("a named file's task passage that files cannot hold is offered to knowledge, not lost", () => {
@@ -233,6 +250,24 @@ describe("source partition", () => {
     expect(text).toContain(`older than [${String(current?.citation_id)}]`)
     expect(text).toContain("缓存过期时间为120秒。")
     expect(countContextTokens(text)).toBeLessThanOrEqual(500)
+  })
+
+  test("a budget-cut pointer preserves both an edit warning and a duplicate flag", () => {
+    const task = "What is the current cache TTL?"
+    const guide = hit("guide", "Cache configuration for nodes " + Array.from({ length: 200 }, (_, index) => index).join(","))
+    const result = assemble({
+      task, plan: plan({ task, metering: "compact", budgetTokens: 500 }),
+      fresh: ["old", "copy", "current"].map((id): FreshTextHit => ({
+        entryId: id, versionId: id, spaceId: "col-a", sourceType: "file", title: id,
+        text: `The cache TTL is ${id === "current" ? "120" : "60"} seconds.`, score: 1, ftsMatch: true, ftsStrong: true, freshness: "pending_index",
+      })),
+      hits: [{ ...guide, context: { ...guide.context!, staleSources: true } }],
+      duplicates: new Map([[guide.entry_id, { versionId: guide.version_id, duplicateOf: ["copy-guide"] }]]),
+    })
+    expect(result.items.find((item) => item.entry_id === guide.entry_id)).toMatchObject({
+      detail: "pointer", flags: [{ type: "stale" }, { type: "duplicate", duplicate_of: ["copy-guide"] }],
+    })
+    expect(countContextTokens(renderCompactContext(result))).toBeLessThanOrEqual(500)
   })
 
   test("a pointer added after deduplication cannot replace the newer source of an old value", () => {
@@ -499,6 +534,14 @@ describe("server-computed table aggregates", () => {
   const option = (rows = 20) => ({ hit: narrowedHits[0]!, full: full(rows), brief: BRIEF })
   const other = hit("doc", "10 月的渠道周报：新加坡销量见订单表。")
   const computedIn = (result: ReturnType<typeof assemble>) => result.items.filter((item) => item.text.startsWith("Computed by the server"))
+
+  test("an aggregate keeps the warning on a table edited since publication", () => {
+    const table = option()
+    const edited = { ...table.hit, context: { ...table.hit.context!, staleSources: true } }
+    const result = assemble({ hits: [edited], computedTables: [{ ...table, hit: edited }] })
+    expect(computedIn(result)[0]).toMatchObject({ flags: [{ type: "stale" }] })
+    expect(result.tokens_used).toBeLessThanOrEqual(result.budget_tokens)
+  })
 
   test("when it fits, the aggregate carries the matched rows, leads its source and cites the table's entry and version, and the table's own items are still given", () => {
     const result = assemble({ hits: [other, ...narrowedHits], computedTables: [option()] })

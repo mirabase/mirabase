@@ -13,6 +13,8 @@ export type ContextReadSelection = {
    */
   readonly documentRefs?: ReadonlySet<string>
   readonly entryIds?: readonly string[]
+  /** At delivery, check that the same published versions still have pending file edits. An empty list checks for new edits. */
+  readonly expectedPendingVersionIds?: readonly string[]
   readonly folderIds?: readonly string[]
   readonly asOf?: string
   /**

@@ -246,6 +246,34 @@ describe("card head source and directives per line", () => {
     spaceId, keywords: [keyword], at: Date.now(), ...(outside === undefined ? {} : { outside: new Set(outside) }),
   })
 
+  test("the warning covers the head and later lines, but only sources the card actually cites", () => {
+    const card = { ...twoSpaces, head_source: { entry_id: "ent-head", version_id: "ver-head" } }
+    const withEdit = (entry: string) => {
+      const item = renderCard(card, "current_value", ["amount"], new Map([[entry, { pendingEdit: true }]]))?.item
+      if (item === undefined) throw new Error("no card")
+      return maskEntityCard(item, [])
+    }
+    expect(withEdit("ent-head")?.flags).toEqual([{ type: "stale" }])
+    expect(withEdit("ent-entry-2")).toMatchObject({ entry_id: "ent-entry-1", flags: [{ type: "stale" }] })
+    expect(withEdit("ent-other")).not.toHaveProperty("flags")
+  })
+
+  test("a hidden edit cannot warn through a masked line; a visible edit still warns alongside other flags", () => {
+    const duplicate = { type: "duplicate" as const, duplicate_of: ["ent-copy"] }
+    const mask = (alsoFirst: boolean) => {
+      const edited = new Map([...sources].map(([id, source]) => [id, { ...source, pendingEdit: alsoFirst || id === "ent-entry-2" }]))
+      const item = renderCard(twoSpaces, "current_value", ["amount"], edited)?.item
+      if (item === undefined) throw new Error("no card")
+      expect(item.entry_id).toBe("ent-entry-1")
+      return maskEntityCard({ ...item, flags: [...(item.flags ?? []), duplicate] }, [forget("col-b", "王芳")])
+    }
+    const masked = mask(false)
+    expect(masked?.text).not.toContain("2027-06-30")
+    expect(masked?.flags).toEqual([duplicate])
+    expect(JSON.stringify(masked)).not.toContain("pendingEdit")
+    expect(mask(true)?.flags).toEqual(expect.arrayContaining([duplicate, { type: "stale" }]))
+  })
+
   test("a directive of one Space masks only the lines that come from that Space", () => {
     const item = renderCard(twoSpaces, "current_value", [], sources)?.item
     if (item === undefined) throw new Error("no card")

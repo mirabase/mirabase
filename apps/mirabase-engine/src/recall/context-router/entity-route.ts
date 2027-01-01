@@ -13,7 +13,7 @@ import type { RoutedItem } from "./assemble.js"
 import { ENTITY_CARD, type EntityCardLine } from "./entity-card-item.js"
 import { contextEntityMetrics } from "./metrics.js"
 import { questionKind, wantedPredicates, type QuestionKind } from "./question-kind.js"
-import { replacedTextSql } from "../../db/replaced-text-sql.js"
+import { pendingFileEditSql, replacedTextSql } from "../../db/replaced-text-sql.js"
 
 /**
  * The entity route of the Context Compiler (ontology design P0b, section 11). When the planner names
@@ -53,13 +53,19 @@ export const ENTITY_SKIP_REASONS = [
 ] as const
 export type EntitySkipReason = (typeof ENTITY_SKIP_REASONS)[number]
 
+export type EntityCardSource = {
+  readonly entry_id: string
+  readonly version_id: string
+  readonly pendingEdit?: boolean
+}
+
 /**
  * One prepared card: the item, and the entry versions its head and lines come from (for the final check). The item
  * carries the typed entity only in process (`ENTITY_CARD`): no typed id leaves the process in P0b.
  */
 export type EntityCardOption = {
   readonly item: RoutedItem
-  readonly sources: readonly { readonly entry_id: string; readonly version_id: string }[]
+  readonly sources: readonly EntityCardSource[]
 }
 
 export type EntityRouteOutcome = {
@@ -158,7 +164,7 @@ export async function routeEntities(input: EntityRouteInput): Promise<EntityRout
   }
 }
 
-type Source = { readonly path?: string; readonly space_id?: string }
+type Source = { readonly path?: string; readonly space_id?: string; readonly pendingEdit?: boolean }
 
 type BuiltCards = {
   readonly cards: readonly EntityCardOption[]
@@ -228,8 +234,8 @@ async function readCards(
     ...claimsOf(card, kind).map((claim) => claim.source.entry_id),
   ]))]
   const paths = await readEntryPaths(tx, viewer.tenant, entryIds)
-  const spaces = await entrySpaces(tx, viewer.tenant, entryIds)
-  const sources = new Map(entryIds.map((id): [string, Source] => [id, { ...optional("path", paths.get(id)?.path), ...optional("space_id", spaces.get(id)) }]))
+  const entries = await entrySources(tx, viewer.tenant, entryIds)
+  const sources = new Map(entryIds.map((id): [string, Source] => [id, { ...optional("path", paths.get(id)?.path), ...entries.get(id) }]))
   const wanted = wantedPredicates(input.task)
   const options = cards.flatMap((card) => {
     const option = renderCard(card, kind, wanted, sources, { ambiguous: ambiguousCards.has(card.id), partial: partialCards.has(card.id) })
@@ -243,12 +249,14 @@ function optional<K extends string>(key: K, value: string | undefined): Partial<
   return value === undefined ? {} : ({ [key]: value } as Partial<Record<K, string>>)
 }
 
-async function entrySpaces(db: Queryable, tenant: string, ids: readonly string[]): Promise<ReadonlyMap<string, string>> {
+async function entrySources(db: Queryable, tenant: string, ids: readonly string[]): Promise<ReadonlyMap<string, Source>> {
   if (ids.length === 0) return new Map()
-  const rows = await db.query<{ readonly id: string; readonly collection_id: string }>(
-    "SELECT id, collection_id FROM entries WHERE tenant = $1 AND id = ANY($2::text[])", [tenant, [...ids]],
+  const rows = await db.query<{ readonly id: string; readonly collection_id: string; readonly pending_edit: boolean }>(
+    `SELECT en.id, en.collection_id, ${pendingFileEditSql("en", "v")} AS pending_edit
+       FROM entries en JOIN versions v ON v.entry_id = en.id AND v.id = en.current_version_id
+      WHERE en.tenant = $1 AND en.id = ANY($2::text[])`, [tenant, [...ids]],
   )
-  return new Map(rows.rows.map((row) => [row.id, row.collection_id]))
+  return new Map(rows.rows.map((row) => [row.id, { space_id: row.collection_id, pendingEdit: row.pending_edit }]))
 }
 
 /** The groups a card shows for this question, the asked-for predicates first. */
@@ -334,12 +342,15 @@ export function renderCard(
       ...(kind === "history" ? (group.history ?? []).map((claim) => ({ claim, prefix: "" })) : []),
     ]
     for (const { claim, prefix } of shown) {
-      const plain = claimLine(claim, sources.get(claim.source.entry_id))
+      const source = sources.get(claim.source.entry_id)
+      const plain = claimLine(claim, source)
       const line = prefix === "" ? plain : `${prefix}${plain.slice(2)}`
       if (countContextTokens([...lines, line].join("\n")) > CARD_MAX_TOKENS) break
       lines.push(line)
-      const space = sources.get(claim.source.entry_id)?.space_id
-      parts.push({ text: line, entry_id: claim.source.entry_id, ...(space === undefined ? {} : { space_id: space }) })
+      parts.push({
+        text: line, entry_id: claim.source.entry_id, ...optional("space_id", source?.space_id),
+        ...(source?.pendingEdit === true ? { pendingEdit: true } : {}),
+      })
       used.push(claim)
     }
   }
@@ -349,7 +360,7 @@ export function renderCard(
   const firstSource = sources.get(first.source.entry_id)
   // Without a head source (no current version read) the head counts as coming from the first line's entry.
   const headEntry = card.head_source?.entry_id ?? first.source.entry_id
-  const headSpace = sources.get(headEntry)?.space_id
+  const headSource = sources.get(headEntry)
   const item: RoutedItem = {
     entry_id: first.source.entry_id,
     version_id: first.source.version_id,
@@ -362,7 +373,10 @@ export function renderCard(
     selected_by: "knowledge_entity",
     [ENTITY_CARD]: {
       id: card.id, kind: card.kind, name: card.name, verified,
-      head: { text: head, entry_id: headEntry, ...(headSpace === undefined ? {} : { space_id: headSpace }) },
+      head: {
+        text: head, entry_id: headEntry, ...optional("space_id", headSource?.space_id),
+        ...(card.head_source !== undefined && headSource?.pendingEdit === true ? { pendingEdit: true } : {}),
+      },
       lines: parts,
     },
   }
@@ -372,32 +386,38 @@ export function renderCard(
     const key = `${source.entry_id}\u0000${source.version_id}`
     if (seen.has(key)) return []
     seen.add(key)
-    return [{ entry_id: source.entry_id, version_id: source.version_id }]
+    return [{
+      entry_id: source.entry_id, version_id: source.version_id,
+      ...(sources.get(source.entry_id)?.pendingEdit === true ? { pendingEdit: true } : {}),
+    }]
   })
   return { item, sources: cited }
 }
 
 /**
  * The final check of entity items: every entry version a card line comes from is still readable by the caller, in the
- * Spaces of this request, and still the entry's current version. False when one is not: the caller reports changed
- * evidence, as for passages.
+ * Spaces of this request, and still the current version with the same pending edit status as at packing.
  */
 export async function entityCardSourcesHeld(
   db: Pick<Db, "transaction">, auth: AuthContext, allowedSpaces: readonly string[],
-  sources: readonly { readonly entry_id: string; readonly version_id: string }[],
+  sources: readonly EntityCardSource[],
 ): Promise<boolean> {
   if (sources.length === 0) return true
   const ids = [...new Set(sources.map((source) => source.entry_id))]
   const current = await db.transaction(async (tx) => {
     const params: unknown[] = [auth.tenant_id, ids]
     const readable = entryScopeWithin(auth, allowedSpaces).sql(params, "e")
-    const rows = await tx.query<{ readonly id: string; readonly current_version_id: string | null }>(
-      `SELECT e.id, e.current_version_id FROM entries e
+    const rows = await tx.query<{ readonly id: string; readonly current_version_id: string; readonly pending_edit: boolean }>(
+      `SELECT e.id, e.current_version_id, ${pendingFileEditSql("e", "v")} AS pending_edit
+         FROM entries e JOIN versions v ON v.entry_id = e.id AND v.id = e.current_version_id
         WHERE e.tenant = $1 AND e.id = ANY($2::text[]) AND e.deleted = FALSE AND e.deletion_mode IS DISTINCT FROM 'purge'
           AND e.memory_exclude = FALSE AND e.superseded_by IS NULL AND NOT ${replacedTextSql("e")} AND ${readable}`,
       params,
     )
-    return new Map(rows.rows.map((row) => [row.id, row.current_version_id]))
+    return new Map(rows.rows.map((row) => [row.id, row]))
   })
-  return sources.every((source) => current.get(source.entry_id) === source.version_id)
+  return sources.every((source) => {
+    const row = current.get(source.entry_id)
+    return row?.current_version_id === source.version_id && row.pending_edit === (source.pendingEdit === true)
+  })
 }

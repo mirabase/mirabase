@@ -26,6 +26,8 @@ export type ContextSource = {
   readonly memoryScope?: string | null
   readonly sources?: readonly { entry_id: string; version_id: string }[]
   readonly staleSources?: boolean
+  /** A newer file write replaced the bytes of this passage. Do not attach the old distilled assertion. */
+  readonly pendingEdit?: true
   readonly grantId: string | null
 }
 

@@ -219,6 +219,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- Context packs flag passages, skill descriptions and entity cards as `stale` while a change to the cited file
+  is indexing, including edits accepted during packing. The older passage also omits its attached memory so
+  an agent reading only that field cannot mistake the old date for the current decision (#668).
 
 ### Security
 

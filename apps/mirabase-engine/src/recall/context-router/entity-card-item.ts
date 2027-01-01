@@ -13,6 +13,8 @@ export type EntityCardLine = {
   readonly text: string
   readonly entry_id: string
   readonly space_id?: string
+  /** In-process only. A masked line must not reveal an edit to its source. */
+  readonly pendingEdit?: true
 }
 
 export type EntityCardParts = {
@@ -26,7 +28,12 @@ export type EntityCardParts = {
   readonly lines: readonly EntityCardLine[]
 }
 
-type CardItem = { readonly text: string; readonly title?: string; readonly [ENTITY_CARD]?: EntityCardParts }
+type CardItem = {
+  readonly text: string
+  readonly title?: string
+  readonly flags?: readonly { readonly type: string }[]
+  readonly [ENTITY_CARD]?: EntityCardParts
+}
 
 /** The directives that apply to text from `entry_id` in `space_id`: those of that Space that reach the entry. */
 function directivesFor(directives: readonly Directive[], line: EntityCardLine): readonly Directive[] {
@@ -42,15 +49,21 @@ function directivesFor(directives: readonly Directive[], line: EntityCardLine): 
  */
 export function maskEntityCard<T extends CardItem>(item: T, directives: readonly Directive[]): T | undefined {
   const parts = item[ENTITY_CARD]
-  if (parts === undefined || directives.length === 0) return item
+  if (parts === undefined) return item
   if (maskByDirectives(parts.head.text, directivesFor(directives, parts.head), undefined) !== parts.head.text) return undefined
   let changed = false
-  const lines = parts.lines.map((line) => {
+  const lines: readonly EntityCardLine[] = directives.length === 0 ? parts.lines : parts.lines.map((line) => {
     const text = maskByDirectives(line.text, directivesFor(directives, line), undefined)
     if (text === line.text) return line
     changed = true
-    return { ...line, text }
+    const { pendingEdit: _hidden, ...source } = line
+    return { ...source, text }
   })
-  if (!changed) return item
-  return { ...item, text: [parts.head.text, ...lines.map((line) => line.text)].join("\n"), [ENTITY_CARD]: { ...parts, lines } }
+  const visible = changed ? {
+    ...item, text: [parts.head.text, ...lines.map((line) => line.text)].join("\n"), [ENTITY_CARD]: { ...parts, lines },
+  } : item
+  // Add the flag after masking and before metering. Unrelated flags belong to the item either way.
+  const pendingEdit = parts.head.pendingEdit === true || lines.some((line) => line.pendingEdit === true)
+  if (!pendingEdit || item.flags?.some((flag) => flag.type === "stale") === true) return visible
+  return { ...visible, flags: [...(item.flags ?? []), { type: "stale" }] }
 }

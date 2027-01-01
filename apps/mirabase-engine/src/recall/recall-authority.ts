@@ -18,7 +18,7 @@ import { contextChunkSource, contextScopeSql, contextVersionSql, historicalConte
 import type { ContextSource } from "./context-pack.js"
 import { chunkPreviewSql, type PreviewLimit } from "./preview-limits.js"
 import { CONTEXT_NOTE_PREDICATE, contextNoteParentSql } from "./context-parent.js"
-import { replacedTextSql } from "../db/replaced-text-sql.js"
+import { pendingFileEditSql, replacedTextSql } from "../db/replaced-text-sql.js"
 
 type AuthoritativeChunk = Omit<ChunkHit, "score" | "projection" | "ftsMatch" | "ftsStrong" | "belowFloor" | "recent" | "sourceQuotes">
 
@@ -323,9 +323,16 @@ async function queryDurableChunks(
   })
   const versionPredicate = contextSelection === undefined ? "c.version_id = en.current_version_id" : contextVersionSql(contextSelection, params)
   const notReplaced = notReplacedSql(contextSelection, params)
+  // Historical reads do not describe later edits.
+  const historical = historicalContext(contextSelection) || contextSelection?.strictAsOf !== undefined
+  const pendingEdit = historical ? "FALSE" : pendingFileEditSql("en", "v")
+  // Recheck the warning in the same read as access and version, without loading the source text again.
+  const expectedPending = contextSelection?.expectedPendingVersionIds
+  const editCheck = expectedPending === undefined || historical ? ""
+    : `AND (${pendingEdit} IS TRUE) = (v.id = ANY($${params.push(expectedPending)}::text[]))`
   const chunkSource = contextSelection === undefined ? "chunks" : contextChunkSource(chunkIds, chunkIdsParam, params, contextSelection.documentRefs)
   const preview = chunkPreviewSql(params, previewLimits)
-  // Text and metadata are sent once per document; the window is computed after all access predicates of the same SQL.
+  // Text, metadata and source warnings are computed once per document; the window is computed after all access predicates of the same SQL.
   const contextColumns = contextSelection?.includeSource !== true ? "" : `
     note_parent.id AS context_note_of,
     CASE WHEN en.current_version_id = v.id THEN en.summary END AS context_summary,
@@ -335,7 +342,10 @@ async function queryDurableChunks(
       ...(agentGrantId === undefined ? {} : { grantId: agentGrantId }),
       ...(durableFilter.libraries === undefined ? {} : { spaceIds: durableFilter.libraries.ids }), mode: spaceMode,
     })} AS context_sources,
-    ${staleGeneratedSourcesSql("v.id")} AS context_stale_sources,
+    CASE WHEN row_number() OVER (PARTITION BY d.id ORDER BY c.id) = 1
+      THEN ${staleGeneratedSourcesSql("v.id")} ELSE FALSE END AS context_stale_sources,
+    CASE WHEN row_number() OVER (PARTITION BY d.id ORDER BY c.id) = 1
+      THEN ${pendingEdit} ELSE FALSE END AS context_pending_edit,
     en.memory_kind AS context_memory_kind, en.memory_scope AS context_memory_scope,
     en.memory_pinned AS context_memory_pinned,
     (en.memory_scope = 'project' AND en.memory_kind = 'decision' AND en.created_at >= now() - interval '7 days') AS context_recent_decision,
@@ -449,6 +459,7 @@ async function queryDurableChunks(
         AND ${contextPredicate}
         ${contextSelection === undefined ? "" : `AND (NOT COALESCE(${CONTEXT_NOTE_PREDICATE}, FALSE) OR note_parent.id IS NOT NULL)`}
         AND ${versionPredicate} AND ${notReplaced}
+        ${editCheck}
         ${preview}
         AND v.status = 'published' AND v.index_state = 'indexed'`,
     params,
@@ -459,7 +470,8 @@ async function queryDurableChunks(
       content: row.context_content, meta: row.context_meta,
       currentVersionId: row.context_current_version_id ?? null, supersededBy: row.context_superseded_by ?? null,
       canonicalUrl: row.context_canonical_url ?? null, folderIds: row.context_folder_ids ?? [], grantId: row.context_grant_id ?? null,
-      sources: row.context_sources ?? [], staleSources: row.context_stale_sources ?? false,
+      sources: row.context_sources ?? [], staleSources: row.context_stale_sources === true || row.context_pending_edit === true,
+      ...(row.context_pending_edit === true ? { pendingEdit: true } : {}),
       memoryKind: row.context_memory_kind ?? null, memoryScope: row.context_memory_scope ?? null,
       memoryPinned: row.context_memory_pinned ?? false, recentDecision: row.context_recent_decision ?? false,
       ...(row.context_note_of == null ? {} : { noteOf: { entry_id: row.context_note_of } }),
@@ -493,6 +505,7 @@ type AuthoritativeRow = Omit<AuthoritativeChunk, "locator" | "evidence" | "event
   readonly context_summary?: string | null
   readonly context_sources?: GeneratedSource[]
   readonly context_stale_sources?: boolean
+  readonly context_pending_edit?: boolean
   readonly context_memory_kind?: "preference" | "decision" | "progress" | null
   readonly context_memory_scope?: string | null
   readonly context_memory_pinned?: boolean
