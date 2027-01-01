@@ -28,8 +28,8 @@ import { deleteUnreferencedObservations, observationIdSql, PROVENANCE_OBSERVATIO
  * Where the quote is (core migration `x6-lineage`, architecture review 2026-12-11 X6): the quote text lives in
  * `observations` (one row per tenant, entry and quote hash), and a row names it (`observation_id`), the document its
  * byte range is in (`document_hash`, the content hash of that document's lineage artifact) and how the range was found
- * (`span_method`: `window` inside the distillation window the quote came from, `first_match` the first occurrence in
- * the document; NULL while the quote is not located). `facts.sources` still carries the quote as well, as a compatibility copy (phase C stops
+ * (`span_method`: `window` inside the distillation window the quote came from, `first_match` for a unique match in
+ * the document, NULL for a missing or ambiguous location). `facts.sources` still carries the quote as well, as a compatibility copy (phase C stops
  * that). Rows written before the migration, or by an older engine during a rolling upgrade, have NULL there and read as
  * before: the latest document of the version, the quote from `facts.sources`; `provenance-reconcile` fills them in.
  *
@@ -282,17 +282,26 @@ export async function narrowReanchoredWindows(
 }
 
 /**
+ * Only a unique hit within the searched text can supply a location. Return the one-based
+ * position, 0 for absent or -1 for ambiguous. Start one character past the first hit to catch overlapping matches.
+ * OFFSET 0 keeps PostgreSQL from repeating the search for each use of the position in the update.
+ */
+function quotePositionSql(text: string, quote: string): string {
+  return `(SELECT CASE WHEN pos > 0 AND strpos(substr(${text}, pos + 1), ${quote}) > 0 THEN -1 ELSE pos END
+             FROM (SELECT strpos(${text}, ${quote}) AS pos OFFSET 0) AS hit)`
+}
+
+/**
  * Completes the rows `syncFactProvenance` just wrote (X6 A4), in one statement:
  * - every quote they cite gets its observation (`observations`, `ON CONFLICT DO NOTHING`: the claim kernel may have
  *   written it already), and the row names it;
  * - the row records the document of its byte range and how the range was found; a quote with an anchor is looked up
- *   inside its window first. An absent or ambiguous match leaves the initial lookup unverified.
+ *   inside its window first. Without a unique location a repeated quote keeps its evidence but no byte range.
  *
  * Rows already `retired` are left as they are. Rows of an entry being purged have no observation written.
  *
  * `onlyUnanchored` (the reconcile command, `ops/provenance-reconcile-cli.ts`) limits the update to rows that have no
- * observation or no document hash yet: rows written before X6. Their byte range was found by first occurrence, which
- * is what they are labelled; rows anchored since keep their label.
+ * observation or no document hash yet: rows written before X6. Rows anchored since keep their label.
  */
 export async function anchorFactProvenance(
   db: Queryable,
@@ -331,14 +340,12 @@ export async function anchorFactProvenance(
        SELECT p.memory_id, p.entry_id, p.quote_hash, d.content, d.document_hash,
               q.quote IS NOT NULL AS quoted,
               e.deletion_mode IS NOT DISTINCT FROM 'purge' AS purged,
-              -- Only a unique hit in the final window can be reused as a verified position.
-              -- Start one character after the first hit to catch overlapping copies.
-              CASE WHEN w.quote IS NOT NULL THEN (
-                SELECT pos FROM (
-                  SELECT strpos(substr(d.content, w.start_at + 1, w.end_at - w.start_at), w.quote) AS pos OFFSET 0
-                ) hit
-                WHERE pos > 0 AND strpos(substr(d.content, w.start_at + pos + 1, w.end_at - w.start_at - pos), w.quote) = 0
-              ) END AS in_window,
+              COALESCE(
+                CASE WHEN w.quote IS NOT NULL THEN
+                  NULLIF(${quotePositionSql("substr(d.content, w.start_at + 1, w.end_at - w.start_at)", "w.quote")}, 0) END,
+                CASE WHEN p.byte_start IS NOT NULL AND q.quote IS NOT NULL
+                          AND ${quotePositionSql("d.content", "q.quote")} < 0 THEN -1 END
+              ) AS in_window,
               w.start_at, w.quote AS window_quote
          FROM memory_provenance p
          JOIN entries e ON e.tenant = p.tenant AND e.id = p.entry_id
@@ -353,17 +360,18 @@ export async function anchorFactProvenance(
         WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = ANY($2::text[]) AND p.origin = 'source'
           AND p.state <> 'retired'${options.keepWindows ? ` AND NOT (${SOURCE_WINDOW})` : ""}${options.onlyUnanchored === true ? `
           AND (p.observation_id IS NULL OR p.document_hash IS NULL)` : ""}
+        OFFSET 0
      )
      UPDATE memory_provenance p
         SET observation_id = CASE WHEN l.quoted AND NOT l.purged
                                   THEN ${observationIdSql("p.tenant", "p.entry_id", "p.quote_hash")} ELSE p.observation_id END,
             document_hash = CASE WHEN l.content IS NULL THEN p.document_hash ELSE l.document_hash END,
-            byte_start = CASE WHEN l.in_window > 0
+            byte_start = CASE WHEN l.in_window < 0 THEN NULL WHEN l.in_window > 0
                               THEN octet_length(left(l.content, l.start_at + l.in_window - 1)) ELSE p.byte_start END,
-            byte_end = CASE WHEN l.in_window > 0
+            byte_end = CASE WHEN l.in_window < 0 THEN NULL WHEN l.in_window > 0
                             THEN octet_length(left(l.content, l.start_at + l.in_window - 1)) + octet_length(l.window_quote)
                             ELSE p.byte_end END,
-            span_method = CASE WHEN l.in_window > 0 THEN 'window'
+            span_method = CASE WHEN l.in_window < 0 THEN NULL WHEN l.in_window > 0 THEN 'window'
                                WHEN p.byte_start IS NOT NULL THEN 'first_match' END
        FROM located l
       WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = l.memory_id
@@ -482,7 +490,7 @@ export function displacedQuoteSql(fact: string, entry: string): string {
  *
  * Look up the quote from `facts.sources` (the merged-in fact for an inherited row) or its observation. Both
  * represent the same quote hash. Check a window's old byte range against its exact document before falling back
- * to the first match. An unchanged prefix or suffix can prove which occurrence survived:
+ * to a unique match. An unchanged prefix or suffix can prove which occurrence survived:
  * - Even with one hit, carry the window when the unchanged part covers it, including across successive edits.
  * - If all hits are in an unchanged part before or after the window, they are different copies.
  *   Keep the stale window even if both copies disappear. Only reuse it when its own occurrence returns.
@@ -493,13 +501,13 @@ export async function reanchorEntryProvenance(
   input: { readonly entryId: string; readonly versionId: string; readonly unchangedFrom: string | undefined },
 ): Promise<void> {
   if (input.unchangedFrom !== undefined) {
-    // A quick revert matches the last extraction, but an intermediate publish can have shifted its windows.
-    // Carry the other rows as usual. Recheck windows against their own versions if any moved in the meantime.
+    // The reverted text matches the last extraction. An intermediate publication can have shifted
+    // a window or changed which quotes were unique. Recheck the facts if they have moved since then.
     const moved = await db.query(
       `WITH moved AS (
          SELECT 1 FROM memory_provenance
           WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}
-            AND span_method = 'window' AND version_id IS DISTINCT FROM $4 LIMIT 1
+            AND memory_kind = 'fact' AND version_id IS DISTINCT FROM $4 LIMIT 1
        ), carried AS (
          UPDATE memory_provenance
             SET version_id = $3,
@@ -507,7 +515,7 @@ export async function reanchorEntryProvenance(
                 state_changed_at = CASE WHEN state = 'live' THEN state_changed_at ELSE now() END,
                 state = 'live'
           WHERE tenant = $1 AND entry_id = $2 AND state IN ${SUPPORTING}
-            AND (span_method IS DISTINCT FROM 'window' OR NOT EXISTS (SELECT 1 FROM moved))
+            AND (memory_kind <> 'fact' OR NOT EXISTS (SELECT 1 FROM moved))
        )
        SELECT 1 FROM moved`,
       [tenant, input.entryId, input.versionId, input.unchangedFrom],
@@ -540,18 +548,17 @@ export async function reanchorEntryProvenance(
          LEFT JOIN quoted q ON q.memory_id = p.memory_id AND q.quote_hash = p.quote_hash
          LEFT JOIN observations o ON o.tenant = p.tenant AND o.id = p.observation_id
         WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
-          AND (NOT $4 OR p.span_method = 'window')
      ), located AS MATERIALIZED (
        SELECT s.*, octet_length(s.quote) AS width, NULLIF(position(s.quote IN doc.body), 0) - 1 AS pos
          FROM sources s LEFT JOIN doc ON TRUE
      ), checked AS MATERIALIZED (
-       SELECT l.memory_id, l.quote_hash, l.pos, l.width,
+       SELECT l.memory_id, l.quote_hash, l.pos, l.width, hits.repeated,
               CASE WHEN prev.body IS NULL THEN
                      CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced' END
                    -- Check for the other copy first. At a file edge the suffix or prefix can be just the quote.
                    WHEN (position(l.quote IN substr(prev.body, 1, l.byte_start)) > 0
                       OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0)
-                    AND (l.pos IS NULL OR CASE WHEN position(l.quote IN substr(doc.body, l.pos + 2)) = 0 THEN
+                    AND (l.pos IS NULL OR CASE WHEN NOT hits.repeated THEN
                       starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
                                   ${lineText("substr(doc.body, 1, l.pos + l.width)")})
                       OR starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
@@ -578,6 +585,11 @@ export async function reanchorEntryProvenance(
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped,
               l.byte_start + wrapped.pad AS enclosed
          FROM located l LEFT JOIN doc ON TRUE
+         -- A second hit can overlap the first. The byte offset is zero-based.
+         CROSS JOIN LATERAL (
+           SELECT position(l.quote IN substr(doc.body, l.pos + 2)) > 0 AS repeated
+           OFFSET 0
+         ) hits
          LEFT JOIN LATERAL (
            SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
              FROM documents d
@@ -586,7 +598,7 @@ export async function reanchorEntryProvenance(
               -- if the quote occurred exactly once in the previous version. Look one byte
               -- past its start for overlapping matches. Only pay for this when a copy appears.
               AND (l.anchored OR (l.first_match AND l.pos IS NOT NULL
-                   AND position(l.quote IN substr(doc.body, l.pos + 2)) > 0
+                   AND hits.repeated
                    AND position(l.quote IN convert_to(d.content, 'UTF8')) = l.byte_start + 1
                    AND position(l.quote IN substr(convert_to(d.content, 'UTF8'), l.byte_start + 2)) = 0
                    AND (l.version_id = l.written_version_id OR ${matchesWrittenSource})))
@@ -607,13 +619,16 @@ export async function reanchorEntryProvenance(
          LEFT JOIN LATERAL (
            SELECT position(prev.body IN doc.body) - 1 AS pad
             WHERE l.pos IS NOT NULL AND octet_length(doc.body) > octet_length(prev.body)
-              AND position(l.quote IN substr(doc.body, l.pos + 2)) > 0
+              AND hits.repeated
             OFFSET 0
          ) wrapped ON TRUE
      ), target AS (
+       -- A hit can support the quote without identifying a particular passage.
        SELECT memory_id, quote_hash, width, anchor,
+              pos IS NOT NULL AND anchor IS DISTINCT FROM 'displaced' AS present,
               CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted
-                          WHEN 'contained' THEN unwrapped WHEN 'wrapped' THEN enclosed ELSE pos END AS start_at
+                          WHEN 'contained' THEN unwrapped WHEN 'wrapped' THEN enclosed
+                          ELSE CASE WHEN NOT repeated THEN pos END END AS start_at
          FROM checked
      )
      UPDATE memory_provenance p
@@ -622,9 +637,9 @@ export async function reanchorEntryProvenance(
             byte_start = CASE WHEN t.anchor = 'displaced' THEN p.byte_start ELSE t.start_at END,
             byte_end = CASE WHEN t.anchor = 'displaced' THEN p.byte_end ELSE t.start_at + t.width END,
             span_method = CASE WHEN t.anchor IS NOT NULL THEN 'window' WHEN t.start_at IS NOT NULL THEN 'first_match' END,
-            state = CASE WHEN t.start_at IS NOT NULL THEN 'live' ELSE 'stale' END,
-            reason = CASE WHEN t.start_at IS NOT NULL THEN 'reanchored' ELSE 'version_switched' END,
-            state_changed_at = CASE WHEN p.state = (CASE WHEN t.start_at IS NOT NULL THEN 'live' ELSE 'stale' END)
+            state = CASE WHEN t.present THEN 'live' ELSE 'stale' END,
+            reason = CASE WHEN t.present THEN 'reanchored' ELSE 'version_switched' END,
+            state_changed_at = CASE WHEN p.state = (CASE WHEN t.present THEN 'live' ELSE 'stale' END)
                                     THEN p.state_changed_at ELSE now() END
        FROM target t
       WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}

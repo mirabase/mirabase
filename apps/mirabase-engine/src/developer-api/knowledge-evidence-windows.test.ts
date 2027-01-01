@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { MASKED_SENTENCE } from "../recall/directive-masking.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, statementsOf } from "../testing/round-trips.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
-import { FILE_ENV } from "./file-test-support.js"
+import { FILE_ENV, fileClient } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
 // The windows of text around a quote (`GET /v2/knowledge/items/{id}?view=evidence`, `mira.knowledge.get`):
@@ -34,7 +34,7 @@ const LATER = `${String(YEAR)}-01-05T09:00:00Z`
 /** Quotes that become facts when a document contains them. None of the surviving statements names a salary. */
 const QUOTES = [
   "Bob's salary is 100k", "Bob joined in May", "Carol joined in June", "Dave joined in July", "The anchor value is 4417",
-  "Erin joined in August",
+  "Erin joined in August", "Plan A, Plan A",
 ] as const
 
 const distiller: FactExtractor = {
@@ -128,6 +128,44 @@ async function forgetSalary(at: Opened): Promise<void> {
   expect(response.status, await response.clone().text()).toBe(202)
   await processUntilIdle(at.fixture.engine)
 }
+
+test("a repeated quote without a verified window keeps its evidence without pointing at the first hit", async () => {
+  const at = await open()
+  const quote = "Plan A, Plan A"
+  const unique = "Carol joined in June"
+  const path = "/plan.md"
+  // The two matches overlap. Searching from the end of the first match misses the second.
+  const text = `# Archived 📝\n\nPlan A, Plan A, Plan A.\n\n${unique}.`
+  const entry = await write(at, path, text)
+  const check = async (body: string) => {
+    const row = await evidenceOf(at, quote)
+    expect(row).toMatchObject({ entry_id: entry, quote, stale: false })
+    for (const field of ["char_start", "char_end", "window_before", "window_after"]) expect.soft(row).not.toHaveProperty(field)
+    const reply = await mcpEvidence(at, quote)
+    expect(reply).toContain(quote)
+    expect.soft(reply).not.toContain("Archived")
+    const start = [...body.slice(0, body.indexOf(unique))].length
+    expect(await evidenceOf(at, unique)).toMatchObject({ quote: unique, char_start: start, char_end: start + unique.length })
+    return row.version_id
+  }
+  const publish = async (body: string) => {
+    const edit = await fileClient(at.app, () => at.admin.token).write(path, body)
+    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+    return edit.version_id
+  }
+  const before = await check(text)
+  const edited = "进展 ✅\n\n" + text
+  const version = await publish(edited)
+  expect(version).not.toBe(before)
+  expect(await check(edited)).toBe(version)
+
+  // Swap which quote is unique, then revert before extraction advances the ledger.
+  const interim = await publish(`# Draft\n${quote}.\n${unique}.\n${unique}.\nEnd.`)
+  expect(await evidenceOf(at, quote)).toMatchObject({ version_id: interim, char_start: 8, char_end: 8 + quote.length })
+  expect(await evidenceOf(at, unique)).not.toHaveProperty("char_start")
+  const restored = await publish(text)
+  expect(await check(text)).toBe(restored)
+})
 
 describe("forget requests mask evidence windows", () => {
   test("the sentence a user asked to forget is not handed back next to a fact that survived; undoing the request brings it back", async () => {

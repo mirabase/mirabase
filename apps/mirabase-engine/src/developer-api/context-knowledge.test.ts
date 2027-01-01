@@ -114,7 +114,7 @@ async function decisionReader(at: Opened) {
 }
 
 describe("knowledge items in the context pack", () => {
-  test.each(["both", "different heading", "partial heading"])("a first match stays unverified after a progress edit (%s)", async (source) => {
+  test.each(["both", "different heading", "partial heading"])("a repeated quote stays unlocated after a progress edit (%s)", async (source) => {
     const at = await open(ON)
     const path = "/decisions/plan.md"
     const quote = "Releases ship on 2026-10-03"
@@ -129,9 +129,9 @@ describe("knowledge items in the context pack", () => {
     const copy = await client.write(path, "Progress.\n" + remaining + approved)
     while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     const { rows } = await at.fixture.admin.query(
-      "SELECT version_id, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+      "SELECT version_id, state, span_method, byte_start, byte_end FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
     )
-    expect(rows).toEqual([{ version_id: copy.version_id, span_method: "first_match" }])
+    expect(rows).toEqual([{ version_id: copy.version_id, state: "live", span_method: null, byte_start: null, byte_end: null }])
   })
 
   test.each([
@@ -404,9 +404,10 @@ describe("knowledge items in the context pack", () => {
     const donor = await write(at, "/private/original.md", text)
     const copy = await write(at, path, text)
     const positions = await at.fixture.admin.query(
-      "SELECT span_method FROM memory_provenance WHERE entry_id = ANY($1::text[]) AND memory_kind = 'fact'", [[donor, copy]],
+      "SELECT state, span_method, byte_start, byte_end FROM memory_provenance WHERE entry_id = ANY($1::text[]) AND memory_kind = 'fact'", [[donor, copy]],
     )
-    expect.soft(positions.rows).toEqual([{ span_method: "first_match" }, { span_method: "first_match" }])
+    const unlocated = { state: "live", span_method: null, byte_start: null, byte_end: null }
+    expect.soft(positions.rows).toEqual([unlocated, unlocated])
 
     const read = await decisionReader(at)
     await fileClient(at.app, () => at.admin.token).write(path, text.replace(quote, "Releases ship on 2026-10-07"))
@@ -424,15 +425,18 @@ describe("knowledge items in the context pack", () => {
     const donor = "/private/original.md"
     const recipient = "/decisions/copy.md"
     const positions = async (id: string) => (await at.fixture.admin.query(
-      `SELECT span_method, byte_start FROM memory_provenance
+      `SELECT span_method, byte_start, byte_end FROM memory_provenance
         WHERE entry_id = $1 AND memory_kind = 'fact' ORDER BY byte_start`, [id],
     )).rows
-    const last = (q: string) => ({ span_method: "window", byte_start: Buffer.byteLength(both.slice(0, both.lastIndexOf(q))) })
+    const last = (q: string) => {
+      const start = Buffer.byteLength(both.slice(0, both.lastIndexOf(q)))
+      return { span_method: "window", byte_start: start, byte_end: start + Buffer.byteLength(q) }
+    }
     // The donor started with two dates. Only the cache decision has a verified position.
     await write(at, donor, plan(date, "Old cache policy"))
     const original = await write(at, donor, both)
     expect(await positions(original)).toEqual([
-      { span_method: "first_match", byte_start: Buffer.byteLength("# Archived 📝\n\n") }, last(ttl),
+      last(ttl), { span_method: null, byte_start: null, byte_end: null },
     ])
     const fresh = await write(at, "/decisions/fresh.md", both)
     expect.soft(await positions(fresh)).toEqual(await positions(original))

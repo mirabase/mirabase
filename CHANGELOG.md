@@ -98,6 +98,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   even if someone added a progress note in between.
   A second upload that reuses the facts also keeps their verified positions on its own version.
   Changing the approved date in the copy can then hide the old decision from recall even if an archive repeats it (#713).
+  If several matches remain and none can be singled out, evidence keeps the quote and version without
+  showing the text around the first match. A quick revert also rechecks which quotes are unique.
   Confirming a candidate also keeps its original citation, even if the reviewer responds after the edit.
   Restoring the source file from the trash keeps the citation on the same copy of the sentence (#640).
 
