@@ -1030,6 +1030,23 @@ describe("Claude", () => {
     expect(skippedOf(plan)).toMatchObject({ starter_project: 1, settings_file: 1, message_thinking: 1 });
   });
 
+  test("two projects with one name, each in a file of its own, get a folder each", () => {
+    const folder = join(dir, "export");
+    mkdirSync(join(folder, "projects"), { recursive: true });
+    const project = (uuid: string, name: string, doc: string) =>
+      writeFileSync(join(folder, "projects", `${uuid}.json`), JSON.stringify({ uuid, name, prompt_template: `Rules of ${uuid}`, docs: [{ uuid: `${uuid}-doc`, filename: doc, content: doc }] }));
+    project("aaaa1111-0000", "Research", "plan.md");
+    project("bbbb2222-0000", "research", "notes.md");
+    const plan = planClaudeBundle(openFolder(folder));
+    expect(plan.items.map((item) => (item.type === "file" ? item.path : ""))).toEqual([
+      "/imports/claude/projects/Research/instructions.md",
+      "/imports/claude/projects/Research/plan.md",
+      "/imports/claude/projects/research-bbbb2222/instructions.md",
+      "/imports/claude/projects/research-bbbb2222/notes.md",
+    ]);
+    expect(plan.notes).toEqual([]);
+  });
+
   test("naming users.json directly is refused", () => {
     expect(() => load("claude", ["claude-export/users.json"])).toThrow(/never read/u);
   });

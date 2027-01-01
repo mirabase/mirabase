@@ -213,6 +213,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   Before, it passed over them, and the messages of all users became one conversation without a user. If you already
   imported a file like this, undo that import with `mirabase-migrate undo --state <file> --apply` before you import it
   again. Otherwise, rows can be written a second time, now under their users, and the first copies stay.
+- `@mirabase/migrate`: two Claude projects with the same name in one export now get a folder each, also when every project
+  is a file of its own in `projects/`. Before, the documents of both went into one folder. If you already imported an
+  export like this, undo that import with `mirabase-migrate undo --state <file> --apply` before you import it again.
+  Otherwise, the files of the second project are written a second time, now in their own folder, and the first copies stay.
 - Parser version 6 → 7 (`PARSER_VERSION` in `@mirabase/document-parsing`), for text files saved as windows-1252 ("ANSI"
   on Windows) without a declared charset. When the only non-ASCII characters were apostrophes, bullets or letters next to
   ASCII letters, the file could be read as Shift_JIS or Big5, so `don’t` was stored and searched as `don稚`. Existing

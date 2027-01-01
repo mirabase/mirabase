@@ -151,9 +151,11 @@ function planConversations(root: unknown, items: PlanItem[], skipped: SkipLog): 
   }
 }
 
-function planProjects(root: unknown, items: PlanItem[], skipped: SkipLog): void {
-  // Claude allows two projects with one name: the second gets a folder of its own, named with its uuid.
-  const folders = new Map<string, string | undefined>();
+/**
+ * Claude allows two projects with one name: the second gets a folder of its own, named with its uuid. `folders` holds
+ * the folders taken so far, by project uuid, and is shared by every projects file of an export: each can hold one project.
+ */
+function planProjects(root: unknown, items: PlanItem[], skipped: SkipLog, folders: Map<string, string | undefined>): void {
   for (const project of Array.isArray(root) ? root : [root]) {
     if (!isObject(project)) {
       skipped.add("not_an_object");
@@ -240,6 +242,7 @@ export function planClaudeBundle(bundle: Bundle): Plan {
   const skipped = new SkipLog();
   const items: PlanItem[] = [];
   const notes: string[] = [];
+  const folders = new Map<string, string | undefined>();
   let read = 0;
   for (const name of bundle.names()) {
     const base = entryBase(name).toLowerCase();
@@ -251,7 +254,7 @@ export function planClaudeBundle(bundle: Bundle): Plan {
       planConversations(readBundleJson(bundle, name), items, skipped);
       read += 1;
     } else if (PROJECTS.test(name) || (bundle.names().length === 1 && base.startsWith("projects"))) {
-      planProjects(readBundleJson(bundle, name), items, skipped);
+      planProjects(readBundleJson(bundle, name), items, skipped, folders);
       read += 1;
     } else if (MEMORIES.test(name) || (bundle.names().length === 1 && base.startsWith("memories"))) {
       planMemories(readBundleJson(bundle, name), items, skipped);
