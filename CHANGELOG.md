@@ -23,6 +23,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Helm chart: `values.schema.json` makes `helm install`, `upgrade`, `template` and `lint` stop on a value name the
+  chart does not know, such as `api.replicaCount` (the chart's name is `api.replicas`), or on a value of the wrong
+  type, such as quoted text for a number. Before, an unknown name was ignored without a warning. Check your values
+  before you upgrade, including those that `--reuse-values` carries over. Pass an image tag made of digits with
+  `--set-string image.tag=…`.
+
 ### Added
 
 - Connect agent now offers Streamable HTTP setup for unlisted clients, local stdio options and a separate
