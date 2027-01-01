@@ -38,8 +38,6 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- CLI: when unreadable `.mirabaseignore` rules in the Space block sync, `mirabase drain` now picks up a correction
-  even before the change feed reports it.
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
@@ -52,6 +50,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
   repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
 - Console: the command palette finds commands whether or not you type their accents, so `anadir` finds "Añadir memoria".
+- CLI: when unreadable `.mirabaseignore` rules in the Space block sync, `mirabase drain` now picks up a correction
+  even before the change feed reports it.
 - CLI: `mirabase space`, `key`, `team` and `git` now name an unknown subcommand before the usage, as `mirabase branch`
   already did, and `git` does so before it asks for `--space`.
 
