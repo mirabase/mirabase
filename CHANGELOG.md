@@ -85,6 +85,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- XLSX import: a number format that scales by thousands is applied. A cell of 1234567 in the format `#,##0,"K"` reads
+  `1,235K`, as in Excel; it read `1,234,567,K`. Reprocess a file that is already imported to correct its text.
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was

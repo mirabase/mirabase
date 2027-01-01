@@ -57,13 +57,15 @@ export function formatTableNumber(value: number, format: string, date1904: boole
   const percent = unquoted.includes("%")
   const decimals = /\.([0#]+)/u.exec(unquoted)?.[1] ?? ""
   const absolute = value < 0 && sections[1] !== undefined
-  const number = (absolute ? Math.abs(value) : value) * (percent ? 100 : 1)
+  // A comma after the last digit of a part shows the number in thousands: `0,` is thousands, `0.0,,` is millions.
+  const thousands = [...unquoted.matchAll(/[0#?](,+)(?![0#?,])/gu)].reduce((sum, match) => sum + (match[1] ?? "").length, 0)
+  const number = ((absolute ? Math.abs(value) : value) * (percent ? 100 : 1)) / 1000 ** thousands
   let display = /[Ee][+-]0/u.test(unquoted)
     ? number.toExponential(decimals.length).toUpperCase()
     : number.toLocaleString("en-US", { useGrouping: /[0#],[0#]/u.test(unquoted), minimumFractionDigits: decimals.replaceAll("#", "").length, maximumFractionDigits: decimals.length })
   const literals = (value: string): string => value.replace(/"([^"]*)"|\\(.)|\[\$([^\]-]*)(?:-[^\]]*)?\]|\[[^\]]*\]|_.|\*./gu, (_token, quoted: string | undefined, escaped: string | undefined, currency: string | undefined) => quoted ?? escaped ?? currency ?? "")
   const first = code.search(/[0#?]/u)
   const last = Math.max(code.lastIndexOf("0"), code.lastIndexOf("#"), code.lastIndexOf("?"))
-  if (first >= 0) display = `${literals(code.slice(0, first))}${display}${literals(code.slice(last + 1))}`
+  if (first >= 0) display = `${literals(code.slice(0, first))}${display}${literals(code.slice(last + 1).replace(/^,+/u, ""))}`
   return { display, type: "number" }
 }
