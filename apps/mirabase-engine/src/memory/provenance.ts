@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 
 import type { Queryable } from "@mirabase/database"
+import { SOURCE_QUOTE_WHITESPACE } from "@mirabase/evidence"
 
 import { FRESH_TEXT_MAX_BYTES } from "../fresh-text/buffer.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
@@ -488,11 +489,15 @@ const singleCopyOutsideRange = `(
   OR ${replacedLine}
 )`
 
+// Use the same trim set as normalizeDocumentText. Keep control characters out of
+// the SQL text so the list query can also be replayed on a single line.
+const trimCharacters = Array.from(SOURCE_QUOTE_WHITESPACE, (ch) => `chr(${ch.codePointAt(0)})`).join(" || ")
+
 // A small text edit can already be read by path while the ledger still describes the
 // published version. Only rule out a verified window if every hit in that exact pending
 // version is outside it. Leave the ledger untouched for history, review and quick reverts.
 // As at publication, search one byte past the first hit to catch overlapping copies.
-// Match normalizeDocumentText on line endings, blank lines and outer ASCII whitespace.
+// Match normalizeDocumentText on line endings, blank lines and outer whitespace.
 // Only convert bounded documents. Reuse the same bytes for the hash and the window.
 const displacedInBuffer = `EXISTS (
   SELECT 1 FROM entry_fresh_text fresh
@@ -500,7 +505,7 @@ const displacedInBuffer = `EXISTS (
     CROSS JOIN LATERAL (
       SELECT convert_to(btrim(regexp_replace(
         replace(replace(fresh.text, chr(13) || chr(10), chr(10)), chr(13), chr(10)),
-        chr(10) || '{4,}', repeat(chr(10), 3), 'g'), chr(9) || chr(10) || chr(11) || chr(12) || ' '), 'UTF8') AS body
+        chr(10) || '{4,}', repeat(chr(10), 3), 'g'), ${trimCharacters}), 'UTF8') AS body
       OFFSET 0
     ) doc
     CROSS JOIN LATERAL (

@@ -159,6 +159,7 @@ describe("knowledge items in the context pack", () => {
     ["Archived plan", "last with progress and preface before adding a copy"],
     ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
     ["Approved plan", "first after shortening to one prompt"], ["Archived plan", "first after shortening to one prompt"],
+    ["Approved plan", "first with outer whitespace"], ["Archived plan", "first with outer whitespace"],
     ["Approved plan", "first before shortening"], ["Archived plan", "first before shortening"],
     ["Archived plan", "last with reflow"],
     ["Archived plan", "first with reflow"], ["Approved plan", "last with reflow"],
@@ -207,7 +208,8 @@ describe("knowledge items in the context pack", () => {
     // If the old file ends at the quote, a new archive can have the same suffix.
     // Shortening the background and dropping a footer breaks both edges at the
     // cited range. The archive at the start is still an exact match.
-    const compact = order === "first before shortening"
+    const padded = order === "first with outer whitespace"
+    const compact = order === "first before shortening" || padded
     const original = compact ? plan(old, old, 130) + "\n\nNotes."
       : wrap ? `# Approved plan ✅\n\n${old}`
       : addCopy ? plan("Ship March 7.", old, shorter) : plan(old, old)
@@ -316,7 +318,10 @@ describe("knowledge items in the context pack", () => {
       expect.soft(listed.data).toEqual([])
     }
     const updated = preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note)
-    const edit = await client.write(path, order === "on both sides" ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated)
+    // The buffer retains the ideographic space and NBSP that parsing trims.
+    const saved = padded ? "\u3000" + updated + "\u00a0"
+      : order === "on both sides" ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated
+    const edit = await client.write(path, saved)
     // No processing job has run. Only the latest file text can distinguish these two edits.
     if (readDecision && checkPending) {
       const expected = cited === old ? [statement(old)] : []
