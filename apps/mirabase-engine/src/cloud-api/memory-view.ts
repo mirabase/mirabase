@@ -27,7 +27,7 @@ import { entryVisibility } from "../entries/entry-store.js"
 import { authContentNarrowed } from "../access/space-access.js"
 import { TENANT_ADMIN_ROLE } from "./api-key-service.js"
 import { scopeEngine } from "../access/tenant-scope.js"
-import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, withdrawnAtUserRequestSql } from "../memory/provenance.js"
+import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, quoteHash, withdrawnAtUserRequestSql } from "../memory/provenance.js"
 import { trashedAtSql } from "../paths/as-of.js"
 import { versionAtSql } from "../entries/as-of.js"
 import { asOfNotSupported, assertWithinMemoryHistory, type AsOf } from "./as-of/index.js"
@@ -1230,11 +1230,25 @@ async function accountProvenance(engine: Engine, auth: AuthContext, memoryId: st
   }
 }
 
-/** Uses the version that was distilled: the ledger row identifies it and remains after the fact is corrected. */
+/**
+ * The ledger follows the entry's latest distillation. A retired quote may have disappeared from that version.
+ * Its provenance row keeps the version that supplied it in written_version_id, even after a failed re-anchor.
+ * A null in the map means the original version is missing or belongs to another entry. Omit that quote.
+ */
 async function factProvenance(engine: Engine, auth: AuthContext, memoryId: string, entryId: string): Promise<MemoryProvenance> {
   const db = scopeEngine(engine, auth).db
-  const row = (await db.query<{ readonly sources: NonNullable<MemoryFactInput["sources"]> | null; readonly version_id: string | null }>(
-    `SELECT f.sources, COALESCE(ledger.version_id, e.current_version_id, e.latest_version_id) AS version_id
+  const row = (await db.query<{
+    readonly sources: NonNullable<MemoryFactInput["sources"]> | null
+    readonly version_id: string | null
+    readonly retired_versions: Readonly<Record<string, string | null>> | null
+  }>(
+    `SELECT f.sources, COALESCE(ledger.version_id, e.current_version_id, e.latest_version_id) AS version_id,
+            (SELECT jsonb_object_agg(p.quote_hash, v.id)
+               FROM memory_provenance p
+               LEFT JOIN versions v ON v.id = p.written_version_id AND v.entry_id = p.entry_id
+              WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
+                AND p.entry_id = e.id AND p.origin = 'source' AND p.state = 'retired'
+                AND p.reason IS DISTINCT FROM 'restated') AS retired_versions
        FROM facts f
        JOIN entries e ON e.tenant = f.tenant AND e.id = $3
        LEFT JOIN entry_distillations ledger ON ledger.tenant = e.tenant AND ledger.entry_id = e.id
@@ -1243,10 +1257,15 @@ async function factProvenance(engine: Engine, auth: AuthContext, memoryId: strin
   )).rows[0]
   if (row === undefined || row.version_id === null) throw memoryNotFound()
   const { version_id: versionId } = row
-  const sources = (row.sources ?? []).flatMap((source) => source.rawEventId === entryId
-    ? [{ entry_id: entryId, version_id: versionId, ...(source.quote === undefined || source.quote === "" ? {} : { quote: source.quote }) }]
-    : [])
-  return { memory_id: memoryId, sources: sources.length === 0 ? [{ entry_id: entryId, version_id: versionId }] : sources }
+  const fallback = { entry_id: entryId, version_id: versionId }
+  const sources = (row.sources ?? []).flatMap(({ rawEventId, quote }) => {
+    if (rawEventId !== entryId) return []
+    if (quote === undefined || quote === "") return [fallback]
+    const original = row.retired_versions?.[quoteHash(quote)]
+    if (original === null) return [fallback]
+    return [{ entry_id: entryId, version_id: original ?? versionId, quote }]
+  })
+  return { memory_id: memoryId, sources: sources.length === 0 ? [fallback] : sources }
 }
 
 type MergedSourceRow = {

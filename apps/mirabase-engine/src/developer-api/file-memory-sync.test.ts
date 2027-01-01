@@ -219,6 +219,50 @@ describe("file → memory sync matrix", () => {
     expect(await searchText(o, "Redis cache TTL")).not.toContain("300 seconds")
   }, 120_000)
 
+  test("each extracted quote resolves to its version after a fact changes", async () => {
+    const o = await open({ ...ENV, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const first = await sync(o, "/docs/plan.md", PLAN(300))
+    // The old value survives an intermediate edit, then disappears. Its original version must still resolve.
+    await sync(o, "/docs/plan.md", PLAN(300, "\nOpen questions remain for the next review.\n"))
+    const last = await sync(o, "/docs/plan.md", PLAN(90))
+    const latest = await memories(o)
+    const previous = await memories(o, "&status=superseded")
+    const check = async (memory: Memory | undefined, version: string): Promise<void> => {
+      if (memory === undefined) throw new Error("missing extracted memory")
+      const provenance = await ok(o, "GET", `/v2/memories/${encodeURIComponent(memory.id)}/provenance`)
+      expect(provenance).toMatchObject({
+        memory_id: memory.id,
+        sources: [{ entry_id: first.entry, version_id: version, quote: memory.text }],
+      })
+      const file = await o.app.request(filePath("/docs/plan.md", `&version=${encodeURIComponent(version)}`), {
+        headers: keyHeaders(o.admin.token),
+      })
+      expect(file.status).toBe(200)
+      expect(await file.text()).toContain(memory.text)
+    }
+    await check(latest.find((m) => m.text.includes("90 seconds")), last.version)
+    await check(latest.find((m) => m.text.includes("Postgres")), last.version)
+    await check(previous.find((m) => m.text.includes("300 seconds")), first.version)
+  }, 120_000)
+
+  test("a retired quote without a valid original version is omitted from provenance", async () => {
+    const o = await open()
+    await sync(o, "/docs/plan.md", PLAN(300))
+    const last = await sync(o, "/docs/plan.md", PLAN(90))
+    const old = (await memories(o, "&status=superseded")).find((m) => m.text.includes("300 seconds"))
+    if (old === undefined) throw new Error("missing superseded memory")
+    const other = await write(o, "/docs/other.md", PLAN(300))
+    // Older rows can lack written_version_id. A pointer into another entry is no evidence either.
+    for (const version of [null, other.version]) {
+      await o.fixture.admin.query(
+        "UPDATE memory_provenance SET written_version_id = $1 WHERE memory_id = $2 AND state = 'retired'",
+        [version, old.id],
+      )
+      const result = await ok(o, "GET", `/v2/memories/${encodeURIComponent(old.id)}/provenance`)
+      expect(result["sources"]).toEqual([{ entry_id: last.entry, version_id: last.version }])
+    }
+  }, 120_000)
+
   test("edit, fact removed: the memory is retired, not superseded, and not served", async () => {
     const o = await open()
     const { entry } = await sync(o, "/docs/plan.md", PLAN(300))
