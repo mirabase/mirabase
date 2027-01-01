@@ -17,8 +17,8 @@ const ROOT_KEY = 'root-key-for-tests'
 const ANSWER = 'The newsletter goes out on Tuesday at 08:00'
 
 /** The part of the API the installer uses, with its state in memory. `refuse(method, path)` may return an error. */
-async function engine(t, { refuse = () => null } = {}) {
-  const state = { spaces: new Map(), agents: new Map(), keys: new Map([[ROOT_KEY, null]]), calls: [], imports: 0, branches: new Map(), names: new Map(), opened: '2026-01-01T00:00:00.123456Z', diffs: new Map(), merges: [], refuse }
+async function engine(t, { refuse = () => null, pending = 0 } = {}) {
+  const state = { spaces: new Map(), agents: new Map(), keys: new Map([[ROOT_KEY, null]]), calls: [], imports: 0, branches: new Map(), names: new Map(), opened: '2026-01-01T00:00:00.123456Z', diffs: new Map(), merges: [], refuse, pending }
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -64,7 +64,7 @@ async function engine(t, { refuse = () => null } = {}) {
     if (rest === '' && request.method === 'PATCH') { space.description = body.description; return send(200, space.view()) }
     if (rest === '') return send(200, space.view())
     if (rest === '/tree') return send(200, { data: [...space.files.keys()].map((name) => ({ kind: 'file', path: name })), next_cursor: null })
-    if (rest === '/processing') return send(200, { counts: { queued: 0, processing: 0, searchable: 0, ready: space.files.size, failed: 0 } })
+    if (rest === '/processing') return send(200, { counts: { queued: state.pending, processing: 0, searchable: 0, ready: Math.max(0, space.files.size - state.pending), failed: 0 } })
     const [, changed] = /^\/branches\/([^/]+)\/diff$/u.exec(rest) ?? []
     if (changed) {
       // One change on each page.
@@ -1003,4 +1003,18 @@ test('command lines that cannot work', async (t) => {
   const plain = await run(['_blank'], { MIRABASE_API_URL: 'http://mirabase.example.com', MIRABASE_API_KEY: ROOT_KEY })
   assert.equal(plain.status, 1)
   assert.match(plain.out, /would send the key unencrypted/u)
+})
+
+test('--all-questions fails when indexing does not finish within --wait, while a normal install warns and continues', async (t) => {
+  const api = await engine(t, { pending: 2 })
+  const { run } = setup(t)
+  const strict = await run(['_blank', '--no-agents', '--all-questions', '--wait', '0'], env(api))
+  assert.equal(strict.status, 1)
+  assert.match(strict.out, /2 files are still being indexed after 0 s/u)
+  assert.equal(api.calls.some((call) => call.path === '/v2/retrieval/context'), false)
+
+  const normal = await run(['_blank', '--no-agents', '--wait', '0'], env(api))
+  assert.equal(normal.status, 0)
+  assert.match(normal.out, /warning: 2 files are still being indexed after 0 s/u)
+  assert.equal(api.calls.some((call) => call.path === '/v2/retrieval/context'), true)
 })

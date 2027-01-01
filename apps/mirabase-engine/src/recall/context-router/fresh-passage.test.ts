@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, expect, test } from "vitest"
 
 import { countContextTokens } from "../../adapters/context-tokenizer.js"
@@ -136,5 +138,27 @@ describe("passageAround", () => {
     expect(passage).toContain('"k2500"')
     expect(passage?.length).toBeGreaterThan(1_900)
     expect(calls).toBeLessThan(20)
+  })
+
+  test("ignores question words like who and we when choosing the passage for a pending file", () => {
+    const dir = resolve(import.meta.dirname, "../../../../../templates/spaces/project-memory")
+    const manifest = JSON.parse(readFileSync(resolve(dir, "template.json"), "utf8")) as {
+      readonly questions: readonly { readonly ask: string; readonly file: string; readonly answer: string }[]
+    }
+    const question = manifest.questions.find((item) => item.file === "/progress.md")
+    expect(question).toBeDefined()
+    const text = readFileSync(resolve(dir, "files/progress.md"), "utf8")
+    const excerpt = passageAround(text, { task: question!.ask, title: "progress.md", maxTokens: 150, fits: () => true })
+    expect(excerpt).toContain(question!.answer)
+
+    const result = assemble(
+      [fresh("progress", text, { title: "progress.md", text: makeSnippet(text, question!.ask) })],
+      { task: question!.ask, budgetTokens: 4_000, metering: "json" },
+      { task: question!.ask, paths: new Map([["ent-progress", { path: "/progress.md", underSystemRoot: false }]]) },
+    )
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({ path: "/progress.md", freshness: "pending_index" })
+    expect(result.items[0]?.citation_id).toBeTruthy()
+    expect(result.items[0]?.text).toContain(question!.answer)
   })
 })

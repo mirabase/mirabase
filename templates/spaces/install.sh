@@ -741,6 +741,9 @@ while :; do
   pending=$(field '.counts.queued + .counts.processing' || echo 0)
   [ "$pending" != 0 ] || break
   if [ "$SECONDS" -ge "$until" ]; then
+    if [ "$ALL" = yes ]; then
+      die "$pending files are still being indexed after $WAIT s; raise --wait to check all sample questions once indexing finishes"
+    fi
     warn "$pending files are still being indexed after $WAIT s; they are found by their words now, and by meaning later"
     break
   fi

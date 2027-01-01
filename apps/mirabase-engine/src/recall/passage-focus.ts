@@ -15,7 +15,12 @@ import { contentChars } from "./context-router/task-coverage.js"
 const LATIN_TERM = /[a-z0-9][a-z0-9_.-]*[a-z0-9]|[a-z0-9]/gu
 const CJK_CHAR = /[々-〇㐀-䶿一-鿿豈-﫿]/u
 /** Single letters and these words do not identify anything specific. */
-const SKIPPED_LATIN = new Set(["a", "an", "and", "are", "as", "at", "be", "by", "for", "in", "is", "it", "of", "on", "or", "the", "to", "was", "what", "when", "which", "with"])
+const SKIPPED_LATIN = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "been", "by", "did", "do", "does", "for", "from", "had", "has", "have",
+  "he", "her", "him", "his", "how", "in", "is", "it", "of", "on", "or", "our", "she", "that", "the", "their", "them",
+  "they", "this", "to", "us", "was", "we", "were", "what", "when", "where", "which", "who", "whom", "whose", "why",
+  "with", "you", "your",
+])
 
 export function focusTerms(query: string): readonly string[] {
   const terms = new Set<string>()

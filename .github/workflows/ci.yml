@@ -832,7 +832,7 @@ jobs:
           set -euo pipefail
           for template in templates/spaces/*/; do
             template=$(basename "$template")
-            templates/spaces/install.sh "$template" --starter --all-questions
+            templates/spaces/install.sh "$template" --starter --all-questions --wait 300
             templates/spaces/install.sh "$template" --starter | tee second.txt
             grep -q '^Files      left as they are' second.txt
           done
