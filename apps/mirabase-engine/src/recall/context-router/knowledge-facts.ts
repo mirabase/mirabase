@@ -59,18 +59,58 @@ export type KnowledgeFactReader = (facts: readonly { readonly factId: string; re
 /** What the pack shows of a knowledge item beside its quote: the fact and its source counts. */
 export type KnowledgeMark = { readonly factId: string; readonly files: number; readonly independent: number }
 
-/** Byte range of `quote` inside the chunk's range of the version text, or undefined when it is not there verbatim. */
-function quoteRange(hit: ChunkHit, quote: string): { readonly start: number; readonly end: number } | undefined {
+/**
+ * Render just enough of the source beyond the chunk to check a quote that starts here and finishes in the
+ * overlap of the next chunk. As in chunkSpans, a run of whitespace with a paragraph break becomes one blank
+ * line, and a lone carriage return becomes a newline. Scan each gap once for all quotes on this hit.
+ */
+function joinedTail(hit: ChunkHit, quotes: readonly string[]): string {
+  const to = hit.locator?.charEnd
+  if (hit.context == null || to == null) return ""
+  const limit = quotes.reduce((max, quote) => quote.includes("\n") ? Math.max(max, quote.length - 1) : max, 0)
+  if (limit === 0) return ""
+  const { content } = hit.context
+  const index = contextSourceIndex(hit.context)
+  if (to <= 0 || to >= index.bytes.length) return ""
+  const spaces = /\s+/uy
+  let tail = ""
+  let at = index.utf16AtByte(to)
+  while (at < content.length && tail.length < limit) {
+    spaces.lastIndex = at
+    const gap = spaces.exec(content)?.[0]
+    if (gap === undefined) {
+      tail += content[at++]!
+      continue
+    }
+    // Spaces between two newlines do not separate paragraphs. The chunker's separator also matches CRLF.
+    tail += /[\r\n]{2}/u.test(gap) ? "\n\n" : gap.slice(0, limit - tail.length).replaceAll("\r", "\n")
+    at += gap.length
+  }
+  return tail
+}
+
+/** A unique complete source range, "keep" when narrowing is ambiguous, or undefined if no copy starts here. */
+function quoteRange(hit: ChunkHit, quote: string, tail: string): { readonly start: number; readonly end: number } | "keep" | undefined {
   const content = hit.context?.content
   const from = hit.locator?.charStart
   const to = hit.locator?.charEnd
   if (content === undefined || from == null || to == null || to <= from) return undefined
   const trimmed = trimQuote(quote)
   if (trimmed === "") return undefined
-  const bytes = Buffer.from(content)
   const needle = Buffer.from(trimmed)
+  // A citation belongs to the chunk where it starts, even if its last bytes are in the next chunk.
+  const bytes = contextSourceIndex(hit.context!).bytes.subarray(0, to + needle.length - 1)
   const at = bytes.indexOf(needle, from)
-  if (at < 0 || at + needle.length > to) return undefined
+  // The chunker joins paragraphs with a blank line. A quote may match only that rendering, or match
+  // twice there and just once in the source. Neither gives us a unique byte range to narrow to.
+  if (trimmed.includes("\n")) {
+    // Each side is shorter than the quote, so a match must start in this chunk and end after it.
+    if (tail !== "" && (hit.text.slice(1 - trimmed.length) + tail.slice(0, trimmed.length - 1)).includes(trimmed)) return "keep"
+    const inText = hit.text.indexOf(trimmed)
+    if (inText >= 0 && (at < 0 || hit.text.indexOf(trimmed, inText + 1) >= 0)) return "keep"
+  }
+  if (at < 0) return undefined
+  if (at + needle.length > to || bytes.indexOf(needle, at + 1) >= 0) return "keep"
   return { start: at, end: at + needle.length }
 }
 
@@ -357,7 +397,15 @@ export function knowledgeHits(input: {
     // first one alone, the item would drop the sentence that holds the rest of the statement, and the coverage test
     // below cannot see what a different wording hides (the question says 儿子, the text 孽子). So the item spans from
     // the first to the last of the fact's quotes that lie in this chunk. A quote elsewhere in the entry is not shown.
-    const located = fact.quotes.flatMap((quote) => { const range = quoteRange(hit, quote); return range === undefined ? [] : [range] })
+    // Two extraction windows can meet in one chunk. We know which chunk carries the fact, but have only
+    // the quote text here. Keep the passage if narrowing could select an earlier copy or drop a supporting quote.
+    const located = []
+    const tail = joinedTail(hit, fact.quotes)
+    for (const quote of fact.quotes) {
+      const range = quoteRange(hit, quote, tail)
+      if (range === "keep") return hit
+      if (range !== undefined) located.push(range)
+    }
     if (located.length === 0 || hit.locator == null) return hit
     const start = Math.min(...located.map((range) => range.start))
     const end = Math.max(...located.map((range) => range.end))

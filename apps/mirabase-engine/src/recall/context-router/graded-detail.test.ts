@@ -18,6 +18,19 @@ describe("withoutRepeats", () => {
     expect(items[0]?.flags).toEqual([{ type: "duplicate", duplicate_of: ["ent_2"] }])
   })
 
+  test("same quote in one version can carry distinct decisions, each kept once", () => {
+    const raw = item("1", "Ship March 3.")
+    const decision = (id: string) => item("1", raw.text, {
+      citation_id: id, selected_by: "knowledge", memory: { id, kind: "decision", text: id + ": " + raw.text },
+    })
+    const one = decision("First release"), two = decision("Second release")
+    const input = [raw, one, two, one, raw]
+    expect(withoutRepeats(input, true)).toEqual({ items: [raw, one, two], dropped: 2 })
+    expect(withoutRepeats(input)).toEqual({ items: [raw], dropped: 4 })
+    const copy = item("2", raw.text)
+    expect(withoutRepeats([copy, one], true).items).toMatchObject([{ flags: [{ type: "duplicate", duplicate_of: [raw.entry_id] }] }])
+  })
+
   test("a memory item that restates a memory attached to a passage goes", () => {
     const passage = item("1", "Lin uses Neovim.", { memory: { id: "m1", kind: "profile", text: "Lin uses Neovim" } })
     const memory = item("2", "Lin uses Neovim", { source: "memory" })

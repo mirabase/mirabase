@@ -199,6 +199,26 @@ describe("knowledgeHits", () => {
     expect(result.marks.get("chk_1")).toEqual({ factId: memory.id, files: 2, independent: 1 })
   })
 
+  test("keeps the passage only when both copies of the quote start in the chunk", () => {
+    const quote = "The cart cache TTL is 300 seconds."
+    const archive = `# Archive 📝\n${quote}\n\n`
+    const approved = `# Approved ✅\n${quote}\n`
+    const whole = hit(archive + approved)
+    const both = run("cart cache TTL", [whole])
+    expect(both.marks.size).toBe(0)
+    expect(both.hits[0]).toBe(whole)
+
+    const start = Buffer.byteLength(archive + "# Approved ✅\n")
+    const through = (end: number) => ({ ...whole, text: Buffer.from(whole.text).subarray(0, end).toString(), locator: { ...whole.locator!, charEnd: end } })
+    expect(run("cart cache TTL", [through(start + 1)]).marks.size).toBe(0)
+    expect(run("cart cache TTL", [through(start)]).marks.size).toBe(1)
+
+    const second = { ...whole, text: approved, locator: { ...whole.locator!, charStart: Buffer.byteLength(archive) } }
+    const narrowed = run("cart cache TTL", [second])
+    expect(narrowed.marks.size).toBe(1)
+    expect(narrowed.hits[0]?.locator?.charStart).toBe(start)
+  })
+
   test("leaves the hit when the quote is not in the chunk's range, the fact is unknown, or the hit is not eligible", () => {
     const outside = hit(content, { locator: { page: null, startMs: null, endMs: null, charStart: 0, charEnd: 8, modality: null, dom: null } as NonNullable<ChunkHit["locator"]> })
     for (const result of [run("cart cache TTL", [outside]), run("cart cache TTL", [hit(content)], false)]) {
@@ -231,6 +251,16 @@ describe("knowledgeHits with a fact that rests on several quotes", () => {
     expect(run(["他那孽子马雄，几次想要重理旧业", "虎爪山王马天豹"]).hits[0]?.text).toBe(result.hits[0]?.text)
   })
 
+  test("keeps the passage when a second supporting quote starts in the chunk and ends beyond it", () => {
+    const text = story.slice(0, story.indexOf("，几次"))
+    const second = "他那孽子马雄，几次想要重理旧业"
+    const result = run(["虎爪山王马天豹", second], {
+      text, locator: { ...hit(story).locator!, charEnd: Buffer.byteLength(text) },
+    })
+    expect(result.marks.size).toBe(0)
+    expect(contextPassages(result.hits)[0]?.text).toContain(second)
+  })
+
   test("a quote outside the chunk is not shown: the item is the quotes that lie in the chunk", () => {
     const cut = Buffer.byteLength(story.slice(0, story.indexOf("他那孽子")))
     const result = run(["虎爪山王马天豹", "他那孽子马雄，几次想要重理旧业"], {
@@ -243,6 +273,78 @@ describe("knowledgeHits with a fact that rests on several quotes", () => {
   test("a single quote is narrowed as before", () => {
     const result = run(["虎爪山王马天豹"])
     expect(result.hits[0]?.text).toBe("虎爪山王马天豹")
+  })
+})
+
+describe("knowledgeHits across joined paragraphs", () => {
+  const memory = { id: "distill:ent_1:date", kind: "decision", text: "The release moved from March 5 to March 3." }
+  const run = (content: string, quotes: readonly string[], count = 1) => {
+    const spans = chunkSpans(content)
+    expect(spans).toHaveLength(count)
+    const span = spans[0]!
+    expect(span.start).toBe(0)
+    const chunk = hit(content, {
+      locator: { ...hit(content).locator!, charEnd: Buffer.byteLength(content.slice(0, span.end)) },
+      text: span.text, projection: { kind: "fact", fact_id: memory.id, statement: memory.text },
+    })
+    return knowledgeHits({
+      task: "How did the release date change?", hits: [chunk], factMemories: new Map([[chunk.chunk_id, memory]]),
+      facts: new Map([[memory.id, { quotes, files: 1, independent: 1 }]]), eligible: () => true, label: () => "",
+    })
+  }
+
+  test("keeps a correction quoted across a paragraph break that chunking rewrites", () => {
+    const old = "Ship March 5."
+    const correction = "Correction.\n\nShip March 3."
+    for (const gap of ["\n\n\n", "\r\n\r\n", "\n\n　　"]) {
+      const content = old + "\nCorrection." + gap + "Ship March 3.\nUnrelated."
+      const [span] = chunkSpans(content)
+      expect(span?.text).toContain(correction)
+      expect(content).not.toContain(correction)
+      for (const quotes of [[old, correction], [correction, old]]) {
+        const result = run(content, quotes)
+        expect(result.marks.size).toBe(0)
+        expect(contextPassages(result.hits)[0]?.text).toContain("Ship March 3.")
+      }
+    }
+  })
+
+  test("keeps a correction when the overlap joins it to the next paragraph", () => {
+    const old = "Ship March 5.", correction = "Correction.\nShip March 3."
+    const quote = correction + "\n\nConfirmed."
+    for (const archive of ["", "# Archive\n" + quote + "\n"]) {
+      const before = "Background. ".repeat(38) + "\n" + archive + "# Approved\n" + old + "\n" + correction
+      const content = before + "\n\n\nConfirmed.\n" + "Follow-up. ".repeat(11) + "End."
+      const [first, next] = chunkSpans(content)
+      expect(first?.end).toBe(before.length)
+      expect(next?.text).toContain(quote)
+      for (const quotes of [[old, quote], [quote, old]]) {
+        const result = run(content, quotes, 2)
+        expect(result.marks.size).toBe(0)
+        expect(contextPassages(result.hits)[0]?.text).toBe(before)
+      }
+      expect(run(content, [old, correction + "\n\nDifferent."], 2).marks.size).toBe(1)
+      expect(run(content, [old, "Confirmed.\nFollow-up."], 2).marks.size).toBe(1)
+    }
+  })
+
+  test("keeps a correction when chunking turns a lone carriage return into a newline", () => {
+    const old = "Ship March 5.", quote = "Correction.\nShip March 3."
+    const rawQuote = "Correction.\rShip March 3."
+    const content = old + "\n" + rawQuote + "\nUnrelated."
+    expect(chunkSpans(content)[0]?.text).toContain(quote)
+    expect(run(content, [old, quote]).marks.size).toBe(0)
+    expect(run(content, [old, rawQuote]).marks.size).toBe(1)
+  })
+
+  test("keeps both copies if only one paragraph break matches the quote in the file", () => {
+    const quote = "Correction.\n\nShip March 3."
+    const content = "Archive.\n" + quote + "\nApproved.\nCorrection.\n\n\nShip March 3."
+    const [span] = chunkSpans(content)
+    expect(span!.text.split(quote)).toHaveLength(3)
+    const result = run(content, [quote])
+    expect(result.marks.size).toBe(0)
+    expect(contextPassages(result.hits)[0]?.text).toContain("Approved.")
   })
 })
 

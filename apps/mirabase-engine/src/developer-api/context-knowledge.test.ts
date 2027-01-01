@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
-import { FILE_ENV } from "./file-test-support.js"
+import { FILE_ENV, fileClient } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
 // Knowledge items in the context pack (`MIRABASE_CONTEXT_KNOWLEDGE`, `recall/context-router/knowledge-facts.ts`): with
@@ -59,12 +59,12 @@ afterEach(async () => {
   opened = undefined
 })
 
-async function open(env: Readonly<Record<string, string>>): Promise<Opened> {
+async function open(env: Readonly<Record<string, string>>, extractor = distiller): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: env, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier(),
     engineOverrides: {
-      distiller,
+      distiller: extractor,
       reranker: { model: "sync", rerank: (_query, candidates) => Promise.resolve(candidates.map((candidate) => ({ index: candidate.index, score: 0.9 }))) },
     },
   })
@@ -114,6 +114,169 @@ describe("knowledge items in the context pack", () => {
     const read = await send(at, "GET", `${SPACE}/files?path=${encodeURIComponent(item?.path ?? "")}&version=${item?.version_id ?? ""}`)
     expect(read.status).toBe(200)
     expect(await read.text()).toContain(item?.text ?? "-")
+  })
+
+  test.each([
+    ["Monday", 118, "window"], ["Friday", 118, "window"], ["Monday", 46, "window"], ["Friday", 46, "window"],
+    ["Monday", 48, "window"], ["Monday", 47, "unlocated"], ["Friday", 47, "unlocated"], ["Monday", 47, "first_match"],
+    ["Monday", 118, "previous document"],
+  ] as const)("the approved decision stays off the %s archive (%i lines apart, %s)", async (archived, lines, location) => {
+    const quote = "The release is on Monday."
+    const statement = "The approved release is on Monday."
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const memoryFacts = event.text.includes("Approved plan") ? [{
+          id: "release", kind: "decision", statement, polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [{ rawEventId: event.id, quote }],
+        }] : []
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    // Only the 118-line gap separates the quotes into different prompts. The appendix adds a later prompt.
+    const line = lines === 48 ? "记录发布团队的背景资料，不涉及具体时间。".repeat(3) : "Background for the release team with neutral observations."
+    const prefix = `# Archived plan 📝\n\nThe release is on ${archived}.\n\n` + (line + "\n").repeat(lines) + "\n# Approved plan ✅\n\n"
+    if (lines === 48) {
+      expect(Buffer.byteLength(prefix)).toBeGreaterThan(6_000)
+      expect((prefix + quote).length).toBeLessThan(6_000)
+    }
+    const appendix = location === "window" ? "" : "\n\n# Appendix\n\n" + "More details for the team are available in the printed handbook.\n".repeat(100)
+    const entry = await write(at, "/decisions/release.md", prefix + quote + appendix)
+    const ambiguous = (lines !== 118 && archived === "Monday") || location === "previous document"
+    if (location === "previous document") {
+      // A quick revert can leave the right version ID with the archive position and hash of the intervening text.
+      const start = Buffer.byteLength(prefix.slice(0, prefix.indexOf(quote)))
+      const previous = prefix.slice(0, prefix.indexOf(quote)) + quote
+      const proof = await at.fixture.admin.query(
+        `UPDATE memory_provenance SET span_method = 'first_match', byte_start = $2, byte_end = $3,
+            document_hash = encode(sha256(convert_to($4, 'UTF8')), 'hex')
+          WHERE entry_id = $1 AND memory_kind = 'fact' AND state = 'live' RETURNING byte_start`,
+        [entry, start, start + Buffer.byteLength(quote), previous],
+      )
+      expect(proof.rows).toEqual([{ byte_start: start }])
+    } else if (location !== "window") {
+      // Simulate live evidence with no location or only the first match in the file after an edit.
+      const start = location === "unlocated" ? null : Buffer.byteLength(prefix.slice(0, prefix.indexOf(quote)))
+      const proof = await at.fixture.admin.query(
+        `UPDATE memory_provenance SET span_method = $2, byte_start = $3, byte_end = $4
+          WHERE entry_id = $1 AND memory_kind = 'fact' AND state = 'live' RETURNING document_hash`,
+        [entry, start === null ? null : location, start, start === null ? null : start + Buffer.byteLength(quote)],
+      )
+      expect(proof.rows).toEqual([{ document_hash: expect.any(String) }])
+    } else if (!ambiguous) {
+      const proof = await at.fixture.admin.query(
+        "SELECT byte_start, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+      )
+      expect(proof.rows).toEqual([{ byte_start: Buffer.byteLength(prefix), span_method: "window" }])
+    }
+    const expected = ambiguous ? undefined : statement
+    for (const task of ["When is the release according to /decisions/release.md?", "Archived plan approved plan"]) {
+      // Allow enough tokens for both CJK passages so the assertion also checks the second copy.
+      const { items } = await pack(at, task, { space_ids: [TREE_SPACE], ...(lines === 48 || appendix !== "" ? { budget_tokens: 8_000 } : {}) })
+      const archive = items.find((item) => item.text.includes("Archived plan"))
+      expect.soft(archive?.text).toContain(`The release is on ${archived}.`)
+      expect.soft(archive?.text).not.toContain("Approved plan")
+      expect.soft(archive?.memory).toBeUndefined()
+      // Knowledge narrowing can reduce the approved passage to just its quote.
+      const approved = items.find((item) => item.text.includes("Approved plan") || item.text === quote)
+      expect.soft(approved, JSON.stringify({ task, passages: items.map((item) => item.text.slice(0, 64)) })).toBeDefined()
+      expect.soft(approved?.memory?.text).toBe(expected)
+    }
+
+    // Limit retrieval to a single passage. Neither output should transfer a decision to the archive.
+    for (const query of ["Archived plan", "Approved plan"]) {
+      const input = { query, limit: 1, space_ids: [TREE_SPACE] }
+      const search = (options: { output?: "memories" } = {}) => send(at, "POST", "/v2/retrieval/search", { ...input, ...options })
+      const { data } = await ok<{ data: Item[] }>(await search())
+      expect.soft(data[0]?.text).toContain(query)
+      const memory = query === "Approved plan" ? expected : undefined
+      expect.soft(data[0]?.memory?.text).toBe(memory)
+      const { memories } = await ok<{ memories: Memory[] }>(await search({ output: "memories" }))
+      expect.soft(memories.map((item) => item.text)).toEqual(memory === undefined ? [] : [memory])
+    }
+  })
+
+  test("a shared opening sentence cannot put an approval on a passage with a different date", async () => {
+    const quote = "Ship March 3."
+    const statement = "Approved release: " + quote
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const memoryFacts = event.text.includes("Approved plan") ? [{
+          id: "release", kind: "decision", statement, polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [{ rawEventId: event.id, quote }],
+        }] : []
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    // The approved chunk starts with a sentence that occurs in the archive too.
+    const background = "Background for the release team with neutral observations.\n".repeat(118)
+    await write(at, "/decisions/release.md", "# Archived plan 📝\n\nShip March 7.\n\n" + background
+      + "\n# Approved plan ✅\n\n[Release:\n" + quote + "\n](/plan)")
+    const { items } = await pack(at, "Archived plan", { space_ids: [TREE_SPACE], budget_tokens: 8_000 })
+    const archive = items.find((item) => item.text.includes("Archived plan"))
+    expect(archive?.text).toContain("Ship March 7.")
+    expect(archive?.text).not.toContain(quote)
+    expect.soft(archive?.memory).toBeUndefined()
+    expect(items.find((item) => item.text.includes(quote))?.memory?.text).toBe(statement)
+  })
+
+  test("after an edit a second quote in the approved plan cannot support the archive", async () => {
+    const date = "The release is on Monday."
+    const signoff = "The board signed off."
+    const statement = "The approved release is on Monday."
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const memoryFacts = event.text.includes(signoff) ? [{
+          id: "release", kind: "decision", statement, polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [date, signoff].map((quote) => ({ rawEventId: event.id, quote })),
+        }] : []
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    const path = "/decisions/release.md"
+    const text = `# Archived plan 📝\n\n${date}\n\n` + "Background for the release team with neutral observations.\n".repeat(118)
+      + `\n# Approved plan ✅\n\n${date} ${signoff}`
+    const entry = await write(at, path, text)
+    const edit = await fileClient(at.app, () => at.admin.token).write(path, text + "\n\nVenue notes.")
+    // Publish without re-extracting. Only the sign-off has a unique location after the edit.
+    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* drain foreground work */ }
+    const proof = await at.fixture.admin.query(
+      `SELECT o.quote, p.span_method, p.byte_start FROM memory_provenance p
+         JOIN observations o ON o.tenant = p.tenant AND o.id = p.observation_id
+        WHERE p.entry_id = $1 AND p.version_id = $2 AND p.state = 'live' AND p.memory_kind = 'fact'`, [entry, edit.version_id],
+    )
+    expect(proof.rows).toHaveLength(2)
+    expect(proof.rows).toContainEqual(expect.objectContaining({ quote: date }))
+    expect(proof.rows).toContainEqual({ quote: signoff, span_method: "first_match", byte_start: Buffer.byteLength(text.slice(0, text.indexOf(signoff))) })
+
+    const { items } = await pack(at, `When is the release according to ${path}?`, { budget_tokens: 8_000 })
+    const archive = items.find((item) => item.text.includes("Archived plan"))
+    expect(archive?.text).toContain(date)
+    expect(archive?.text).not.toContain(signoff)
+    expect.soft(archive?.memory).toBeUndefined()
+    expect.soft(items.find((item) => item.text.includes(signoff))?.memory?.text).toBe(statement)
+    const input = { query: "Archived plan", limit: 1, space_ids: [TREE_SPACE], output: "memories" }
+    const result = await ok<{ memories: Memory[] }>(await send(at, "POST", "/v2/retrieval/search", input))
+    expect(result.memories).toEqual([])
+
+    // If the date's range belongs to an older document, the valid sign-off still supports only the approved passage.
+    const outdated = await at.fixture.admin.query(
+      `UPDATE memory_provenance p SET document_hash = encode(sha256(convert_to($3, 'UTF8')), 'hex')
+         FROM observations o WHERE o.tenant = p.tenant AND o.id = p.observation_id AND o.quote = $2
+          AND p.entry_id = $1 AND p.memory_kind = 'fact' AND p.state = 'live' RETURNING o.quote`,
+      [entry, date, text],
+    )
+    expect(outdated.rows).toEqual([{ quote: date }])
+    const again = await pack(at, `When is the release according to ${path}?`, { budget_tokens: 8_000 })
+    const archived = again.items.find((item) => item.text.includes("Archived plan"))
+    expect(archived?.text).toContain(date)
+    expect(archived?.memory).toBeUndefined()
+    expect(again.items.find((item) => item.text.includes(signoff))?.memory?.text).toBe(statement)
   })
 
   test("off, or without the knowledge map: the pack is the passage as before, and on costs fewer tokens", async () => {

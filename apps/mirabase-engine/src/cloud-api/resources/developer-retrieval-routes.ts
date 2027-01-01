@@ -445,6 +445,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
     ? await beforeDeadline(() => carriedFactMemories({
       engine, query: input.query, read: (ids) => readConfirmedFactMemories(engine, auth, ids, asOf),
       hits: outcome.results.map((hit) => ({ chunkId: hit.chunk_id, factId: outcome.factIds.get(hit.chunk_id) })),
+      checkWindows: asOf === undefined,
     }))
     : undefined
   await beforeDeadline(() => recheckApiKey(engine.db, auth))
@@ -467,6 +468,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
           occurredAt: passageTimes?.occurred_at, modifiedAt: passageTimes?.modified_at, author: passageTimes?.author,
         }
       }),
+      checkWindows: asOf === undefined,
     }))
     const pending = asOf !== undefined ? undefined : await beforeDeadline(() => readPendingProcessing(engine.db, auth, spaces))
     const moment = await beforeDeadline(() => momentReport(engine, auth, spaces, plan))
@@ -527,6 +529,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
         chunkId: hit.chunk_id, entryId: hit.entry_id, text: maskedSnippet(hit, directives, times.get(hit.version_id)), memoryKind: kinds.get(hit.entry_id),
         factId: outcome.factIds.get(hit.chunk_id), path: paths.get(hit.entry_id)?.path, url: urls.get(hit.entry_id),
       })),
+      checkWindows: asOf === undefined,
     })
   }) : undefined
   return {

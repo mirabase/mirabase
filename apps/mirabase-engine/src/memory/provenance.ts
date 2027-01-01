@@ -206,7 +206,7 @@ export const PROVENANCE_ANCHOR_MARK = "/* provenance-anchor */"
  * SQL: the content hash of document `d` (an alias with `id` and `content`): the hash its lineage artifact records, or
  * computed for a document written before lineage (the same hash, `hashBytes` of the content).
  */
-function documentHashSql(d: string): string {
+export function documentHashSql(d: string): string {
   return `COALESCE(
     (SELECT art.content_hash FROM artifacts art
       WHERE art.source_table = 'documents' AND art.source_id = ${d}.id AND art.kind = 'document'

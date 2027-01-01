@@ -6,7 +6,7 @@ import { lexicalQuery } from "@mirabase/lexical"
 import type { Engine } from "../../engine.js"
 import { statementKey } from "../../memory-model/statement-key.js"
 import { DIRECTIVE_KIND } from "../../memory/directive-guard.js"
-import { currentValuesFirst, factsCarriedByChunks } from "../../recall/carried-facts.js"
+import { currentValuesFirst, excludedAttachments, factsCarriedByChunks } from "../../recall/carried-facts.js"
 import type { RoutedMemory } from "../memory-view.js"
 
 /**
@@ -91,6 +91,7 @@ export async function searchMemoriesOf(input: {
   readonly engine: Engine
   readonly query: string
   readonly limit: number
+  readonly checkWindows?: boolean
   readonly hits: readonly MemorySourceHit[]
   readonly read: (factIds: readonly string[]) => Promise<ReadonlyMap<string, RoutedMemory>>
 }): Promise<readonly SearchMemory[]> {
@@ -117,11 +118,8 @@ export async function searchMemoriesOf(input: {
     seenStatements.add(key)
     listed.push({ memory })
   }
-  for (const hit of input.hits) {
-    if (hit.memoryKind !== undefined) {
-      add({ id: hit.entryId, kind: hit.memoryKind, text: hit.text, ...sourceFields(hit) })
-      continue
-    }
+  const selected = new Map<string, readonly RoutedMemory[]>()
+  for (const hit of passages) {
     const projected = hit.factId === undefined ? undefined : readable.get(hit.factId)
     const others = (carried.get(hit.chunkId) ?? [])
       .flatMap((factId) => factId === hit.factId ? [] : readable.get(factId) ?? [])
@@ -131,7 +129,19 @@ export async function searchMemoriesOf(input: {
     // one matched by meaning, shares none, and an empty answer would be worse than a few short statements.
     const matching = others.some((other) => other.overlap > 0) ? others.filter((other) => other.overlap > 0) : others
     const chosen = [...(projected === undefined ? [] : [projected]), ...matching.map((other) => other.memory)].slice(0, MAX_MEMORIES_PER_PASSAGE)
-    for (const memory of chosen) add({ ...memory, ...sourceFields(hit) })
+    selected.set(hit.chunkId, chosen)
+  }
+  // Drop unsupported pairs before deduplication so the same fact can still be served from its own passage.
+  const excluded = input.checkWindows ? await excludedAttachments(input.engine, [...selected].flatMap(([chunkId, memories]) =>
+    memories.map((memory) => ({ chunkId, factId: memory.id })))) : undefined
+  for (const hit of input.hits) {
+    if (hit.memoryKind !== undefined) {
+      add({ id: hit.entryId, kind: hit.memoryKind, text: hit.text, ...sourceFields(hit) })
+      continue
+    }
+    for (const memory of selected.get(hit.chunkId) ?? []) {
+      if (!excluded?.get(hit.chunkId)?.has(memory.id)) add({ ...memory, ...sourceFields(hit) })
+    }
   }
   return currentValuesFirst(listed).slice(0, input.limit).map((item) => item.memory)
 }
