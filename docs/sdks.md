@@ -75,6 +75,35 @@ Source in `sdk-go/`; Go 1.23 or newer, standard library only. It covers files, S
 
 When you [stream an answer](../sdk-go/README.md#streaming-answers), each successful `Next()` updates `Text()` through that event. `Final()` stays nil until you read the final event. If a read also returns an error, `Next()` delivers the preceding events before `Err()` reports the error. Calling `Close()` stops iteration. Canceling the request context discards buffered events and reports the context error on the next read.
 
+## Watch for changes to shared memories
+
+An agent that caches a decision can listen for other agents to change or forget it. Pass the event kinds to
+`changes.list` for one page or `changes.watch` to follow the feed. The watch keeps the same selection across
+polls and reconnects. In TypeScript both methods capture the requested Space and event kinds at call time,
+even if you later reuse the options for a different feed.
+
+| SDK | Follow changes |
+|---|---|
+| TypeScript | `mb.changes.watch({ ops: ["memory_created", "memory_updated", "memory_forgotten"] })` |
+| Python, including async | `mb.changes.watch(ops=["memory_created", "memory_updated", "memory_forgotten"])` |
+| Go | `mb.Changes.Watch(&mirabase.ChangesListParams{Ops: []string{"memory_created", "memory_updated", "memory_forgotten"}})` |
+
+Key cached items by the opaque `memory_ref` from a [memory event](api.md#several-agents-in-one-space).
+Events carry no memory text. When an event includes `memory_id`, read the memory with the agent's own key before
+using it. Discard the cached item on `memory_forgotten`. That event omits `memory_id`, and earlier events for the
+same memory lose it too.
+
+When switching Spaces or event filters, stop the old watch. Abort its signal in TypeScript, call `stream.close()`
+in Python (`await stream.close()` for async), or cancel the Go context. The watch discards undelivered events
+from the current page. A Python poll already in flight may still take its full wait. The cursor stays at the last
+fully delivered page. Resuming the same subscription can replay earlier events from an unfinished page, so
+deduplicate by `seq`. Keep a separate cursor for each Space and selection.
+
+Without `ops` the feed delivers creates, updates, moves, deletes and restores. With `ops` it delivers only the kinds
+listed. For example, include `processed` to learn when processing finishes. The filter applies to main only and needs
+processing or memory events enabled on the server. The server returns `422` if you combine `ops` with `branch`,
+send an empty list, repeat a kind or request an unsupported kind. The activity summary has no `ops` filter.
+
 ## CLI
 
 `clients/mirabase-cli` is the `mirabase` command, a Go program for macOS and Linux. It reads main without creating a branch (`mirabase ls`, `cat` and `pull`; a key that can only read is enough), syncs a directory with a Space without FUSE (`mirabase sync`, then `mirabase drain` to wait until every local write is uploaded), mounts a Space as a directory (`mirabase mount` and `unmount`), manages branches (`mirabase branch create|list|get|rename|extend|diff|checkpoint|checkpoints|rollback|merge|abandon`), saves a Git repository into a Space and restores it (`mirabase git save|restore|worktree`), and adds the MCP endpoint to an agent host (`mirabase connect <host>`, which writes no key). `mirabase help` prints the usage, `mirabase <command> --help` a command's flags, and `mirabase completion bash|zsh|fish` a shell completion script. On Windows, install and run it inside WSL 2: the npm command below installs the Linux binary there, `sync` needs nothing more, and a mount needs `fuse3` in the WSL distribution (not tested). [clients/mirabase-cli/README.md](../clients/mirabase-cli/README.md) has the commands, the exit codes of `drain` and the FUSE requirements.

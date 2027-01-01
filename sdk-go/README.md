@@ -151,7 +151,7 @@ The client is safe for concurrent use. Printing it (`%v`, `%+v`, `%#v`) or encod
 | Area | Methods |
 | --- | --- |
 | Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `ReadTextWindow`, `Stat`, `Delete`, `Versions`, `Diff`; `Tree.List` |
-| Changes | `Changes.List` (one page of a Space's change feed from a cursor, filtered by `ActorID`, `ExcludeActor`, `SessionID` and `ConnectionID`), `Watch` (follows the feed with long polls and reconnects; `ExcludeActor: "me"` skips your own writes) |
+| Changes | `Changes.List` (one page of a Space's change feed from a cursor, filtered by `Ops`, `ActorID`, `ExcludeActor`, `SessionID` and `ConnectionID`), `Watch` (follows the feed with long polls and reconnects; `ExcludeActor: "me"` skips your own writes) |
 | Spaces | `Spaces.List`, `Get`, `Default`, `Create`, `Update`, `Ensure`, `FindByExternalID`, `Delete`; `Client.Space`, `SpaceFor`, `SpaceID` |
 | Entries | `Entries.List`, `Get`, `Delete`, `Restore` (out of the trash); `ListVersions`, `Diff`, `Revert` (an older version becomes the latest, as a new version) |
 | Retrieval | `Search`, `Context`, `ContextFeedback`, `Answer`, `AnswerStream` |

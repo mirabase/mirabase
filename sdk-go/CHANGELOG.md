@@ -13,6 +13,8 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
   `upload_part_no_etag`, and completes in ascending part-number order.
 - `Entries.Diff` and `Files.Diff` compare two versions of a file (`GET /v2/entries/{entry_id}/diff` and
   `GET /v2/spaces/{space_id}/files/diff`), returning a `VersionDiff`.
+- `Changes.List` and `Changes.Watch` take `ChangesListParams.Ops` to select content, memory and processing events.
+- Canceling a change watch discards the rest of the buffered page and keeps the last fully delivered cursor.
 
 ## 0.12.0
 

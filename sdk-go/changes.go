@@ -5,7 +5,9 @@ import (
 	"errors"
 	"iter"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -43,6 +45,9 @@ type ChangesListParams struct {
 	// ConnectionID keeps only changes written through this connection, as Change.WrittenBy shows it: a grant for
 	// every reader, a key only for an account admin.
 	ConnectionID string
+	// Ops selects only these event kinds, for example []string{"processed", "memory_forgotten"}.
+	// Nil gives content changes. The service returns 422 for an empty list, duplicates or disabled events.
+	Ops []string
 }
 
 // Change is one change to a file or other Entry. Events can repeat, so apply them by EntryID.
@@ -116,6 +121,9 @@ func (s *ChangesService) list(ctx context.Context, spaceID string, p ChangesList
 	if p.WaitSeconds > 0 {
 		query.Set("wait", strconv.Itoa(p.WaitSeconds))
 	}
+	if p.Ops != nil {
+		query.Set("ops", strings.Join(p.Ops, ","))
+	}
 	out := &ChangeFeed{}
 	meta, err := s.c.t.call(ctx, &request{op: opChangesList, pathParams: map[string]string{"space_id": spaceID}, query: query}, nil, out, opts)
 	if err != nil {
@@ -148,6 +156,7 @@ func (s *ChangesService) Watch(params *ChangesListParams, opts ...RequestOption)
 	p := ChangesListParams{}
 	if params != nil {
 		p = *params
+		p.Ops = slices.Clone(params.Ops)
 	}
 	return &ChangeStream{s: s, params: p, opts: opts, cursor: p.Cursor}
 }
@@ -208,6 +217,9 @@ func (w *ChangeStream) All(ctx context.Context) iter.Seq2[Change, error] {
 			for _, change := range page.Data {
 				if change.Seq <= lastSeq {
 					continue
+				}
+				if ctx.Err() != nil {
+					return
 				}
 				lastSeq = change.Seq
 				if !yield(change, nil) {

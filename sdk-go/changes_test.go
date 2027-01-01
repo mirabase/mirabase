@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ func TestChangesListSendsCursorAndFilters(t *testing.T) {
 	c, _ := newTestClient(t, f, WithSpace("spc_1"))
 	feed, err := c.Changes.List(context.Background(), &ChangesListParams{
 		Cursor: "cur_7", WaitSeconds: 5, Limit: 10, ActorID: "prn_1", ExcludeActor: "me", SessionID: "chat-1", ConnectionID: "con_1",
+		Ops: []string{"create", "update"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +43,7 @@ func TestChangesListSendsCursorAndFilters(t *testing.T) {
 		t.Fatalf("%+v", ch)
 	}
 	q := f.requests[0].Query
-	want := map[string]string{"cursor": "cur_7", "wait": "5", "limit": "10", "actor_id": "prn_1", "exclude_actor": "me", "session_id": "chat-1", "connection_id": "con_1"}
+	want := map[string]string{"cursor": "cur_7", "wait": "5", "limit": "10", "actor_id": "prn_1", "exclude_actor": "me", "session_id": "chat-1", "connection_id": "con_1", "ops": "create,update"}
 	for k, v := range want {
 		if strings.Join(q[k], ",") != v {
 			t.Fatalf("%s = %v in %v", k, q[k], q)
@@ -55,6 +57,53 @@ func TestChangesListSendsCursorAndFilters(t *testing.T) {
 	}
 	if q := f.requests[1].Query; len(q) != 0 {
 		t.Fatalf("nil params sent %v", q)
+	}
+}
+
+func TestChangesWatchKeepsOpsAfterReconnectAndDeliversForgetWithoutID(t *testing.T) {
+	f := newFakeServer(t)
+	path := "/v2/spaces/spc_1/changes"
+	f.queue("GET", path, jsonReply(200, feedJSON("cur_6", false)))
+	f.queue("GET", path, apiError(503, "unavailable", ""))
+	f.queue("GET", path, jsonReply(200, `{"data":[{"seq":7,"op":"memory_forgotten","entry_id":"ent_7","event_id":"evt_7","memory_ref":"ref_1","created_at":"2026-12-22T10:00:00Z"}],"cursor":"cur_7","has_more":false}`))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	ops := []string{"processed", "memory_forgotten"}
+	stream := c.Changes.Watch(&ChangesListParams{Ops: ops, ExcludeActor: "me"})
+	ops[1] = "update"
+	var got Change
+	for change, err := range stream.All(context.Background()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = change
+		break
+	}
+	if got.Op != "memory_forgotten" || got.MemoryRef != "ref_1" || got.MemoryID != "" {
+		t.Fatalf("change %+v", got)
+	}
+	if len(f.requests) != 3 {
+		t.Fatalf("%d requests", len(f.requests))
+	}
+	for i, cursor := range []string{"", "cur_6", "cur_6"} {
+		q := f.requests[i].Query
+		if !slices.Equal(q["ops"], []string{"processed,memory_forgotten"}) ||
+			strings.Join(q["cursor"], ",") != cursor || strings.Join(q["exclude_actor"], ",") != "me" {
+			t.Fatalf("request %d query %v", i, q)
+		}
+	}
+}
+
+func TestChangesWatchSendsEmptyOpsAndStopsOn422(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("GET", "/v2/spaces/spc_1/changes", apiError(422, "validation_error", ""))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	var last error
+	for _, err := range c.Changes.Watch(&ChangesListParams{Ops: []string{}}).All(context.Background()) {
+		last = err
+	}
+	var apiErr *Error
+	if !errors.As(last, &apiErr) || apiErr.Status != 422 || len(f.requests) != 1 || !slices.Equal(f.requests[0].Query["ops"], []string{""}) {
+		t.Fatalf("last %v, requests %+v", last, f.requests)
 	}
 }
 
@@ -161,6 +210,42 @@ func TestChangesWatchStopsWhenTheLoopBreaksOrCtxEnds(t *testing.T) {
 	}
 }
 
+func TestChangesWatchCancelKeepsLastFullyDeliveredCursor(t *testing.T) {
+	for _, tc := range []struct {
+		after  int64
+		want   []int64
+		cursor string
+	}{
+		{1, []int64{1}, "cur_0"},
+		{2, []int64{1, 2}, "cur_2"},
+	} {
+		t.Run(tc.cursor, func(t *testing.T) {
+			f := newFakeServer(t)
+			f.queue("GET", "/v2/spaces/spc_1/changes", jsonReply(200, feedJSON("cur_2", false, "1", "2")))
+			c, _ := newTestClient(t, f, WithSpace("spc_1"))
+			stream := c.Changes.Watch(&ChangesListParams{Cursor: "cur_0", Ops: []string{"update"}})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var seqs []int64
+			for change, err := range stream.All(ctx) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				seqs = append(seqs, change.Seq)
+				if change.Seq == tc.after {
+					cancel()
+				}
+			}
+			if !slices.Equal(seqs, tc.want) || stream.Cursor() != tc.cursor {
+				t.Fatalf("seqs %v, cursor %q", seqs, stream.Cursor())
+			}
+			if len(f.requests) != 1 || !slices.Equal(f.requests[0].Query["ops"], []string{"update"}) {
+				t.Fatal("expected one poll for updates")
+			}
+		})
+	}
+}
+
 // dropConnection cuts the connection halfway through a page, as a network cut or a proxy that gives up does. It
 // sends the headers first: net/http itself retries a request whose connection closed before any response.
 func dropConnection(t *testing.T) reply {
@@ -206,7 +291,7 @@ func TestChangesWatchPinsACursorAndResumesAfterADroppedConnection(t *testing.T) 
 	// The first request pins the cursor without waiting; the one after the dropped connection resumes from it.
 	for i, want := range []struct{ cursor, wait string }{{"", ""}, {"cur_5", "30"}, {"cur_5", "30"}, {"cur_6", "30"}} {
 		q := f.requests[i].Query
-		if strings.Join(q["cursor"], ",") != want.cursor || strings.Join(q["wait"], ",") != want.wait {
+		if q["ops"] != nil || strings.Join(q["cursor"], ",") != want.cursor || strings.Join(q["wait"], ",") != want.wait {
 			t.Fatalf("request %d query %v", i, q)
 		}
 	}

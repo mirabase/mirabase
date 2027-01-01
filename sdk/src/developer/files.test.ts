@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { apiError, FakeDeveloperServer, sha256Base64 } from "../../test-support/fake-developer-server.js";
-import { type ContentView, MAX_PUT_BYTES, Mirabase, MirabaseConfigError, MirabaseError } from "./index.js";
+import { type ChangeOp, type ContentView, MAX_PUT_BYTES, Mirabase, MirabaseConfigError, MirabaseError } from "./index.js";
 
 const FILES = "/v2/spaces/spc_default/files";
 const UPLOADS = "/v2/spaces/spc_default/uploads";
@@ -518,6 +518,7 @@ describe("changes.watch", () => {
     await expect(take(stream, 3)).resolves.toEqual([1, 2, 3]);
     const requests = server.to("GET", CHANGES);
     expect(requests[0]?.query.get("cursor")).toBeNull();
+    expect(requests.every(({ query }) => !query.has("ops"))).toBe(true);
     expect(requests.map((request) => request.query.get("wait"))).toEqual(["0", "30", "30"]);
     expect(requests[1]?.query.get("cursor")).toBe("c1");
     expect(requests[2]?.query.get("cursor")).toBe("c2");
@@ -561,15 +562,95 @@ describe("changes.watch", () => {
 
   test("list sends only the filters it is given", async () => {
     server.queue("GET", CHANGES, page("c1")).route("GET", CHANGES, page("c2"));
-    await mb.changes.list({ actorId: "me", sessionId: "ses_1" });
+    await mb.changes.list({ actorId: "me", sessionId: "ses_1", ops: ["create", "update"] });
     await mb.changes.list();
     const [filtered, plain] = server.to("GET", CHANGES);
     expect(filtered?.query.get("actor_id")).toBe("me");
     expect(filtered?.query.get("session_id")).toBe("ses_1");
+    expect(filtered?.query.getAll("ops")).toEqual(["create,update"]);
     expect(filtered?.query.has("exclude_actor")).toBe(false);
     expect(filtered?.query.has("connection_id")).toBe(false);
     expect(plain?.query.has("actor_id")).toBe(false);
     expect(plain?.query.has("session_id")).toBe(false);
+    expect(plain?.query.has("ops")).toBe(false);
+  });
+
+  test("list captures the requested events before resolving the Space", async () => {
+    server.queue("GET", CHANGES, page("c1"));
+    const ops: ChangeOp[] = ["memory_forgotten"];
+    const pending = mb.changes.list({ ops });
+    ops[0] = "processed";
+    await pending;
+    expect(server.to("GET", CHANGES)[0]?.query.getAll("ops")).toEqual(["memory_forgotten"]);
+  });
+
+  test("watch keeps the default events when the caller reuses the options between polls", async () => {
+    server.queue("GET", CHANGES, page("c1", 1)).queue("GET", CHANGES, page("c2", 2));
+    const options: { cursor: string; ops?: ChangeOp[] } = { cursor: "c0" };
+    const stream = mb.changes.watch(options);
+    await stream.next();
+    options.ops = ["memory_forgotten"];
+    await stream.next();
+    await stream.return?.();
+    const queries = server.to("GET", CHANGES).map(({ query }) => [query.get("cursor"), query.get("ops")]);
+    expect(queries).toEqual([["c0", null], ["c1", null]]);
+  });
+
+  test("watch keeps the Space that goes with its cursor before the first poll", async () => {
+    const other = "/v2/spaces/spc_other/changes";
+    server.queue("GET", CHANGES, page("c1", 1)).queue("GET", other, page("c9", 9));
+    const options = { space: "spc_default", cursor: "c0" };
+    const stream = mb.changes.watch(options);
+    options.space = "spc_other";
+    await expect(take(stream, 1)).resolves.toEqual([1]);
+    await stream.return?.();
+    expect(server.to("GET", CHANGES)[0]?.query.get("cursor")).toBe("c0");
+    expect(server.to("GET", other)).toHaveLength(0);
+  });
+
+  test("watch reads the Space, cursor and filters from class getters", async () => {
+    class Feed {
+      get spaceId() { return "spc_other"; }
+      get cursor() { return "c7"; }
+      get actorId() { return "me"; }
+      get ops(): ChangeOp[] { return ["update"]; }
+    }
+    const other = "/v2/spaces/spc_other/changes";
+    server.queue("GET", CHANGES, page("c1", 1)).queue("GET", other, page("c8", 8));
+    const stream = mb.changes.watch(new Feed());
+    expect(stream.cursor).toBe("c7");
+    await expect(take(stream, 1)).resolves.toEqual([8]);
+    await stream.return?.();
+    const query = server.to("GET", other)[0]?.query;
+    expect(query?.get("cursor")).toBe("c7");
+    expect(query?.get("actor_id")).toBe("me");
+    expect(query?.get("ops")).toBe("update");
+    expect(server.to("GET", CHANGES)).toHaveLength(0);
+  });
+
+  test("watch keeps the requested events after a reconnect, including a forget without a memory id", async () => {
+    const forgotten = { ...change(7), op: "memory_forgotten", memory_ref: "ref_1", event_id: "evt_7" };
+    server
+      .queue("GET", CHANGES, page("c6"))
+      .queue("GET", CHANGES, apiError(503, "unavailable"))
+      .queue("GET", CHANGES, { json: { data: [forgotten], cursor: "c7", has_more: false } });
+    const ops: ChangeOp[] = ["processed", "memory_forgotten"];
+    const stream = mb.changes.watch({ ops, excludeActor: "me" });
+    ops.pop();
+    await expect(stream.next()).resolves.toEqual({ value: forgotten, done: false });
+    const requests = server.to("GET", CHANGES);
+    expect(requests.map(({ query }) => query.get("cursor"))).toEqual([null, "c6", "c6"]);
+    for (const { query } of requests) {
+      expect(query.getAll("ops")).toEqual(["processed,memory_forgotten"]);
+      expect(query.get("exclude_actor")).toBe("me");
+    }
+    await stream.return?.();
+  });
+
+  test("an empty event list reaches the server and its 422 ends the watch", async () => {
+    server.route("GET", CHANGES, apiError(422, "validation_error"));
+    await expect(mb.changes.watch({ ops: [] }).next()).rejects.toMatchObject({ status: 422 });
+    expect(server.to("GET", CHANGES).map(({ query }) => query.get("ops"))).toEqual([""]);
   });
 
   test("watch carries the filters on every poll", async () => {
@@ -651,6 +732,23 @@ describe("changes.watch", () => {
     const seqs: number[] = [];
     for await (const item of mb.changes.watch({ signal: controller.signal })) seqs.push(item.seq);
     expect(seqs).toEqual([1]);
+  });
+
+  test.each([
+    { after: 1, expected: [1], cursor: "c0" },
+    { after: 2, expected: [1, 2], cursor: "c2" },
+  ])("aborting after change $after keeps the last fully delivered cursor", async ({ after, expected, cursor }) => {
+    const controller = new AbortController();
+    server.queue("GET", CHANGES, page("c2", 1, 2));
+    const stream = mb.changes.watch({ cursor: "c0", ops: ["update"], signal: controller.signal });
+    const seqs: number[] = [];
+    for await (const item of stream) {
+      seqs.push(item.seq);
+      if (item.seq === after) controller.abort();
+    }
+    expect(seqs).toEqual(expected);
+    expect(stream.cursor).toBe(cursor);
+    expect(server.to("GET", CHANGES).map(({ query }) => query.get("ops"))).toEqual(["update"]);
   });
 
   test("a loop can break out", async () => {

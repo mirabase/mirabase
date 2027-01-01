@@ -1100,15 +1100,40 @@ class Watch(Base):
         self.server.queue("GET", CHANGES, page("c1"))
         self.server.route("GET", CHANGES, page("c2"))
         mb = self.client()
-        mb.changes.list(actor_id="me", session_id="ses_1")
+        mb.changes.list(actor_id="me", session_id="ses_1", ops=["create", "update"])
         mb.changes.list()
         filtered, plain = self.server.to("GET", CHANGES)
         self.assertEqual(filtered.query["actor_id"], "me")
+        self.assertEqual(filtered.query["ops"], "create,update")
         self.assertEqual(filtered.query["session_id"], "ses_1")
         self.assertNotIn("exclude_actor", filtered.query)
         self.assertNotIn("connection_id", filtered.query)
+        self.assertNotIn("ops", plain.query)
         self.assertNotIn("actor_id", plain.query)
         self.assertNotIn("session_id", plain.query)
+
+    def test_watch_keeps_event_kinds_after_reconnect_and_delivers_a_forget_without_a_memory_id(self) -> None:
+        event = {"seq": 7, "op": "memory_forgotten", "entry_id": "e7", "created_at": "t",
+                 "memory_ref": "ref_1", "event_id": "evt_7"}
+        self.server.queue("GET", CHANGES, page("c6"))
+        self.server.queue("GET", CHANGES, api_error(503, "unavailable"))
+        self.server.queue("GET", CHANGES, {"json": {"data": [event], "cursor": "c7", "has_more": False}})
+        ops = ["processed", "memory_forgotten"]
+        stream = self.client().changes.watch(ops=ops, exclude_actor="me")
+        ops.pop()
+        self.assertEqual(next(stream), event)
+        requests = self.server.to("GET", CHANGES)
+        self.assertEqual([request.query.get("cursor") for request in requests], [None, "c6", "c6"])
+        for request in requests:
+            self.assertEqual(request.query["ops"], "processed,memory_forgotten")
+            self.assertEqual(request.query["exclude_actor"], "me")
+
+    def test_empty_ops_reaches_the_server_and_422_ends_the_watch(self) -> None:
+        self.server.route("GET", CHANGES, api_error(422, "validation_error"))
+        with self.assertRaises(MirabaseError) as caught:
+            next(self.client().changes.watch(ops=[]))
+        self.assertEqual(caught.exception.status, 422)
+        self.assertEqual([request.query.get("ops") for request in self.server.to("GET", CHANGES)], [""])
 
     def test_filters_ride_on_every_poll(self) -> None:
         self.server.queue("GET", CHANGES, page("c1", 1))
@@ -1130,7 +1155,7 @@ class Watch(Base):
         stream = self.client().changes.watch()
         self.take(stream, 1)
         request = self.server.to("GET", CHANGES)[0]
-        for name in ("actor_id", "exclude_actor", "session_id", "connection_id"):
+        for name in ("actor_id", "exclude_actor", "session_id", "connection_id", "ops"):
             self.assertNotIn(name, request.query)
 
     def test_resumes_after_a_drop_a_5xx_and_a_429(self) -> None:
@@ -1173,6 +1198,20 @@ class Watch(Base):
         with self.assertRaises(MirabaseError):
             next(self.client().changes.watch())
         self.assertEqual(len(self.server.to("GET", CHANGES)), 1)
+
+    def test_close_only_advances_past_a_fully_delivered_page(self) -> None:
+        for stop, cursor in ((1, "c0"), (2, "c2")):
+            with self.subTest(stop=stop):
+                self.server.queue("GET", CHANGES, page("c2", 1, 2))
+                stream = self.client().changes.watch(cursor="c0", ops=["update"])
+                seen = []
+                for event in stream:
+                    seen.append(event["seq"])
+                    if event["seq"] == stop:
+                        stream.close()
+                self.assertEqual(seen, list(range(1, stop + 1)))
+                self.assertEqual(stream.cursor, cursor)
+        self.assertEqual(len(self.server.to("GET", CHANGES)), 2)
 
     def test_close_ends_the_stream(self) -> None:
         stream_holder: list = []
@@ -1502,17 +1541,21 @@ class Async(Base):
         self.server.with_default_space()
         self.server.route("POST", "/v2/retrieval/search", {"json": {"data": [{"entry_id": "e"}]}})
         self.server.queue("GET", TREE, {"json": {"data": [{"path": "/a"}], "changes_cursor": "ch"}})
-        self.server.route("GET", CHANGES, page("c1", 1))
+        self.server.route("GET", CHANGES, page("c2", 1, 2))
 
         async def run() -> None:
             mb = self.client_async()
             self.assertEqual(await mb.search("q"), [{"entry_id": "e"}])
             self.assertEqual([node["path"] async for node in mb.tree("/")], ["/a"])
-            stream = mb.changes.watch()
+            await mb.changes.list(ops=["processed"])
+            stream = mb.changes.watch(ops=["create", "update"])
             self.assertEqual((await anext(stream))["seq"], 1)
             await stream.close()
+            self.assertEqual([event async for event in stream], [])
+            self.assertIsNone(stream.cursor)
 
         asyncio.run(run())
+        self.assertEqual([r.query["ops"] for r in self.server.to("GET", CHANGES)], ["processed", "create,update"])
 
 
 if __name__ == "__main__":

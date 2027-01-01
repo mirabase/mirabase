@@ -82,6 +82,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.12.0`.
+- TypeScript, Python and Go SDKs: `changes.list` and `changes.watch` take [`ops`](docs/sdks.md#watch-for-changes-to-shared-memories) (`Ops` in Go) to select content, memory and processing events on main.
 
 ### Fixed
 
@@ -192,6 +193,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   entries with non-retryable `invalid_response`, and failing with `upload_incomplete` when a requested part is missing),
   rejects empty or white-space-only `ETag` headers on part `PUT`s with `upload_part_no_etag`, and completes in ascending
   part-number order.
+- TypeScript, Python and Go SDKs stop delivering buffered changes when a watch is canceled. The cursor stays at
+  the last fully delivered page so a resumed watch can pick up the remaining events.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
 - MCP: `mira_forget` no longer says that a forgotten account memory can be restored, since forgetting one erases it
