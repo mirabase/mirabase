@@ -219,12 +219,31 @@ export function highlight(text: string, terms: readonly string[]): readonly Segm
   if (wanted.length === 0 || text === "") return [{ text, match: false }]
   const lower = text.toLowerCase()
   const marked = new Uint8Array(text.length)
+  // A letter whose lower case changes length (e.g. U+0130 `İ` -> `i\u0307`) shifts every later UTF-16 offset.
+  let starts: number[] | undefined
+  let ends: number[] | undefined
+  if (lower.length !== text.length) {
+    starts = []
+    ends = []
+    for (let i = 0; i < text.length; ) {
+      const code = text.codePointAt(i)!
+      const width = code > 0xffff ? 2 : 1
+      const foldedLength = text.slice(i, i + width).toLowerCase().length
+      for (let j = 0; j < foldedLength; j += 1) {
+        starts.push(i)
+        ends.push(i + width)
+      }
+      i += width
+    }
+  }
   for (const term of wanted) {
     let from = 0
     for (;;) {
       const at = lower.indexOf(term, from)
       if (at < 0) break
-      marked.fill(1, at, at + term.length)
+      const markStart = starts ? starts[at]! : at
+      const markEnd = ends ? ends[at + term.length - 1]! : at + term.length
+      marked.fill(1, markStart, markEnd)
       from = at + 1
     }
   }
