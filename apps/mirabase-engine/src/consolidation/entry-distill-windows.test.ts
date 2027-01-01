@@ -9,6 +9,7 @@ import {
   distillWindowRuns,
   mergeWindowBatches,
   planDistillWindows,
+  windowQuoteAnchors,
 } from "./entry-distill-windows.js"
 import type { EntryDistillationInput } from "./entry-distillation.js"
 
@@ -139,6 +140,24 @@ describe("mergeWindowBatches", () => {
   const fact = (id: string, statement: string, quote: string, validFrom?: string) => ({
     id, kind: "profile", statement, sources: [{ rawEventId: "ent", quote }],
     ...(validFrom === undefined ? {} : { validFrom }),
+  })
+
+  test("a partial number cannot claim a quote from a later window, even at a split", () => {
+    for (const [before, partial, after, quote] of [
+      ["📅 ", "March 30", ". ", "March 3"],
+      ["📅 ", "March 3", "0. ", "March 3"],
+      ["票 1", "3 tickets", ". ", "3 tickets"],
+    ] as const) {
+      const prefix = before + partial + after
+      const content = prefix + quote
+      const first = { span: { start: before.length, end: before.length + partial.length } }
+      const next = { span: { start: prefix.length, end: content.length } }
+      const batch = { facts: [fact("a", quote, quote)], relations: [] }
+      expect(windowQuoteAnchors(content, [first], [batch])).toEqual([])
+      expect(windowQuoteAnchors(content, [first, next], [batch, batch])).toEqual([
+        { quote, start: [...prefix].length, end: [...content].length },
+      ])
+    }
   })
 
   test("statements equal after normalization keep the earliest window, merge sources, and move relation endpoints", () => {

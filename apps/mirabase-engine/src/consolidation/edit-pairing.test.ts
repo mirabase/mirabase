@@ -100,6 +100,68 @@ describe("pairing an edit's retired facts with their new values", () => {
     expect(pairEditReplacements(retired, added, { before, after })).toEqual(new Map())
   })
 
+  test("adding or removing a digit at either end of a quote replaces the old value", () => {
+    for (const [short, long] of [["The launch is on March 3", "The launch is on March 30"], ["3 tickets remain", "13 tickets remain"]] as const) {
+      const a = [fact("a", "decision", short, short)]
+      const b = [fact("b", "decision", long, long)]
+      const before = `${short}.`
+      for (const after of [`${long}.`, `${long.replace(" ", "  ")}.`]) {
+        expect(pairEditReplacements(a, b, { before, after })).toEqual(new Map([["a", "b"]]))
+        expect(pairEditReplacements(b, a, { before: after, after: before })).toEqual(new Map([["b", "a"]]))
+        expect(pairEditReplacements(a, b, { before, after: `${after} ${before}` })).toEqual(new Map())
+      }
+    }
+  })
+
+  test("an unchanged quote cannot outweigh the edited date and seat count in the same hunk", () => {
+    const context = "The launch is in Oslo."
+    const date = "The launch is on March 3"
+    const seats = "We have 12 seats."
+    const moreSeats = "We have 32 seats."
+    const before = [context, date, seats].join("\n")
+    const retired = [
+      fact("old_date", "decision", "Launch on March 3.", date, context),
+      fact("old_seats", "decision", "12 seats available.", seats),
+    ]
+    for (const day of ["30", "4"]) {
+      const next = `The launch is on March ${day}`
+      const after = [context, next, moreSeats].join("\n")
+      const added = [
+        fact("new_date", "decision", `Launch on March ${day}.`, next),
+        fact("new_seats", "decision", "32 seats available in Oslo.", moreSeats, context),
+      ]
+      expect(pairEditReplacements(retired, added, { before, after })).toEqual(new Map([["old_date", "new_date"], ["old_seats", "new_seats"]]))
+      expect(pairEditReplacements(retired.slice(0, 1), added.slice(1), { before, after })).toEqual(new Map())
+    }
+  })
+
+  test("shared context inside a longer quote is not evidence of a replacement", () => {
+    const venue = "The venue is in Oslo."
+    const before = `${venue}\nThe launch is on March 3`
+    const after = `${venue}\nWe have 32 seats.`
+    const retired = [fact("date", "decision", "Launch on March 3.", before)]
+    const added = [fact("seats", "decision", "32 seats in Oslo.", after)]
+    expect(pairEditReplacements(retired, added, { before, after })).toEqual(new Map())
+  })
+
+  test("a partial match on an unchanged line does not hide the changed line", () => {
+    const old = "The launch is on March 3"
+    const next = "The launch is on March 31"
+    const line = "The launch is on March 30.\n"
+    expect(pairEditReplacements(
+      [fact("a", "decision", old, old)], [fact("b", "decision", next, next)],
+      { before: line + old, after: line + next },
+    )).toEqual(new Map([["a", "b"]]))
+  })
+
+  test("a truncated quote on an unchanged number does not invent a replacement", () => {
+    const quote = "The launch is on March 3"
+    const before = `${quote}0.`
+    const a = [fact("a", "decision", "March release.", quote)]
+    const b = [fact("b", "decision", "Release in March.", quote)]
+    expect(pairEditReplacements(a, b, { before, after: `${before} New note.` })).toEqual(new Map())
+  })
+
   test("a fact whose sentence is unchanged is never paired, even by its statement", () => {
     const retired = [fact("old_channel", "decision", "The invalidation channel is cart-events.", "The invalidation channel is cart-events.")]
     const added = [fact("new_channel", "decision", "The invalidation channel is cart-events, per the design.", "The invalidation channel is cart-events.")]
@@ -142,6 +204,15 @@ describe("pairUnchangedRestatements: a reworded memory of a sentence the edit di
     const previous = [fact("r1_2", "decision", "Morgan owns the seating chart.", "Morgan owns the seating chart.")]
     const fresh = [fact("r2_5", "decision", "Morgan is responsible for the seating chart", "Morgan owns the seating chart")]
     expect(pairUnchangedRestatements(previous, fresh, TEXT)).toEqual(new Map([["r2_5", "r1_2"]]))
+  })
+
+  test("a more specific quote must have occurred in full in the previous text to keep the id", () => {
+    const previous = [fact("old", "decision", "A March launch.", "The launch is on March")]
+    const fresh = [fact("new", "decision", "Launch on March 3.", "The launch is on March 3")]
+    const before = "The launch is on March 30."
+    const after = "The launch is on March 3."
+    expect(pairUnchangedRestatements(previous, fresh, after, before)).toEqual(new Map())
+    expect(pairUnchangedRestatements(previous, fresh, after, `${before} ${after}`)).toEqual(new Map([["new", "old"]]))
   })
 
   test("a previous fact whose quote is gone is an edited value, not a restatement", () => {

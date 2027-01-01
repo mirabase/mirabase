@@ -112,6 +112,37 @@ const CITED_CTE = `
   )`
 
 /**
+ * First match for a source quote, excluding substrings of longer ASCII digit runs ("March 3" in "March 30").
+ * Usually only the first hit needs checking. If it cuts a number and there are more hits, mark both ends of
+ * digit runs in the document and quote so a single literal search skips every partial match, including overlaps.
+ * Each marker starts with # and ends with !. Escape those two characters too so a match cannot start in
+ * the middle of a marker. Join adjacent digits by removing touching boundaries. This uses a fixed
+ * number of literal replacements, independent of the number of matches. Decode just the prefix for the original
+ * one-based character position. OFFSET 0 keeps PostgreSQL from inlining and repeating each search.
+ */
+function sourceQuotePositionSql(text: string, quote: string): string {
+  const digits = "0123456789"
+  const digit = `[${digits}]`
+  const mark = (value: string) => {
+    const escaped = `replace(replace(replace(replace(${value}, '#', '#a'), '!', '#b'), '#a', '#a!'), '#b', '#b!')`
+    const marked = [...digits].reduce((sql, n) => `replace(${sql}, '${n}', '#<!${n}#>!')`, escaped)
+    return `replace(${marked}, '#>!#<!', '')`
+  }
+  const prefix = "replace(replace(replace(replace(left(marked, hit - 1), '#<!', ''), '#>!', ''), '#a!', '#'), '#b!', '!')"
+  return `(SELECT CASE
+            WHEN pos = 0 THEN 0
+            WHEN (left(${quote}, 1) ~ '${digit}' AND substr(${text}, pos - 1, 1) ~ '${digit}')
+              OR (right(${quote}, 1) ~ '${digit}' AND substr(${text}, pos + char_length(${quote}), 1) ~ '${digit}')
+            THEN CASE WHEN strpos(substr(${text}, pos + 1), ${quote}) = 0 THEN 0 ELSE (
+              SELECT CASE WHEN hit = 0 THEN 0 ELSE 1 + char_length(${prefix}) END
+                FROM (SELECT ${mark(text)} AS marked OFFSET 0) AS body
+               CROSS JOIN LATERAL (SELECT strpos(marked, ${mark(quote)}) AS hit OFFSET 0) AS found
+            ) END
+            ELSE pos END
+          FROM (SELECT strpos(${text}, ${quote}) AS pos OFFSET 0) AS first_hit)`
+}
+
+/**
  * Writes the rows of these facts from their `sources`, locating each quote in the text of the source entry's current
  * version, and retires own-source rows the facts no longer cite. Call it after the facts were stored, for facts that
  * are in effect (or pending candidates).
@@ -134,7 +165,7 @@ export async function syncFactProvenance(
     `WITH ${CITED_CTE}, anchored AS (
        SELECT DISTINCT ON (c.id, e.id, c.quote)
               c.tenant, c.id, e.id AS entry_id, c.quote, e.current_version_id AS version_id, e.deleted,
-              CASE WHEN c.quote <> '' AND d.content IS NOT NULL THEN strpos(d.content, c.quote) ELSE 0 END AS found_at, d.content
+              CASE WHEN c.quote <> '' AND d.content IS NOT NULL THEN ${sourceQuotePositionSql("d.content", "c.quote")} ELSE 0 END AS found_at, d.content
          FROM cited c
          JOIN entries e ON e.id = c.entry_id AND e.tenant = c.tenant
          LEFT JOIN LATERAL (
@@ -264,7 +295,9 @@ export async function anchorFactProvenance(
               q.quote IS NOT NULL AS quoted,
               e.deletion_mode IS NOT DISTINCT FROM 'purge' AS purged,
               CASE WHEN w.quote IS NOT NULL
-                   THEN strpos(substr(d.content, w.start_at + 1, w.end_at - w.start_at), w.quote) END AS in_window,
+                   THEN (SELECT ${sourceQuotePositionSql("piece", "w.quote")}
+                           FROM (SELECT substr(d.content, w.start_at + 1, w.end_at - w.start_at) AS piece OFFSET 0) AS span)
+              END AS in_window,
               w.start_at, w.quote AS window_quote
          FROM memory_provenance p
          JOIN entries e ON e.tenant = p.tenant AND e.id = p.entry_id
@@ -278,6 +311,7 @@ export async function anchorFactProvenance(
         WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = ANY($2::text[]) AND p.origin = 'source'
           AND p.state <> 'retired'${options.onlyUnanchored === true ? `
           AND (p.observation_id IS NULL OR p.document_hash IS NULL)` : ""}
+       OFFSET 0
      )
      UPDATE memory_provenance p
         SET observation_id = CASE WHEN l.quoted AND NOT l.purged
@@ -371,8 +405,9 @@ export async function reanchorEntryProvenance(
         GROUP BY p.memory_id, p.quote_hash
      ), located AS (
        SELECT q.memory_id, q.quote_hash, q.quote, doc.content,
-              CASE WHEN q.quote <> '' THEN strpos(doc.content, q.quote) ELSE 0 END AS found_at
+              CASE WHEN q.quote <> '' THEN ${sourceQuotePositionSql("doc.content", "q.quote")} ELSE 0 END AS found_at
          FROM quoted q CROSS JOIN doc
+        OFFSET 0
      ), target AS (
        SELECT p.memory_id, p.quote_hash, COALESCE(l.found_at, 0) AS found_at, l.content, l.quote
          FROM memory_provenance p
@@ -400,12 +435,13 @@ export async function reanchorEntryProvenance(
      ), target AS (
        SELECT p.memory_id, p.quote_hash, o.quote, doc.content, doc.document_hash,
               CASE WHEN p.state = 'stale' AND p.byte_start IS NULL AND o.quote IS NOT NULL
-                   THEN strpos(doc.content, o.quote) ELSE 0 END AS found_at
+                   THEN ${sourceQuotePositionSql("doc.content", "o.quote")} ELSE 0 END AS found_at
          FROM memory_provenance p
          CROSS JOIN doc
          LEFT JOIN observations o ON o.id = p.observation_id AND o.tenant = p.tenant
         WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.version_id = $3
           AND p.state IN ${SUPPORTING}
+        OFFSET 0
      )
      UPDATE memory_provenance p
         SET document_hash = t.document_hash,

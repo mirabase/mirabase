@@ -1,5 +1,6 @@
 import type { DurableExtractionBatch } from "./consolidation-extraction.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
+import { quoteIndex } from "./quote-position.js"
 
 /**
  * Facts the source text does not support.
@@ -104,6 +105,7 @@ function contentWord(word: string): boolean {
 }
 
 type SourceIndex = {
+  readonly partialNumber: (quote: string, lower: string) => boolean
   readonly text: string
   readonly squeezed: string
   readonly stems: ReadonlySet<string>
@@ -135,9 +137,13 @@ function dominantScript(text: string): string | undefined {
   return undefined
 }
 
-/** Without whitespace and with one form of quotation marks and dashes: how a model alters a quote without meaning to. */
+// Models often change the typography of a quote. These substitutions preserve offsets.
+function plainPunctuation(text: string): string {
+  return text.replace(/[“”„«»「」『』]/gu, "\"").replace(/[‘’]/gu, "'").replace(/[‐‑‒–—―]/gu, "-")
+}
+
 function squeeze(text: string): string {
-  return normalized(text).replace(/[\s​]+/gu, "").replace(/[“”„«»「」『』]/gu, "\"").replace(/[‘’]/gu, "'").replace(/[‐‑‒–—―]/gu, "-")
+  return plainPunctuation(normalized(text).replace(/[\s​]+/gu, ""))
 }
 
 function cjkShare(parts: Tokens): number {
@@ -146,9 +152,37 @@ function cjkShare(parts: Tokens): number {
   return letters === 0 ? 0 : parts.characters.length / letters
 }
 
+// Preserve separators between numbers. Removing all whitespace would turn "1 3" into "13".
+function spaced(text: string): string {
+  return plainPunctuation(text.replace(/[\s\u200b]+/gu, " "))
+}
+
+// Keep the same offsets as spaced(), retaining a line break in each whitespace
+// run that contains one. Only a partial match with a stop needs this view.
+function lineEnds(content: string, fold = false): (end: number) => boolean {
+  let lines: string | undefined
+  return (end) => {
+    lines ??= (fold ? content.toLowerCase() : content).replace(/[\s\u200b]+/gu, (run) => /[\r\n\u2028\u2029]/u.test(run) ? "\n" : " ").trimEnd()
+    return end === lines.length || lines[end] === "\n"
+  }
+}
+
 function sourceIndex(content: string): SourceIndex {
   const parts = tokens(content)
+  // Build these views only for copied numeric quotes, once per batch.
+  let wrapped: string | undefined
+  let folded: string | undefined
+  const atEnd = lineEnds(content)
+  const foldedEnd = lineEnds(content, true)
   return {
+    partialNumber(quote, lower) {
+      wrapped ??= spaced(content)
+      // A differently cased unit ("Mb") must not override a partial hit with the original unit ("13 MB").
+      const match = partialMatch(wrapped, quote, atEnd)
+      if (match !== undefined) return match
+      folded ??= wrapped.toLowerCase()
+      return partialMatch(folded, lower, foldedEnd) ?? false
+    },
     text: normalized(content),
     squeezed: squeeze(content),
     stems: new Set(parts.words.map(stem)),
@@ -164,21 +198,99 @@ function quoteWeight(part: string): number {
   return weight
 }
 
+const OMISSION = /\.{3,}|…+/u
+
 /** Whether the quote stands in the source; a quote shortened with an ellipsis stands when every part does. */
 function quoteStands(source: SourceIndex, quote: string): boolean {
-  const parts = quote.split(/\.{3,}|…+/u).map(squeeze).filter((part) => part !== "")
+  const parts = quote.split(OMISSION).map(squeeze).filter((part) => part !== "")
   if (parts.length === 0 || parts.reduce((sum, part) => sum + quoteWeight(part), 0) < MIN_QUOTE_CHARS) return false
   return parts.every((part) => source.squeezed.includes(part))
 }
 
 export type FactGrounding = {
   readonly grounded: boolean
-  /** Share of the statement's content words found in the source; undefined when the statement has none to compare. */
+  /** Share of the statement's content words found in the source, when word overlap was evaluated. */
   readonly overlap: number | undefined
   readonly quoted: boolean
 }
 
+// After spacing, a line break before a final full stop is one space.
+const FINAL_STOP = / ?[.。]$/u
+
+/** No match is different from finding the quote only inside another number. */
+function partialMatch(text: string, quote: string, atEnd: (end: number) => boolean): boolean | undefined {
+  const bare = quote.replace(FINAL_STOP, "")
+  if (bare !== quote) {
+    // Prefer the full quote, with or without a line break before the stop.
+    const stop = quote.slice(-1)
+    const full = partialForms(text, [bare + stop, bare + " " + stop], true)
+    // Even a partial hit with a dot (e.g. "13 March: release 2.5") can coexist
+    // with a complete line without one ("3 March: release 2").
+    if (full === false) return false
+    if (full === true) return partialForms(text, [bare], false, atEnd) !== false
+    // A space copied before the stop still gives a boundary. End of input also qualifies.
+    const prefix = quote.slice(0, -1)
+    if (prefix !== bare && !text.endsWith(bare)) {
+      const spaced = partialForms(text, [prefix], false)
+      if (spaced !== undefined) return spaced
+    }
+  }
+  // The source can say "release 20" without the copied stop. Check the number again.
+  return partialForms(text, [bare], false)
+}
+
+function partialForms(text: string, forms: readonly string[], stopped: boolean, atEnd?: (end: number) => boolean): boolean | undefined {
+  let partial = false
+  for (const form of forms) {
+    const endsInLetter = !stopped && /[a-z]$/iu.test(form)
+    let hit = text.indexOf(form)
+    while (hit >= 0) {
+      const whole = quoteIndex(text, form, true, hit)
+      if (whole !== hit) partial = true
+      if (whole < 0) break
+      // A prefix of ASP.NET, 2.5 or launchpad cannot outweigh a partial date elsewhere.
+      const end = whole + form.length
+      const embeddedDot = /^ ?\.[\p{L}\p{N}]/u.test(text.slice(stopped ? end - 1 : end))
+      if (!embeddedDot && (atEnd === undefined || atEnd(end)) && !(endsInLetter && /[a-z]/iu.test(text.charAt(end)))) return false
+      hit = text.indexOf(form, whole + 1)
+    }
+  }
+  return partial || undefined
+}
+
+/**
+ * Word overlap cannot justify copying "March 3" from "March 30", even if the extractor cites that fragment
+ * repeatedly. Leave a different statement or any independent quote to the ordinary grounding checks.
+ */
+function copiesPartialNumber(source: SourceIndex, fact: MemoryFactInput): boolean {
+  const sources = fact.sources
+  if (!sources?.length) return false
+  let statement: string | undefined
+  const copies = new Set<string>()
+  let hasStop = false
+  for (const { quote: raw } of sources) {
+    if (!raw) continue
+    // An ellipsis at either edge leaves one excerpt. Keep spaces between numbers.
+    const [quote, more] = raw.split(OMISSION).map((part) => spaced(part).trim()).filter(Boolean)
+    if (!quote) continue
+    if (more) return false
+    const bare = quote.replace(FINAL_STOP, "")
+    if (!/^[0-9]|[0-9]$/u.test(bare)) return false
+    statement ??= spaced(fact.statement).trim().toLowerCase().replace(FINAL_STOP, "")
+    if (statement !== bare.toLowerCase()) return false
+    if (quote !== bare) hasStop = true
+    copies.add(quote)
+  }
+  for (const quote of copies) {
+    // A shorter copy of the same sentence cannot undo the boundary supplied by its full stop.
+    if (hasStop && !FINAL_STOP.test(quote)) continue
+    if (!source.partialNumber(quote, quote.toLowerCase())) return false
+  }
+  return copies.size > 0
+}
+
 function judge(source: SourceIndex, fact: MemoryFactInput, translated = false): FactGrounding {
+  if (copiesPartialNumber(source, fact)) return { grounded: false, overlap: undefined, quoted: false }
   const quoted = (fact.sources ?? []).some((cited) => cited.quote !== undefined && quoteStands(source, cited.quote))
   const parts = tokens(fact.statement.replace(DATE, " "))
   const words = parts.words.filter(contentWord)

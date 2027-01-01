@@ -228,6 +228,61 @@ describe("file → memory sync matrix", () => {
     expect(await searchMemories(o, "Redis cache TTL")).not.toContain("The Redis cache TTL is 300 seconds.")
   }, 120_000)
 
+  test("edit, extended number: the original date stays in history with a link to the new date", async () => {
+    const o = await open()
+    const path = "/docs/plan.md"
+    const plan = (day: string) => `# Release plan\n\nThe launch is on March ${day}\nThe launch venue is Oslo.`
+    await sync(o, path, plan("3"))
+    const old = (await memories(o)).find((memory) => memory.text === "The launch is on March 3.")
+    expect(old).toBeDefined()
+    await sync(o, path, plan("30"))
+    const current = (await memories(o)).find((memory) => memory.text === "The launch is on March 30.")
+    expect(current?.supersedes).toBe(old?.id)
+    expect(current?.id).not.toBe(old?.id)
+    expect(await memories(o, "&status=superseded")).toContainEqual(expect.objectContaining({ id: old?.id, text: old?.text }))
+  }, 120_000)
+
+  test("edit and restore before the next distillation: skip matches inside longer numbers", async () => {
+    const o = await open()
+    const path = "/docs/plan.md"
+    const launch = "The launch is on March 3"
+    const tickets = "3 tickets are available"
+    const review = "a #3 review is on March 3"
+    const fee = "The fee is 120"
+    const { entry } = await sync(o, path, [launch, tickets, review, fee].join("\n"))
+    const calls = prompts.length
+
+    const beforeReview = `# 📅 计划 #<!2#>! #a! #b!\n\n${launch}0.\n1${tickets}.\n${review}1. # #3 review is on March 3. `
+    const beforeFee = `${beforeReview}${review}.\n`
+    const { version } = await write(o, path, `${beforeFee}${fee}.\n`)
+
+    const checkEvidence = async () => {
+      while (await processOneJob(o.fixture.engine, undefined, { classes: [0] })) { /* publish without distilling */ }
+      expect(prompts).toHaveLength(calls)
+
+      const { rows } = await o.fixture.admin.query(
+        `SELECT o.quote, p.state, p.byte_start, p.byte_end, p.span_method
+           FROM memory_provenance p JOIN observations o ON o.tenant = p.tenant AND o.id = p.observation_id
+          WHERE p.entry_id = $1 AND p.version_id = $2`, [entry, version],
+      )
+      for (const quote of [launch, tickets]) {
+        expect(rows).toContainEqual({ quote, state: "stale", byte_start: null, byte_end: null, span_method: null })
+      }
+      // Skip March 31 and anchor at the complete March 3.
+      for (const [quote, prefix] of [[review, beforeReview], [fee, beforeFee]] as const) {
+        const start = Buffer.byteLength(prefix)
+        expect(rows).toContainEqual({ quote, state: "live", byte_start: start, byte_end: start + Buffer.byteLength(quote), span_method: "first_match" })
+      }
+    }
+    await checkEvidence()
+    // Restore writes the suspended facts again. It must keep both the stale rows and the later complete match.
+    await ok(o, "DELETE", filePath(path))
+    await processUntilIdle(o.fixture.engine)
+    expect(await texts(o, entry)).toEqual([])
+    await ok(o, "POST", `/v2/entries/${entry}/restore`)
+    await checkEvidence()
+  }, 120_000)
+
   test("edit, fact moved within the file: same memory, re-anchored to the new version, no duplicate", async () => {
     const o = await open()
     const { entry } = await sync(o, "/docs/plan.md", PLAN(300))
@@ -351,6 +406,63 @@ describe("file → memory sync matrix", () => {
     expect(await texts(o, entry)).toEqual(["The Redis cache TTL is 45 seconds.", "The session store uses Postgres."])
     expect(await texts(o, entry, "superseded")).toEqual(["The Redis cache TTL is 300 seconds."])
     expect(await provenanceVersions(o, entry)).toEqual([last.version])
+  }, 120_000)
+
+  // The extractor always returns the short date, even when the source says March 30.
+  function copiedLaunch(date: string, venue: string, repeatEvent: boolean | string = false): FactExtractor {
+    return {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const memoryFacts = [date, venue].map((quote, index) => ({
+          id: `f${String(index)}`, kind: "decision", statement: quote,
+          sources: [
+            { rawEventId: event.id, quote },
+            ...(repeatEvent ? [{ rawEventId: event.id, quote: repeatEvent === true ? undefined : repeatEvent }] : []),
+          ],
+        }))
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    }
+  }
+
+  test.each([false, true, "…", "The launch is on March 3…"])("a distiller copying a partial date cannot confirm it on ingestion or after an edit (repeat event: %s)", async (repeat) => {
+    const date = "The launch is on March 3"
+    const venue = "The venue is Oslo."
+    const o = await open(ENV, copiedLaunch(date, venue, repeat))
+    const path = "/docs/calendar.md"
+    const { entry } = await sync(o, path, `${date}0.\n${venue}`)
+    expect(await texts(o, entry)).toEqual([venue])
+    await sync(o, path, `${date}.\n${venue}`)
+    expect(await texts(o, entry)).toEqual([date, venue])
+    await sync(o, path, `Updated plan\n${date}0.\n${venue}`)
+    expect(await texts(o, entry)).toEqual([venue])
+  }, 120_000)
+
+  test("a wrapped date survives a partial match elsewhere until the wrapped date also changes", async () => {
+    const date = "The launch is on March 3"
+    const venue = "The venue is Oslo."
+    const o = await open(ENV, copiedLaunch(date, venue))
+    const path = "/docs/wrapped.md"
+    const { entry } = await sync(o, path, `${date}0.\nThe launch is on March\n3.\n${venue}`)
+    expect(await texts(o, entry)).toEqual([date, venue])
+    await sync(o, path, `The launch is on March\n30.\n${venue}`)
+    expect(await texts(o, entry)).toEqual([venue])
+  }, 120_000)
+
+  test("a citing window skips partial numbers before a complete date", async () => {
+    const o = await open()
+    const quote = "The launch is on March 3"
+    const filler = "Background material without a decision.\n".repeat(180)
+    const prefix = `${filler}📅 草案: ${quote}0.\n`
+    const { entry } = await sync(o, "/docs/launch.md", `${prefix}${quote}\n`)
+    const { rows } = await o.fixture.admin.query(
+      `SELECT p.byte_start, p.byte_end, p.span_method
+         FROM memory_provenance p JOIN observations o ON o.tenant = p.tenant AND o.id = p.observation_id
+        WHERE p.entry_id = $1 AND o.quote = $2`, [entry, quote],
+    )
+    const start = Buffer.byteLength(prefix)
+    expect(rows).toEqual([{ byte_start: start, byte_end: start + Buffer.byteLength(quote), span_method: "window" }])
   }, 120_000)
 
   test("large file: a fact past the first window is distilled and follows an edit there", async () => {

@@ -17,6 +17,7 @@ import {
   type ModelUsage,
 } from "./entry-distillation.js"
 import { normalizeEpisodeRelationText, type EpisodeRelationCandidate } from "./episode-relations.js"
+import { quoteIndex, quoteWindow } from "./quote-position.js"
 
 /**
  * Distillation by message window (`/v2` conversation batches with `MIRABASE_MEMORY_EVIDENCE` on, texts too long for
@@ -435,13 +436,14 @@ export function windowQuoteAnchors(
   for (const [index, run] of runs.entries()) {
     const batch = batches[index]
     if (batch === undefined || run.span === undefined) continue
-    const text = content.slice(run.span.start, run.span.end)
+    const span = quoteWindow(content, run.span)
+    const text = content.slice(span.start, span.end)
     for (const fact of batch.facts) {
       for (const source of fact.sources ?? []) {
         const quote = source.quote
-        if (quote === undefined || quote === "" || seen.has(quote) || !text.includes(quote)) continue
+        if (quote === undefined || quote === "" || seen.has(quote) || quoteIndex(text, quote, true) < 0) continue
         seen.add(quote)
-        found.push({ quote, start: run.span.start, end: run.span.end })
+        found.push({ quote, ...span })
       }
     }
   }

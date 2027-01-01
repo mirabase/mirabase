@@ -135,3 +135,217 @@ describe("quoted facts from the developer API suites", () => {
     expect(factGrounding(text, fact)).toMatchObject({ grounded: false, quoted: true, overlap: 0 })
   })
 })
+
+describe("a statement copied from its quotes", () => {
+  test.each([
+    ["The launch is on March 3", "The launch is on March 30."],
+    ["3 tickets remain", "13 tickets remain."],
+    ["费用为 120", "费用为 1200。"],
+  ])("a partial number cannot ground %s", (quote, source) => {
+    for (const suffix of ["", ".", "。"]) {
+      const input = fact(quote + suffix, quote)
+      expect(factGrounding(source, input)).toMatchObject({ grounded: false, quoted: false })
+      expect(factGrounding(source, input, true).grounded).toBe(false)
+      expect(factGrounding(source + "\n" + quote, input).grounded).toBe(true)
+    }
+  })
+
+  test("a partial date elsewhere does not invalidate a complete date across a line break", () => {
+    const quote = "The launch is on March 3"
+    const wrapped = "The launch is on March\r\n  3."
+    for (const source of [wrapped, quote + "0.\n" + wrapped, wrapped + "\n" + quote + "0."]) {
+      expect(factGrounding(source, fact(quote, quote))).toMatchObject({ grounded: true, quoted: true })
+    }
+  })
+
+  test.each([
+    ["The launch is on March\n30.", "The launch is on March 3", "The launch is on March 3."],
+    ["The launch is on March 30.", "THE LAUNCH IS ON MARCH 3", "The launch is on March 3."],
+    ["13 March is the deadline.", "3 March is the deadline.", "3 March is the deadline"],
+    ["费用为 1200。", "费用为 120。", "费用为 120。"],
+    ["The launch date — March 30.", "The launch date - March 3", "The launch date — March 3."],
+    ["The “Atlas” launch is March 30.", 'The "Atlas" launch is March 3', 'The "Atlas" launch is March 3.'],
+    ["费用为 1200。", "费用为 120。", "费用为 120."],
+    ["The launch is on March 30.", "The launch is on March 3", "The launch is on March 3\n."],
+    ["The launch is on March 30.", "The launch is on March 3 .", "The launch is on March 3 ."],
+    ["费用为 1200。", "费用为 120 。", "费用为 120."],
+    ["The launch is on March 30.", "The launch is on March 3", "The launch is on\nMarch 3"],
+  ])("a copied number stays partial after formatting changes in %s", (source, quote, statement) => {
+    const input = fact(statement, quote)
+    expect(factGrounding(source, input)).toMatchObject({ grounded: false, quoted: false })
+    expect(factGrounding(source, input, true).grounded).toBe(false)
+  })
+
+  test("an unrelated word prefix cannot supply the complete quote", () => {
+    const quote = "3 March is the launch."
+    const source = "13 March is the launch.\n3 March is the launchpad test."
+    expect(factGrounding(source, fact(quote, quote)).grounded).toBe(false)
+    expect(factGrounding(source + "\n" + quote, fact(quote, quote)).grounded).toBe(true)
+  })
+
+  test("a wrapped period still distinguishes a whole word from a prefix", () => {
+    const quote = "3 March is the launch."
+    const source = "13 March is the launch\n.\n3 March is the launchpad test."
+    expect(factGrounding(source, fact(quote, quote)).grounded).toBe(false)
+    expect(factGrounding(source + "\n3 March is the launch\n.", fact(quote, quote)).grounded).toBe(true)
+    const spaced = "3 March is the launch ."
+    expect(factGrounding("13 March is the launch today.\n3 March is the launchpad test.", fact(spaced, spaced)).grounded).toBe(false)
+  })
+
+  test.each([
+    ["3 March is the deadline.", "3 March is the deadline\n."],
+    ["3 March is the deadline\n.", "3 March is the deadline."],
+    ["3号是截止日。", "3号是截止日\n。"],
+  ])("a partial match for %s cannot hide a complete date with different spacing before the stop", (quote, whole) => {
+    const input = fact(quote, quote)
+    const twice = { ...input, sources: [...input.sources, ...input.sources] }
+    const partial = "1" + quote
+    for (const source of [partial + "\n" + whole, whole + "\n" + partial]) {
+      expect(factGrounding(source, twice)).toMatchObject({ grounded: true, quoted: true })
+    }
+    expect(factGrounding(partial + "\n1" + whole, twice).grounded).toBe(false)
+  })
+
+  test("a dot in a name or decimal is not a wrapped stop", () => {
+    const quote = "3 March is the launch."
+    const source = "13 March is the launch.\n3 March is the launch .NET\n3 March is the launch .5"
+    expect(factGrounding(source, fact(quote, quote)).grounded).toBe(false)
+    expect(factGrounding(source + "\n3 March is the launch\n.", fact(quote, quote)).grounded).toBe(true)
+  })
+
+  test.each([
+    ["3 March is the launch", ".", "\n.NET"],
+    ["3 March: release 2", "\n.", ".5."],
+    ["3 March is the launch", ".", ".NET"],
+  ])("copying %s with or without a wrapped stop cannot turn a prefix into evidence (%s, %s)", (stem, stop, suffix) => {
+    const plain = stem + "."
+    const wrapped = stem + "\n."
+    const partial = "1" + stem + stop
+    const decoy = stem + suffix
+    for (const quotes of [[plain, wrapped], [wrapped, plain], [wrapped]]) {
+      const input = { ...fact(plain), sources: quotes.map((quote) => ({ rawEventId: "ent_1", quote })) }
+      for (const text of [partial + "\n" + decoy, decoy + "\n" + partial]) {
+        expect(factGrounding(text, input)).toMatchObject({ grounded: false, quoted: false })
+        expect(factGrounding(text + "\n" + plain, input).grounded).toBe(true)
+        expect(factGrounding(text + "\n" + wrapped, input).grounded).toBe(true)
+      }
+    }
+  })
+
+  test.each([
+    ["3 March: migrate to ASP", "13 March: migrate to ASP", ".NET."],
+    ["3 March: release 2", "3 March: release 20.", ".5."],
+    ["The build number is 2", "The build number is 20", "\n.5."],
+    ["3 March is the launch", "13 March is the launch today.", "pad test."],
+  ])("when the source omits the stop, a prefix cannot corroborate %s", (stem, partial, suffix) => {
+    const statement = stem + "."
+    const decoy = stem + suffix
+    for (const quotes of [[statement], [stem + "\n.", statement], [statement, stem]]) {
+      const input = { ...fact(statement), sources: quotes.map((quote) => ({ rawEventId: "ent_1", quote })) }
+      for (const text of [partial + "\n" + decoy, decoy + "\n" + partial]) {
+        expect(factGrounding(text, input)).toMatchObject({ grounded: false, quoted: false })
+        expect(factGrounding(text, input, true).grounded).toBe(false)
+        expect(factGrounding(text + "\n" + stem, input).grounded).toBe(true)
+        expect(factGrounding(text + "\n" + statement, input).grounded).toBe(true)
+      }
+    }
+  })
+
+  test("a decimal in a partial date cannot hide a complete line without a stop", () => {
+    const line = "3 March: release 2"
+    const partial = "13 March: release 2.5"
+    const input = fact(line + ".", line + ".")
+    expect(factGrounding(partial, input).grounded).toBe(false)
+    expect(factGrounding(partial + "\n" + line + "b", input).grounded).toBe(false)
+    for (const text of [partial + "\n" + line, line + "\n" + partial, line + "  \r\n" + partial]) {
+      expect(factGrounding(text, input).grounded).toBe(true)
+    }
+  })
+
+  test("a bare prefix of a longer sentence cannot override a partial date with a stop", () => {
+    const quote = "3 March is the launch."
+    const input = fact(quote, quote)
+    const source = "13 March is the launch.\n3 March is the launch rehearsal."
+    expect(factGrounding(source, input).grounded).toBe(false)
+    expect(factGrounding("İ\n" + source.toUpperCase() + "\n3 MARCH IS THE LAUNCH ", input).grounded).toBe(true)
+  })
+
+  test("without a partial number, a period need not end a sentence", () => {
+    const quote = "3 March is in the U.S."
+    expect(factGrounding(quote + "A.", fact(quote, quote)).grounded).toBe(true)
+  })
+
+  test("repeating a truncated date cannot corroborate it", () => {
+    const quote = "The launch is on March 3"
+    const source = quote + "0.\nThe venue is Oslo."
+    const input = fact(quote, quote)
+    for (const copy of [quote, quote + " ."]) {
+      const twice = { ...input, sources: [...input.sources, { rawEventId: "ent_1", quote: copy }] }
+      expect(factGrounding(source, twice)).toMatchObject({ grounded: false, quoted: false })
+      expect(factGrounding(source, twice, true).grounded).toBe(false)
+      expect(factGrounding(source + "\n" + quote + ".", twice).grounded).toBe(true)
+    }
+  })
+
+  test.each([undefined, " \n ", "…", "...", "\u200b", " … \n...\u200b "])("a source without quote text cannot corroborate a truncated date (%j)", (quote) => {
+    const date = "The launch is on March 3"
+    const source = date + "0."
+    const cited = fact(date, date)
+    const empty = quote === undefined ? { rawEventId: "ent_1" } : { rawEventId: "ent_1", quote }
+    for (const sources of [[empty, ...cited.sources], [...cited.sources, empty]]) {
+      const input = { ...cited, sources }
+      expect(factGrounding(source, input)).toMatchObject({ grounded: false, quoted: false })
+      expect(factGrounding(source, input, true).grounded).toBe(false)
+      expect(factGrounding(source + "\n" + date + ".", input).grounded).toBe(true)
+    }
+    // With no quote to truncate, ordinary word overlap still applies.
+    expect(factGrounding(source, { ...fact(source), sources: [empty] }).grounded).toBe(true)
+  })
+
+  test.each(["…", "...", " … \n"])("omissions around a copied date add no support (%j)", (mark) => {
+    const date = "The launch is on March 3"
+    for (const copy of [date + mark, mark + date, mark + date + mark]) {
+      for (const quotes of [[copy], [date, copy], [copy, date]]) {
+        const input = { ...fact(date), sources: quotes.map((quote) => ({ rawEventId: "ent_1", quote })) }
+        expect(factGrounding(date + "0.", input)).toMatchObject({ grounded: false, quoted: false })
+        expect(factGrounding(date + "0.\n" + date + ".", input).grounded).toBe(true)
+      }
+    }
+  })
+
+  test("a second copy without a stop cannot turn a rehearsal into the launch", () => {
+    const bare = "3 March is the launch"
+    const source = "13 March is the launch.\n3 March is the launch rehearsal."
+    for (const quotes of [[bare, bare + "."], [bare + " .", bare]]) {
+      const input = { ...fact(bare + "."), sources: quotes.map((quote) => ({ rawEventId: "ent_1", quote })) }
+      expect(factGrounding(source, input).grounded).toBe(false)
+      expect(factGrounding(source + "\n" + bare, input).grounded).toBe(true)
+    }
+  })
+
+  test("a second quote can independently support the statement", () => {
+    const quote = "The launch is on March 3"
+    const other = "The new launch date is the third of March."
+    for (const excerpt of [other, "The new launch … third of March."]) {
+      const input = { ...fact(quote), sources: [{ quote }, { quote: excerpt }] }
+      expect(factGrounding(quote + "0.\n" + other, input).grounded).toBe(true)
+    }
+  })
+
+  test("a complete number with a different unit cannot override a partial match", () => {
+    const quote = "3 MB are reserved."
+    const source = "13 MB are reserved.\n3 Mb are reserved."
+    expect(factGrounding(source, fact(quote, quote)).grounded).toBe(false)
+    expect(factGrounding(source + "\n3 MB are reserved.", fact(quote, quote)).grounded).toBe(true)
+  })
+
+  test("a space still separates two numbers", () => {
+    const quote = "3 tickets remain"
+    expect(factGrounding("13 tickets remain. Row 1 3 tickets remain.", fact(quote, quote)).grounded).toBe(true)
+  })
+
+  test("a shortened excerpt need not mean the statement copied a wrong number", () => {
+    const actual = "The launch is on March 30."
+    expect(factGrounding(actual, fact(actual, "The launch is on March 3")).grounded).toBe(true)
+  })
+})
