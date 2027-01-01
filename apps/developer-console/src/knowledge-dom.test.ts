@@ -162,6 +162,8 @@ const TABLE = { id: "table:ent_t:0", type: "table", entry_id: "ent_t", version_i
 
 type Options = {
   readonly facts?: readonly Fact[]
+  /** One stale flag per quote in the response, which can be cut short by the evidence budget. */
+  readonly evidence?: { readonly stale: readonly boolean[]; readonly truncated?: boolean }
   readonly topics?: readonly { readonly id: string; readonly label: string }[] | false
   readonly tables?: readonly (typeof TABLE)[]
   readonly pageSize?: number
@@ -235,7 +237,10 @@ function backend(options: Options = {}) {
       }
       const found = facts.find((one) => `fact:${one.id}` === id)
       if (found === undefined) return json({ error: { code: "not_found", message: "no such item" } }, 404)
-      return json({ ...item(found, true), evidence: [{ evidence_id: "ev_1", entry_id: "ent_p", version_id: "ver_p", path: found.path, quote: `Quote of ${found.id}`, stale: false }] })
+      const evidence = (options.evidence?.stale ?? [false]).map((stale, index) => ({
+        evidence_id: `ev_${String(index + 1)}`, entry_id: "ent_p", version_id: stale ? "ver_old" : "ver_p", path: found.path, quote: `Quote of ${found.id}`, stale,
+      }))
+      return json({ ...item(found, true), evidence, truncated: options.evidence?.truncated ?? false })
     }
     const decided = /^POST \/v2\/memories\/([^/]+)\/(review|restore)$/u.exec(route)
     if (decided !== null) {
@@ -496,6 +501,65 @@ test("an opened fact costs one evidence read and offers the decision of a fact t
   // The open card is marked on the wall.
   assert.equal(host.querySelector('[data-row="fact:m2"]')?.getAttribute("aria-current"), "true")
   absent(host.querySelector('[data-row="fact:m1"]')?.getAttribute("aria-current"))
+})
+
+for (const [label, stale, truncated, status, expected] of [
+  ["all stale", [true, true], false, "confirmed", "The quotes shown are out of date. Check the source files."],
+  ["only stale quotes fit", [true], true, "confirmed", "The quotes shown are out of date. Check the source files."],
+  ["mixed", [true, false], false, "confirmed", "Confirmed"],
+  ["current", [false], false, "confirmed", "Confirmed"],
+  ["empty", [], false, "confirmed", "Confirmed"],
+  ["no quotes fit", [], true, "confirmed", "Confirmed"],
+  ["awaiting review", [true], false, "candidate", "To review"],
+] as const) {
+  test(`fact inspector reports the evidence shown and keeps the review actions: ${label}`, async () => {
+    history.replaceState(null, "", "/knowledge?open=fact:m1")
+    const { api, reads } = backend({ topics: false, facts: [fact("m1", "x", { status })], evidence: { stale, truncated } })
+    const host = await mount(api, ONE_LIST)
+    await until("verbs", () => verbsIn(host).length > 0)
+    const inspector = inspectorOf(host)
+    assert.equal(text(inspector.querySelector(".x-kn-fact-state")), expected)
+    assert.deepEqual(verbsIn(host), status === "candidate" ? ["confirm", "reject", "correct"] : ["correct", "forget"])
+    assert.equal(reads("/v2/knowledge/items/").length, 1)
+    const quotes = [...inspector.querySelectorAll(".x-kn-evidence li")]
+    assert.deepEqual(quotes.map((quote) => text(quote).includes("No longer in the current version")), stale)
+    if (stale.length === 0) assert.equal(text(inspector.querySelector(".x-kn-note")), "No quotes are shown for this fact.")
+  })
+}
+
+test("the fact inspector offers no actions on another member of the same statement", async () => {
+  history.replaceState(null, "", "/knowledge?open=fact:chosen")
+  const sentence = "Releases ship on 2019-10-03"
+  const { api, reviews } = backend({ topics: false, evidence: { stale: [true] }, facts: [
+    fact("chosen", "x", { text: sentence, status: "candidate" }),
+    fact("earlier", "x", { text: sentence, status: "confirmed" }),
+  ] })
+  // Two files state the same fact. Only the first read returns the other file's memory as the representative.
+  let attempts = 0
+  const fetchDetail: typeof fetch = (input, init) => {
+    const url = new URL(String(input))
+    if (decodeURIComponent(url.pathname) === "/v2/knowledge/items/fact:chosen") {
+      attempts += 1
+      if (attempts === 1) url.pathname = "/v2/knowledge/items/fact%3Aearlier"
+    }
+    return api.fetch(url.href, init)
+  }
+  const host = await mount({ ...api, fetch: fetchDetail }, ONE_LIST)
+  await until("group evidence", () => /Quote of earlier/u.test(text(host.querySelector('[data-testid="inspector"]'))))
+  await settle()
+  const inspector = inspectorOf(host)
+  assert.equal(attempts, 1)
+  assert.deepEqual(verbsIn(host), [])
+  absent(inspector.querySelector(".x-kn-fact-state"))
+  assert.match(text(inspector), /another memory/iu)
+  assert.match(text(inspector), /The quotes shown are out of date/u)
+  await click(button(inspector, "Retry"))
+  await until("selected memory", () => /Quote of chosen/u.test(text(inspector)) && verbsIn(host).includes("confirm"))
+  assert.equal(attempts, 2)
+  assert.equal(text(inspector.querySelector(".x-kn-fact-state")), "To review")
+  assert.deepEqual(verbsIn(host), ["confirm", "reject", "correct"])
+  assert.doesNotMatch(text(inspector), /Quote of earlier/u)
+  assert.deepEqual(reviews, [])
 })
 
 test("a fact that no longer exists says so, without a Retry", async () => {

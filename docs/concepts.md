@@ -194,6 +194,10 @@ A write is committed before processing finishes. To wait for processing, send `P
 
 A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).
 
+After a file edit, a memory can stay confirmed while the new version is being processed. In the console, open the fact in **Knowledge**. If every quote shown for a confirmed fact is marked stale, the inspector warns you to check the source files. The response can omit quotes to fit its budget. Check the latest file before relying on a date or other value that may have changed.
+
+Several files can state the same fact. If the inspector opens a different memory from the one you selected, you can still read the group's quotes. Retry to load the selected memory before reviewing, correcting or forgetting it.
+
 Writing a memory does not compare it with the memories already there. Two memories that contradict each other (a short English reply, then a long Chinese one) are both in effect, and both can reach context. To replace a memory, correct it with `POST /v2/memories/{memory_id}/correct`: the old statement stops being in effect and the new one takes its place.
 
 ### Extraction settings
