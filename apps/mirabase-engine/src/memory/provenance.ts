@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 
 import type { Queryable } from "@mirabase/database"
 
+import { FRESH_TEXT_MAX_BYTES } from "../fresh-text/buffer.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
 import { recordForgottenAtUserRequest } from "../change-feed/feed.js"
 
@@ -477,14 +478,51 @@ const replacedLine = `EXISTS (
     AND cardinality(array_positions(string_to_array(before_copy || q || after_copy, chr(10)), marker)) = 1
 )`
 
+// A small text edit can already be read by path while the ledger still describes the
+// published version. Only rule out a verified window if every hit in that exact pending
+// version is outside it. Leave the ledger untouched for history, review and quick reverts.
+// Match normalizeDocumentText on line endings, blank lines and outer ASCII whitespace.
+// Only convert bounded documents. Reuse the same bytes for the hash and the window.
+const displacedInBuffer = `EXISTS (
+  SELECT 1 FROM entry_fresh_text fresh
+    JOIN documents d ON d.version_id = p.version_id AND octet_length(d.content) <= ${FRESH_TEXT_MAX_BYTES}
+    CROSS JOIN LATERAL (
+      SELECT convert_to(btrim(regexp_replace(
+        replace(replace(fresh.text, chr(13) || chr(10), chr(10)), chr(13), chr(10)),
+        chr(10) || '{4,}', repeat(chr(10), 3), 'g'), chr(9) || chr(10) || chr(11) || chr(12) || ' '), 'UTF8') AS body
+      OFFSET 0
+    ) doc
+    CROSS JOIN LATERAL (
+      SELECT convert_to(left(d.content, ${FRESH_TEXT_MAX_BYTES}), 'UTF8') AS body, octet_length(d.content) - p.byte_start AS tail
+      OFFSET 0
+    ) prev
+    CROSS JOIN LATERAL (
+      SELECT substr(prev.body, p.byte_start + 1, greatest(0, p.byte_end - p.byte_start)) AS quote
+    ) cited
+    CROSS JOIN LATERAL (
+      SELECT p.byte_start, p.byte_end, cited.quote, octet_length(cited.quote) AS width,
+             position(cited.quote IN doc.body) - 1 AS pos
+      OFFSET 0
+    ) l
+   WHERE fresh.tenant = p.tenant AND fresh.entry_id = p.entry_id
+     AND fresh.version_id = current_entry.latest_version_id
+     AND p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(d.content)
+     AND encode(sha256(prev.body), 'hex') = p.document_hash AND encode(sha256(cited.quote), 'hex') = p.quote_hash
+     AND l.pos >= 0 AND ${copiesOutsideRange}
+)`
+
 /** A cited occurrence was edited out, but a different copy could still match a text search. */
 export function displacedQuoteSql(fact: string, entry: string): string {
   return `EXISTS (
     SELECT 1 FROM memory_provenance p
       JOIN entries current_entry ON current_entry.tenant = p.tenant AND current_entry.id = p.entry_id
      WHERE p.tenant = ${fact}.tenant AND p.memory_kind = 'fact' AND p.memory_id = ${fact}.id
-       AND p.origin = 'source' AND p.entry_id = ${entry}.id AND p.state = 'stale'
-       AND p.span_method = 'window' AND p.version_id <> current_entry.current_version_id
+       AND p.origin = 'source' AND p.entry_id = ${entry}.id AND p.span_method = 'window'
+       AND CASE WHEN p.state = 'stale' THEN p.version_id <> current_entry.current_version_id
+                WHEN p.state = 'live' AND current_entry.source_type = 'file'
+                 AND p.version_id = current_entry.current_version_id
+                 AND p.version_id <> current_entry.latest_version_id THEN ${displacedInBuffer}
+                ELSE FALSE END
   )`
 }
 

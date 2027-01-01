@@ -309,7 +309,22 @@ describe("knowledge items in the context pack", () => {
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data).toEqual([])
     }
-    const edit = await client.write(path, preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note))
+    const updated = preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note)
+    const edit = await client.write(path, order === "on both sides" ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated)
+    // No processing job has run. Only the latest file text can distinguish these two edits.
+    if (readDecision && (repeated || order === "on both sides")) {
+      const expected = cited === old ? [statement(old)] : []
+      for (const q of [undefined, old]) {
+        const query = q === undefined ? "" : "&q=" + encodeURIComponent(q)
+        const list = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}${query}`))
+        expect.soft(list.data.map((row) => row.text), "pending REST").toEqual(expected)
+        expect.soft((await readDecision(q)).map((row) => row.text), "pending MCP").toEqual(expected)
+      }
+      // A saved ID still opens the original fact for review.
+      const id = decision[0]!.memory_id
+      expect(await ok(await send(at, "GET", `/v2/memories/${encodeURIComponent(id)}`))).toMatchObject({ id, text: statement(old) })
+      expect(extractions).toBe(calls)
+    }
     const check = async (stage: "published" | "distilled") => {
       const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
       expect(ledger.rows).toEqual([{ version_id: stage === "published" ? (interim ?? edit).previous_version_id : edit.version_id }])

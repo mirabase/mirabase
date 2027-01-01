@@ -92,7 +92,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   [Upgrading](docs/self-hosting.md#upgrading)).
 - When an edit replaces a cited decision, another copy of the same sentence can keep the old decision in recall.
   Current recall now omits it while extraction is pending if the original window and unchanged text show that
-  all remaining copies came from elsewhere in the file. It tracks citations across quick reverts, additions
+  all remaining copies came from elsewhere in the file. For small text edits in the fresh buffer, memory
+  lists can rule out those copies before indexing finishes. It tracks citations across quick reverts, additions
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,
   even if someone added a progress note in between.
