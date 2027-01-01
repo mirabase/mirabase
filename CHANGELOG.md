@@ -219,6 +219,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- `@mirabase/migrate`: an import or undo that continues a log whose last line was cut short (a crash, a full disk) now
+  drops that line before it writes. Before, the next record was joined to it and lost, or the log was refused.
 
 ### Security
 

@@ -7,7 +7,7 @@
  * the old file is kept beside it as `<file>.v1.bak`.
  */
 import { randomUUID } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { isObject, type PlanItem } from "./plan.js";
@@ -145,7 +145,8 @@ export function digestMark(digest: string): string {
 
 function decode(file: string, bytes: Buffer): string {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // A last line cut short can end inside a character: `stream` passes over the bytes of an unfinished one.
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
   } catch {
     throw new Error(`${file}: expected valid UTF-8 JSON for import state.`);
   }
@@ -208,11 +209,31 @@ function parse(file: string): Parsed | undefined {
   return { version: 1, done: whole.done as string[] };
 }
 
+/**
+ * Makes the log end in a whole line, so that the next record is not joined to one that a crash or a full disk cut short.
+ * A record that lacks only its newline is kept.
+ */
+function repairLastLine(file: string): void {
+  // One character per byte: an index in the text is an offset in the file.
+  const text = readFileSync(file, "latin1");
+  const start = text.trimEnd().lastIndexOf("\n") + 1;
+  try {
+    // The header can follow a byte order mark, which `decode` leaves out too.
+    JSON.parse(text.slice(start).replace(/^\xef\xbb\xbf/u, ""));
+  } catch {
+    truncateSync(file, start);
+    return;
+  }
+  if (!text.endsWith("\n")) appendFileSync(file, "\n");
+}
+
 /** The log of one import, open for appending. */
 export class StateLog {
   private readonly live = new Map<string, StateRecord>();
   private readonly order = new Map<string, number>();
   private sequence = 0;
+  /** Whether the file is known to end in a whole line: not before the first write, nor after one that failed. */
+  private endsWhole = false;
 
   private constructor(
     readonly file: string,
@@ -310,9 +331,16 @@ export class StateLog {
     return record.d === digestMark(item.digest) ? "done" : "changed";
   }
 
+  private append(record: StateRecord): void {
+    if (!this.endsWhole) repairLastLine(this.file);
+    this.endsWhole = false;
+    appendFileSync(this.file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    this.endsWhole = true;
+  }
+
   record(record: StateRecord): void {
     if (!this.writable) throw new Error("The state file is open for reading only.");
-    appendFileSync(this.file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    this.append(record);
     this.counts.set(record.k, (this.counts.get(record.k) ?? 0) + 1);
     if (record.undone === true) {
       this.live.delete(record.k);
@@ -326,7 +354,7 @@ export class StateLog {
 
   /** Appends without the read-only check: undo writes its lines to a log it opened with {@link read}. */
   appendUndone(key: string): void {
-    appendFileSync(this.file, `${JSON.stringify({ k: key, undone: true })}\n`, { mode: 0o600 });
+    this.append({ k: key, undone: true });
     this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
     this.live.delete(key);
     this.order.delete(key);
