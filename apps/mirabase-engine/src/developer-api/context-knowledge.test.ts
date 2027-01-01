@@ -351,10 +351,106 @@ describe("knowledge items in the context pack", () => {
     await check("distilled")
   })
 
-  test.each(["Archived", "Approved"])("editing %s keeps the other fact when both cite the same sentence", async (changed) => {
+  test.each(["Approved", "Archived"])("a reused approval follows the copy when %s changes after a progress edit", async (changed) => {
+    let calls = 0
     const at = await open(ON, {
       configured: true,
       extractFacts: (prompt) => {
+        calls++
+        return distiller.extractFacts(prompt)
+      },
+    })
+    const quote = "Releases ship on 2026-10-03"
+    const plan = (past: string, current: string) => `# Archived 📝\n\n${past}\n\n# Approved ✅\n\n${current}`
+    const original = plan("Releases ship on 2026-10-07", quote)
+    const progress = "进展 🛰️\n\n"
+    const donor = "/private/original.md"
+    await write(at, donor, original)
+    await write(at, donor, progress + original)
+    const both = progress + plan(quote, quote)
+    const source = await write(at, donor, both)
+    const location = async (id: string) => (await at.fixture.admin.query(
+      `SELECT p.byte_start, p.span_method, p.version_id = e.current_version_id AS current
+         FROM memory_provenance p JOIN entries e ON e.tenant = p.tenant AND e.id = p.entry_id
+        WHERE p.entry_id = $1 AND p.memory_kind = 'fact'`, [id],
+    )).rows
+    const second = [{ byte_start: Buffer.byteLength(both.slice(0, both.lastIndexOf(quote))), span_method: "window", current: true }]
+    expect(await location(source)).toEqual(second)
+    const before = calls
+    const path = "/decisions/copy.md"
+    const entry = await write(at, path, both)
+    expect(calls).toBe(before)
+    expect.soft(await location(entry)).toEqual(second)
+
+    const read = await decisionReader(at)
+    expect(await read()).toMatchObject([{ quote, status: "confirmed" }])
+    const text = changed === "Approved" ? plan(quote, "Releases ship on 2026-10-06") : original
+    await fileClient(at.app, () => at.admin.token).write(path, progress + text)
+    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+    expect(calls).toBe(before)
+    for (const q of [undefined, quote]) {
+      const rows = await read(q)
+      if (changed === "Approved") expect.soft(rows).toEqual([])
+      else expect.soft(rows).toMatchObject([{ quote, status: "confirmed" }])
+    }
+    expect(await location(source)).toEqual(second)
+  })
+
+  test("a repeated quote in one extraction window cannot verify the first hit on a copy", async () => {
+    const at = await open(ON)
+    const quote = "Releases ship on 2026-10-03"
+    const text = `# Archived 📝\n\n${quote}\n\n${"Background for this release.\n".repeat(80)}\n# Approved ✅\n\n${quote}`
+    const path = "/decisions/copy.md"
+    const donor = await write(at, "/private/original.md", text)
+    const copy = await write(at, path, text)
+    const positions = await at.fixture.admin.query(
+      "SELECT span_method FROM memory_provenance WHERE entry_id = ANY($1::text[]) AND memory_kind = 'fact'", [[donor, copy]],
+    )
+    expect.soft(positions.rows).toEqual([{ span_method: "first_match" }, { span_method: "first_match" }])
+
+    const read = await decisionReader(at)
+    await fileClient(at.app, () => at.admin.token).write(path, text.replace(quote, "Releases ship on 2026-10-07"))
+    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+    expect(await read(quote)).toMatchObject([{ quote, status: "confirmed" }])
+  })
+
+  test("a reused window for one fact preserves the recipient's other verified quote", async () => {
+    const at = await open(ON)
+    const date = "Releases ship on 2026-10-03"
+    const ttl = "The cart cache TTL is 300 seconds"
+    const plan = (archivedDate: string, archivedTtl: string) =>
+      `# Archived 📝\n\n${archivedDate}\n${archivedTtl}\n\n# Approved ✅\n\n${date}\n${ttl}`
+    const both = plan(date, ttl)
+    const donor = "/private/original.md"
+    const recipient = "/decisions/copy.md"
+    const positions = async (id: string) => (await at.fixture.admin.query(
+      `SELECT span_method, byte_start FROM memory_provenance
+        WHERE entry_id = $1 AND memory_kind = 'fact' ORDER BY byte_start`, [id],
+    )).rows
+    const last = (q: string) => ({ span_method: "window", byte_start: Buffer.byteLength(both.slice(0, both.lastIndexOf(q))) })
+    // The donor started with two dates. Only the cache decision has a verified position.
+    await write(at, donor, plan(date, "Old cache policy"))
+    const original = await write(at, donor, both)
+    expect(await positions(original)).toEqual([
+      { span_method: "first_match", byte_start: Buffer.byteLength("# Archived 📝\n\n") }, last(ttl),
+    ])
+    const fresh = await write(at, "/decisions/fresh.md", both)
+    expect.soft(await positions(fresh)).toEqual(await positions(original))
+    // Publication can verify both quotes on an existing file. Reuse must not lose the date.
+    await write(at, recipient, plan("Old date", "Old cache policy"))
+    const edited = await write(at, recipient, both)
+    expect(await positions(edited)).toEqual([last(date), last(ttl)])
+  })
+
+  test.each([
+    ["Archived", "original"], ["Approved", "original"],
+    ["Archived", "same-byte copy"], ["Approved", "same-byte copy"],
+  ])("editing %s keeps the other fact when both cite the same sentence (%s)", async (changed, file) => {
+    let extractions = 0
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        extractions++
         const event = promptEvent(prompt)
         const match = /# (Archived|Approved) plan (?:📝|✅)\s+(Ship March [367]\.)/u.exec(event.text)
         const memoryFacts = match === null ? [] : [{
@@ -369,7 +465,14 @@ describe("knowledge items in the context pack", () => {
     const archive = "# Archived plan 📝\n\n"
     const background = Array.from({ length: 118 }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
     const prefix = `${archive}${quote}\n\n${background}\n# Approved plan ✅\n\n`
+    const copy = file === "same-byte copy"
+    if (copy) await write(at, "/original.md", prefix + quote)
+    const calls = extractions
     const entry = await write(at, path, prefix + quote)
+    if (copy) {
+      expect(calls).toBeGreaterThan(1)
+      expect(extractions).toBe(calls)
+    }
     const source = await at.fixture.admin.query(
       `SELECT f.statement, p.byte_start, p.span_method FROM memory_provenance p
          JOIN facts f ON f.tenant = p.tenant AND f.id = p.memory_id
@@ -386,8 +489,19 @@ describe("knowledge items in the context pack", () => {
     while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     const ledger = await at.fixture.admin.query("SELECT version_id FROM entry_distillations WHERE entry_id = $1", [entry])
     expect(ledger.rows).toEqual([{ version_id: edit.previous_version_id }])
+    const expected = [`${archiveChanged ? "Approved" : "Archived"} release: ${quote}`]
+    if (copy) {
+      // The original still supports both facts. A reader scoped to the copy must see only the surviving one.
+      const read = await decisionReader(at)
+      for (const query of [undefined, quote]) {
+        const rows = await read(query)
+        expect.soft(rows.map((row) => row.text)).toEqual(expected)
+        expect.soft(rows).toMatchObject([{ quote, status: "confirmed" }])
+      }
+      return
+    }
     const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
-    expect(listed.data.map((fact) => fact.text)).toEqual([`${archiveChanged ? "Approved" : "Archived"} release: ${quote}`])
+    expect(listed.data.map((fact) => fact.text)).toEqual(expected)
   })
 
   test("on: the passage becomes the fact's quote, cited by the same entry and version, with the statement and source counts", async () => {

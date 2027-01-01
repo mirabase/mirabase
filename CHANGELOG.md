@@ -96,6 +96,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,
   even if someone added a progress note in between.
+  A second upload that reuses the facts also keeps their verified positions on its own version.
+  Changing the approved date in the copy can then hide the old decision from recall even if an archive repeats it (#713).
   Confirming a candidate also keeps its original citation, even if the reviewer responds after the edit.
   Restoring the source file from the trash keeps the citation on the same copy of the sentence (#640).
 

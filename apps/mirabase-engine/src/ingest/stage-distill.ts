@@ -849,8 +849,9 @@ type DistillWrite =
      * distillation gave it (`memory/fact-custom-fields.ts`). False for every other Space, whose commit is unchanged.
      */
     readonly customFields: boolean
-    /** Windows the quotes were taken from (`windowQuoteAnchors`); empty for a single-prompt or reused distillation. */
+    /** Extraction windows, or verified occurrences from a file with identical text. */
     readonly anchors: readonly WindowQuoteAnchor[]
+    readonly reused: boolean
   }
   | { readonly kind: "retire" }
   /**
@@ -1024,7 +1025,7 @@ async function planDistill(
     return { outcome: "unchanged", write: { kind: "settle", fingerprint } }
   }
   const contentHash = distillationContentHash(row.content ?? "")
-  const distilledWrite = (batch: DurableExtractionBatch, anchors: readonly WindowQuoteAnchor[] = []): DistillWrite => {
+  const distilledWrite = (batch: DurableExtractionBatch, anchors: readonly WindowQuoteAnchor[], reused = false): DistillWrite => {
     const extracted = undatedDocumentBatch(document, row, developerBatch(developer, row, batch, eventText(input.event, Number.MAX_SAFE_INTEGER), row.conversation_review !== null && row.memory_output_language !== null))
     return {
       kind: "write", contentHash, fingerprint,
@@ -1041,7 +1042,7 @@ async function planDistill(
       keepWithdrawn: developerApiEnabled(engine.env),
       keepEditHistory: developerApiEnabled(engine.env),
       customFields: developer && row.extraction_settings !== null && row.extraction_settings !== undefined,
-      anchors,
+      anchors, reused,
     }
   }
   // Developer API documents: a file with the same bytes as one already distilled in this Space (a copy, the same file
@@ -1054,7 +1055,7 @@ async function planDistill(
     const reused = await reusableDistillation(scoped, row.entry_id, contentHash)
     if (reused !== undefined) {
       log.info("distill.reused", { entry_id: row.entry_id, donor_entry_id: reused.donorEntryId, facts: reused.batch.facts.length })
-      return { outcome: "distilled", write: distilledWrite(reused.batch) }
+      return { outcome: "distilled", write: distilledWrite(reused.batch, reused.anchors, true) }
     }
   }
   // The rate is judged here: only a job that will really call the model uses a slot (skipped and unchanged ones
@@ -1166,6 +1167,7 @@ async function applyDistill(
     keepWithdrawn: write.keepWithdrawn,
     keepEditHistory: write.keepEditHistory,
     ...(write.customFields ? { customFields: "replace" as const } : {}),
+    reused: write.reused,
     anchors: write.anchors.map((anchor) => ({ ...anchor, entryId: row.entry_id, versionId: row.version_id })),
   })
   if (write.registerEntities) await registerFactEntities(tx, job.tenant, write.batch.facts)

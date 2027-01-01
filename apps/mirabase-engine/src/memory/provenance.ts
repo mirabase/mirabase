@@ -286,7 +286,7 @@ export async function narrowReanchoredWindows(
  * - every quote they cite gets its observation (`observations`, `ON CONFLICT DO NOTHING`: the claim kernel may have
  *   written it already), and the row names it;
  * - the row records the document of its byte range and how the range was found; a quote with an anchor is looked up
- *   inside its window first, and only when it is not there keeps the first occurrence.
+ *   inside its window first. An absent or ambiguous match leaves the initial lookup unverified.
  *
  * Rows already `retired` are left as they are. Rows of an entry being purged have no observation written.
  *
@@ -331,8 +331,14 @@ export async function anchorFactProvenance(
        SELECT p.memory_id, p.entry_id, p.quote_hash, d.content, d.document_hash,
               q.quote IS NOT NULL AS quoted,
               e.deletion_mode IS NOT DISTINCT FROM 'purge' AS purged,
-              CASE WHEN w.quote IS NOT NULL
-                   THEN strpos(substr(d.content, w.start_at + 1, w.end_at - w.start_at), w.quote) END AS in_window,
+              -- Only a unique hit in the final window can be reused as a verified position.
+              -- Start one character after the first hit to catch overlapping copies.
+              CASE WHEN w.quote IS NOT NULL THEN (
+                SELECT pos FROM (
+                  SELECT strpos(substr(d.content, w.start_at + 1, w.end_at - w.start_at), w.quote) AS pos OFFSET 0
+                ) hit
+                WHERE pos > 0 AND strpos(substr(d.content, w.start_at + pos + 1, w.end_at - w.start_at - pos), w.quote) = 0
+              ) END AS in_window,
               w.start_at, w.quote AS window_quote
          FROM memory_provenance p
          JOIN entries e ON e.tenant = p.tenant AND e.id = p.entry_id
