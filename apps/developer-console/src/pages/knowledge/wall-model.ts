@@ -5,7 +5,7 @@
 import type { EntityFact, FactItem, KnowledgeMap, KnowledgeTopic, TableItem } from "../../knowledge-api.ts"
 import { neutralKeyword } from "../../knowledge-model.ts"
 import type { Settled } from "../../shell/held.ts"
-import type { Memory } from "../../space-data.ts"
+import { isReplacedMemory, type Memory } from "../../space-data.ts"
 import type { Capabilities } from "../../x/types.ts"
 
 export const GROUPS = ["topic", "source", "none"] as const
@@ -79,7 +79,7 @@ export function cardsOfMemories(memories: readonly Memory[], entryId: string, pa
     status: memory.status === "candidate" ? "candidate" as const : "confirmed" as const,
     sources: { files: 1, independent: 1 }, dates: {},
     files: [{ entry_id: entryId, ...(path === undefined ? {} : { path }) }],
-    ...(memory.valid_to !== undefined || memory.replaced_by !== undefined ? { replaced: true as const } : {}),
+    ...(isReplacedMemory(memory) || memory.replaced_by !== undefined ? { replaced: true as const } : {}),
   }))
 }
 

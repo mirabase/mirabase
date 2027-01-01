@@ -8,7 +8,7 @@
  * The Cloud API does not say who changed a file; the local edition does (`actors`).
  */
 import { localeOf, type Language } from "../../i18n.ts"
-import type { Entry, Memory } from "../../space-data.ts"
+import { isReplacedMemory, type Entry, type Memory } from "../../space-data.ts"
 import { fileName, shownPath } from "../../x/paths.ts"
 
 /** The places on Home. They never move; what stands in them does. */
@@ -101,7 +101,7 @@ function memoryRows(input: FeedInput): FeedRow[] {
   for (const entry of input.entries) names.set(entry.id, entry.file === null ? entry.title : fileName(entry.file.path))
   return input.memories
     // A value that has been replaced is the `was` of the one that replaced it, not a row.
-    .filter((memory) => (memory.space_id === undefined || memory.space_id === input.spaceId) && memory.valid_to === undefined && memory.replaced_by === undefined)
+    .filter((memory) => (memory.space_id === undefined || memory.space_id === input.spaceId) && !isReplacedMemory(memory) && memory.replaced_by === undefined)
     .filter((memory) => !Number.isNaN(Date.parse(memory.created_at)))
     .map((memory): FeedRow => ({
       type: "memory", key: `memory:${memory.id}`, at: memory.created_at, memory,

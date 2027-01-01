@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Api } from "../../api.ts"
 import { useI18n, useStrings, lookup } from "../../i18n.ts"
 import { knowledgeApi, type Dossier } from "../../knowledge-api.ts"
-import type { Entry, Memory } from "../../space-data.ts"
+import { isReplacedMemory, type Entry, type Memory } from "../../space-data.ts"
 import { exactly, tallyText } from "../../tally.ts"
 import { Skeleton, useErrorText } from "../../ui.tsx"
 import { hrefOf, onLinkClick, type OpenRef } from "../../x/open.ts"
@@ -32,7 +32,7 @@ export type LearnedRef = Pick<OpenRef, "kind" | "id">
 export function learnedState(memory: Pick<Memory, "status" | "valid_to">): "review" | "replaced" | "rejected" | undefined {
   if (memory.status === "candidate") return "review"
   if (memory.status === "rejected") return "rejected"
-  return memory.status === "superseded" || memory.valid_to !== undefined ? "replaced" : undefined
+  return memory.status === "superseded" || isReplacedMemory(memory) ? "replaced" : undefined
 }
 
 export function LearnedTab({ api, entry, dossier, mapped, keep, noRead, onRows }: {

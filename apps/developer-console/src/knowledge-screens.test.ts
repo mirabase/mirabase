@@ -151,14 +151,17 @@ test("the Kind picker lists the known kinds, then those the facts in hand carry,
   assert.deepEqual(kindsShown(["decision"], [], undefined), ["decision"])
 })
 
-test("the memories of a file become fact cards: only candidates and confirmed ones, replaced ones marked", () => {
+test("the memories of a file become fact cards: only candidates and confirmed ones, replaced ones marked", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-02T00:00:00Z") })
   const memory = (id: string, more: Partial<Memory>): Memory => ({ id, space_id: "s1", text: `Memory ${id}`, kind: "decision", status: "confirmed", created_at: "2026-12-01T00:00:00Z", ...more } as Memory)
   const cards = cardsOfMemories([
     memory("m1", {}), memory("m2", { status: "candidate" }), memory("m3", { status: "rejected" }), memory("m4", { status: "superseded" }),
     memory("m5", { valid_to: "2026-12-02T00:00:00Z" }),
+    memory("m6", { valid_to: "2026-12-02T00:00:00.001Z" }),
+    memory("m7", { valid_to: "2026-12-02T00:00:00.001Z", replaced_by: { id: "m6", text: "Memory m6" } }),
   ], "ent_1", "/a.md")
-  assert.deepEqual(cards.map((card) => card.id), ["fact:m1", "fact:m2", "fact:m5"])
-  assert.deepEqual(cards.map(cardState), [undefined, "review", "replaced"])
+  assert.deepEqual(cards.map((card) => card.id), ["fact:m1", "fact:m2", "fact:m5", "fact:m6", "fact:m7"])
+  assert.deepEqual(cards.map(cardState), [undefined, "review", "replaced", undefined, "replaced"])
   assert.deepEqual(cards[0]?.files, [{ entry_id: "ent_1", path: "/a.md" }])
   assert.equal(cards[0]?.kind, "decision")
   const named = cardsOfEntity([{ memory_id: "m9", space_id: "s1", text: "Dana owns it.", kind: "fact", status: "candidate", quote: "Dana", source: { entry_id: "ent_2", path: "/b.md" } }])

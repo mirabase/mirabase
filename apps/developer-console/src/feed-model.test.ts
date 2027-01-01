@@ -47,6 +47,18 @@ test("who changed a file is named only where the edition records it", () => {
   assert.equal(local.actor, "Dana")
 })
 
+test("a memory stays on Home until its end time", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-22T10:00:00Z") })
+  const memories = [
+    memory("current", at(9), { valid_to: "2026-12-22T18:00:00.001+08:00" }),
+    memory("ended", at(8), { valid_to: "2026-12-22T10:00:00Z" }),
+    memory("older", at(7), { valid_to: "2026-12-22T09:59:59Z" }),
+  ]
+  assert.deepEqual(shape({ memories }), ["memory:current"])
+  t.mock.timers.tick(1)
+  assert.deepEqual(shape({ memories }), [])
+})
+
 test("a memory row names its source and the value it replaced; the replaced value is not a row", () => {
   const rows = feedRows(input({
     entries: [file("e1", "/policies/returns.md", at(6))],
