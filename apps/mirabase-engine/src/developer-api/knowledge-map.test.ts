@@ -46,6 +46,8 @@ type Scripted = { readonly id: string; readonly kind: string; readonly statement
 const SCRIPT: readonly (readonly [quote: string, fact: Scripted])[] = [
   ["The cart cache TTL is 300 seconds", { id: "ttl", kind: "decision", statement: "The cart cache TTL is 300 seconds" }],
   ["Releases ship on 2026-10-03", { id: "release", kind: "workflow", statement: "Releases ship on 2026-10-03", validFrom: "2026-10-03T00:00:00Z" }],
+  ["The release was approved on 2026-10-03.", { id: "approved", kind: "decision", statement: "The release is approved", validFrom: "2026-10-03T00:00:00Z" }],
+  ["The team approved the release.", { id: "approved", kind: "decision", statement: "The release is approved" }],
   ["Deploys run on Tuesdays", { id: "deploys", kind: "workflow", statement: "Deploys run on Tuesdays" }],
   ["The secret budget is 9000417 dollars", { id: "secret", kind: "decision", statement: "The secret budget is 9000417 dollars" }],
 ]
@@ -127,7 +129,7 @@ async function seed(at: Opened): Promise<Readonly<Record<string, string>>> {
   }
 }
 
-type FactItem = { id: string; memory_id: string; text: string; sources: { files: number; independent: number }; dates: Json; quote?: string; evidence_ref?: string }
+type FactItem = { id: string; memory_id: string; text: string; status?: string; sources: { files: number; independent: number }; dates: Json; quote?: string; evidence_ref?: string }
 
 const factByText = (items: readonly FactItem[], text: string): FactItem => {
   const found = items.find((item) => item.text === text)
@@ -577,5 +579,126 @@ describe("agents", () => {
     expect(tally.knowledge.correct).toBe(corpus.length)
     expect(tally.knowledge.tokens).toBeLessThan(tally.files.tokens)
     expect(tally.knowledge.tokens).toBeLessThan(tally.search.tokens)
+  })
+
+  test("prefers live evidence from another readable file without leaking hidden sources", async () => {
+    const at = await open()
+    const dated = "The release was approved on 2026-10-03."
+    const liveQuote = "The team approved the release."
+    const firstId = await write(at, "/a/plan.md", `# Plan A\n\n${dated}\n`)
+    const secondId = await write(at, "/b/plan.md", `# Plan B\n\n${dated}\n`)
+    const initial = await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?type=fact`))
+    const group = initial.data.find((item) => item.text === "The release is approved")
+    expect(group?.sources.files).toBe(2)
+    expect(group?.dates.stated_date).toBe("2026-10-03")
+    const repEntryId = group?.memory_id.split(":")[1]
+    expect(repEntryId === firstId || repEntryId === secondId).toBe(true)
+    const repPath = repEntryId === firstId ? "/a/plan.md" : "/b/plan.md"
+    const repDir = repEntryId === firstId ? "/a" : "/b"
+    const otherPath = repEntryId === firstId ? "/b/plan.md" : "/a/plan.md"
+
+    // Replace the non-representative file with an undated sentence that still supports the same statement.
+    await write(at, otherPath, `# Plan updated\n\n${liveQuote}\n`)
+    // Mark the representative's evidence stale, matching the window after a new version becomes current before re-extraction.
+    await at.fixture.admin.query(
+      "UPDATE memory_provenance SET state = 'stale' WHERE memory_kind = 'fact' AND memory_id = $1",
+      [group?.memory_id],
+    )
+
+    const listed = (await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?type=fact`)))
+      .data.find((item) => item.memory_id === group?.memory_id)
+    const summary = await ok<FactItem>(await send(at, "GET", `/v2/knowledge/items/${String(group?.id)}?view=summary`))
+    const evidence = await ok<FactItem & { evidence: { evidence_id: string; quote: string; stale: boolean; entry_id: string }[] }>(
+      await send(at, "GET", `/v2/knowledge/items/${String(group?.id)}?view=evidence`),
+    )
+    const liveRow = evidence.evidence.find((row) => !row.stale)
+    const staleRow = evidence.evidence.find((row) => row.stale)
+    expect(liveRow?.quote).toBe(liveQuote)
+    expect(staleRow?.quote).toBe(dated)
+    expect(evidence.evidence[0]?.evidence_id).toBe(liveRow?.evidence_id)
+
+    const mcpListed = await called(at, "mira.knowledge.search", { space_id: TREE_SPACE, q: "release is approved" })
+    const mcpFact = (mcpListed["data"] as FactItem[]).find((item) => item.memory_id === group?.memory_id)
+    const mcpDetail = await called(at, "mira.knowledge.get", { id: group?.id, view: "evidence" }) as unknown as FactItem
+
+    for (const view of [listed, summary, evidence, mcpFact, mcpDetail]) {
+      expect(view?.id).toBe(group?.id)
+      expect(view?.memory_id).toBe(group?.memory_id)
+      expect(view?.status).toBe(group?.status)
+      expect(view?.quote).toBe(liveQuote)
+      expect(view?.dates.stated_date).toBeUndefined()
+      expect(view?.evidence_ref).toBe(liveRow?.evidence_id)
+    }
+
+    // With a minimal budget, the live evidence row survives truncation first.
+    const cut = await ok<FactItem & { evidence: { evidence_id: string; stale: boolean }[]; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${String(group?.id)}?view=evidence&budget_tokens=1`),
+    )
+    expect(cut.truncated).toBe(true)
+    expect(cut.evidence.length).toBe(1)
+    expect(cut.evidence[0]?.evidence_id).toBe(liveRow?.evidence_id)
+    expect(cut.evidence[0]?.stale).toBe(false)
+
+    // Control: a reader restricted to the representative's directory sees only the stale source.
+    await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: repDir }))
+    const carol = await at.fixture.seedKey({ principalId: "principal-carol", capabilities: ["knowledge:read"] })
+    const carolDetail = await ok<FactItem & { evidence: { evidence_id: string; quote: string; stale: boolean }[] }>(
+      await send(at, "GET", `/v2/knowledge/items/${String(group?.id)}?view=evidence`, undefined, carol.token),
+    )
+    expect(carolDetail.sources.files).toBe(1)
+    expect(carolDetail.quote).toBe(dated)
+    expect(carolDetail.dates.stated_date).toBe("2026-10-03")
+    expect(carolDetail.evidence_ref).toBe(staleRow?.evidence_id)
+    expect(carolDetail.evidence.map((row) => row.evidence_id)).toEqual([staleRow?.evidence_id])
+    expect(JSON.stringify(carolDetail)).not.toContain(liveQuote)
+    expect(JSON.stringify(carolDetail)).not.toContain(String(liveRow?.evidence_id))
+    expect(repPath.startsWith(repDir)).toBe(true)
+  })
+
+  test("keeps the representative id and finds a single live source beyond the 20-member evidence cap", async () => {
+    const at = await open()
+    const dated = "The release was approved on 2026-10-03."
+    const liveQuote = "The team approved the release."
+    for (let index = 0; index < 21; index += 1) {
+      await write(at, `/group/doc-${String(index).padStart(2, "0")}.md`, `# Doc ${String(index)}\n\n${dated}\n`)
+    }
+    const members = (await at.fixture.admin.query<{ id: string; entry_id: string }>(
+      "SELECT id, split_part(id, ':', 2) AS entry_id FROM facts WHERE statement = 'The release is approved' ORDER BY id",
+    )).rows
+    expect(members.length).toBe(21)
+    const rep = members[0]
+    const liveMember = members[20]
+    expect(rep).toBeDefined()
+    expect(liveMember).toBeDefined()
+    // Find the last member's path so we update member[20] specifically.
+    const liveNode = (await at.fixture.admin.query<{ name: string }>(
+      "SELECT name FROM path_nodes WHERE entry_id = $1 LIMIT 1",
+      [liveMember?.entry_id],
+    )).rows[0]
+    expect(liveNode).toBeDefined()
+    await write(at, `/group/${String(liveNode?.name)}`, `# Live Doc\n\n${liveQuote}\n`)
+    await at.fixture.admin.query(
+      "UPDATE memory_provenance SET state = 'stale' WHERE memory_kind = 'fact' AND memory_id = ANY($1::text[])",
+      [members.slice(0, 20).map((member) => member.id)],
+    )
+
+    const listed = (await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?type=fact`)))
+      .data.find((item) => item.text === "The release is approved")
+    expect(listed?.memory_id).toBe(rep?.id)
+    expect(listed?.sources.files).toBe(21)
+    expect(listed?.quote).toBe(liveQuote)
+    expect(listed?.dates.stated_date).toBeUndefined()
+
+    const evidence = await ok<FactItem & { evidence: { evidence_id: string; quote: string; stale: boolean }[] }>(
+      await send(at, "GET", `/v2/knowledge/items/${String(listed?.id)}?view=evidence&window=0&budget_tokens=4000`),
+    )
+    expect(evidence.memory_id).toBe(rep?.id)
+    expect(evidence.sources.files).toBe(20)
+    expect(evidence.evidence.length).toBe(20)
+    expect(evidence.quote).toBe(liveQuote)
+    expect(evidence.dates.stated_date).toBeUndefined()
+    expect(evidence.evidence[0]?.stale).toBe(false)
+    expect(evidence.evidence[0]?.quote).toBe(liveQuote)
+    expect(evidence.evidence_ref).toBe(evidence.evidence[0]?.evidence_id)
   })
 })

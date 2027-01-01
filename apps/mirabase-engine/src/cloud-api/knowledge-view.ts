@@ -223,6 +223,8 @@ function attentionKindsOf(doc: KnowledgeDoc): readonly AttentionKind[] {
 type FactGroupRow = {
   readonly statement_key: string
   readonly id: string
+  /** Visible member with live evidence when the caller can read one, otherwise `id`. */
+  readonly detail_id?: string
   readonly text: string
   readonly kind: string
   readonly status: string
@@ -235,8 +237,10 @@ type FactGroupRow = {
  * One statement: the statement groups of document facts the caller can read in the Space (`visibleFactGroupRowsSql`, the
  * fact branch of `GET /v2/memories/{id}`), grouped like `GET /v2/memories` with dreaming on: the same statement in the
  * same cell is one group, represented by its smallest visible id, with the visible members' entries.
+ * With `preferLive`, `detail_id` names the smallest visible member that has live, unheld evidence (else `id`), so
+ * quotes, dates and `evidence_ref` follow a current source while the group keeps its identity and status.
  */
-async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string, filter: { readonly q?: string }): Promise<readonly FactGroupRow[]> {
+async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string, filter: { readonly q?: string; readonly preferLive?: boolean }): Promise<readonly FactGroupRow[]> {
   const params: unknown[] = []
   const visible = visibleFactGroupRowsSql(params, auth, spaceId)
   const clauses = [
@@ -244,13 +248,25 @@ async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string
     `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
     ...(filter.q === undefined ? [] : [`strpos(lower(vis.text), lower($${params.push(filter.q)})) > 0`]),
   ]
+  const liveSelect = filter.preferLive === true ? ", COALESCE(min(vis.id) FILTER (WHERE ev.live), min(vis.id)) AS detail_id" : ""
+  const liveJoin = filter.preferLive === true
+    ? `CROSS JOIN LATERAL (
+         SELECT EXISTS (
+           SELECT 1 FROM memory_provenance AS p
+             JOIN versions AS ver ON ver.id = p.version_id AND ver.entry_id = p.entry_id AND ver.index_state <> 'held'
+            WHERE p.tenant = $${params.push(auth.tenant_id)} AND p.memory_kind = 'fact' AND p.memory_id = vis.id
+              AND p.entry_id = vis.entry_id AND p.state = 'live'
+         ) AS live
+       ) AS ev`
+    : ""
   return boundedQuery<FactGroupRow>(engine, auth,
     `/* knowledge-facts */ WITH vis AS MATERIALIZED (${visible})
-     SELECT vis.statement_key, min(vis.id) AS id,
+     SELECT vis.statement_key, min(vis.id) AS id${liveSelect},
             (array_agg(vis.text ORDER BY vis.id))[1] AS text, (array_agg(vis.kind ORDER BY vis.id))[1] AS kind,
             (array_agg(vis.status ORDER BY vis.id))[1] AS status,
             array_agg(DISTINCT vis.entry_id) AS entry_ids, array_agg(vis.id ORDER BY vis.id) AS member_ids, max(vis.created_text) AS latest
        FROM vis
+       ${liveJoin}
       WHERE ${clauses.join(" AND ")}
       GROUP BY vis.statement_key
       ORDER BY min(vis.id)
@@ -686,7 +702,7 @@ export async function listKnowledgeItems(engine: Engine, auth: AuthContext, spac
 }> {
   switch (query.type) {
     case "fact": {
-      const [docRows, groups] = await Promise.all([readDocs(engine, auth, spaceId), readFactGroups(engine, auth, spaceId, { ...(query.q === undefined ? {} : { q: query.q }) })])
+      const [docRows, groups] = await Promise.all([readDocs(engine, auth, spaceId), readFactGroups(engine, auth, spaceId, { preferLive: true, ...(query.q === undefined ? {} : { q: query.q }) })])
       const folded = foldingOf(docsOf(docRows, distillAvailability(engine)))
       const inTopic = query.topic === undefined ? undefined
         : new Set(knowledgeTopicsEnabled(engine.env)
@@ -775,20 +791,22 @@ function withAttentionPaths(item: KnowledgeAttentionItem, paths: ReadonlyMap<str
 export async function withFactDetails(
   engine: Engine, auth: AuthContext, spaceId: string, groups: readonly FactGroup[], options: { readonly files?: boolean } = {},
 ): Promise<readonly KnowledgeFactItem[]> {
-  const details = await readFactDetails(engine, auth, spaceId, groups.map((group) => group.id))
+  const detailIds = [...new Set(groups.flatMap((group) => group.detail_id !== undefined && group.detail_id !== group.id ? [group.id, group.detail_id] : [group.id]))]
+  const details = await readFactDetails(engine, auth, spaceId, detailIds)
   // The group's entries are its readable members' sources (`readFactGroups`), so their paths are the caller's to see.
   const fileIds = options.files === true ? [...new Set(groups.flatMap((group) => group.entry_ids.toSorted().slice(0, TOPIC_FACT_FILES)))] : []
   const paths = fileIds.length === 0 ? new Map<string, { readonly path: string }>() : await readEntryPaths(scopeEngine(engine, auth).db, auth.tenant_id, fileIds)
   return groups.flatMap((group) => {
     const detail = details.get(group.id)
     if (detail === undefined) return []
-    const quote = quoteOf(detail)
+    const source = (group.detail_id !== undefined ? details.get(group.detail_id) : undefined) ?? detail
+    const quote = quoteOf(source)
     return [{
       id: knowledgeItemId({ type: "fact", memoryId: group.id }), type: "fact" as const, memory_id: group.id, text: detail.text, kind: detail.kind,
       status: detail.status, sources: { files: group.files, independent: group.independent },
       ...(quote === undefined ? {} : { quote: shortQuote(quote) }),
-      dates: datesOf(detail, quote),
-      ...(detail.ev_entry_id === null || detail.ev_quote_hash === null ? {} : { evidence_ref: evidenceId(detail.ev_entry_id, detail.ev_quote_hash) }),
+      dates: datesOf(source, quote),
+      ...(source.ev_entry_id === null || source.ev_quote_hash === null ? {} : { evidence_ref: evidenceId(source.ev_entry_id, source.ev_quote_hash) }),
       ...(options.files === true ? {
         files: group.entry_ids.toSorted().slice(0, TOPIC_FACT_FILES).map((entryId) => {
           const path = paths.get(entryId)?.path
@@ -910,11 +928,24 @@ async function readEvidenceRows(
        ) AS loc ON TRUE`
     : ""
   return boundedQuery<EvidenceRow>(engine, auth,
-    `/* knowledge-evidence */ WITH vis AS MATERIALIZED (${visible}), members AS MATERIALIZED (
-       SELECT vis.id, vis.entry_id FROM vis
+    `/* knowledge-evidence */ WITH vis AS MATERIALIZED (${visible}),
+     candidates AS (
+       SELECT vis.id, vis.entry_id,
+              row_number() OVER (ORDER BY vis.id) = 1 AS is_rep,
+              EXISTS (
+                SELECT 1 FROM memory_provenance AS lp
+                  JOIN versions AS lv ON lv.id = lp.version_id AND lv.entry_id = lp.entry_id AND lv.index_state <> 'held'
+                 WHERE lp.tenant = ${tenant} AND lp.memory_kind = 'fact' AND lp.memory_id = vis.id
+                   AND lp.entry_id = vis.entry_id AND lp.state = 'live'
+              ) AS is_live
+         FROM vis
         WHERE vis.statement_key = ${key} AND vis.cell = 'project' AND vis.status = ANY(${statuses})
           AND ${source} = ANY(${types})
-        ORDER BY vis.id LIMIT ${String(EVIDENCE_MAX_MEMBERS)}
+     ),
+     members AS MATERIALIZED (
+       SELECT id, entry_id FROM candidates
+        ORDER BY is_rep DESC, is_live DESC, id
+        LIMIT ${String(EVIDENCE_MAX_MEMBERS)}
      )
      SELECT m.id AS memory_id, p.entry_id, p.version_id, p.quote_hash, p.state, f.sources${located}
        FROM members AS m
@@ -923,7 +954,7 @@ async function readEvidenceRows(
        JOIN versions AS ver ON ver.id = p.version_id AND ver.entry_id = p.entry_id AND ver.index_state <> 'held'
        JOIN facts AS f ON f.tenant = p.tenant AND f.id = m.id
        ${joins}
-      ORDER BY m.id, p.state = 'live' DESC, p.byte_start IS NULL, p.created_at`,
+      ORDER BY p.state = 'live' DESC, m.id, p.byte_start IS NULL, p.created_at`,
     params,
   )
 }
@@ -1017,10 +1048,11 @@ export async function readFactItem(
   ])
   const memberIds = [...new Set(rows.map((row) => row.memory_id))]
   const representative = memberIds.toSorted()[0] ?? own.id
+  const detailId = rows.find((row) => row.state === "live")?.memory_id ?? representative
   const folded = foldingOf(docsOf(docRows, distillAvailability(engine)))
   const entryIds = [...new Set(rows.map((row) => row.entry_id))]
   const groups: FactGroup[] = [{
-    statement_key: own.statement_key, id: representative, text: own.text, kind: own.kind, status: own.status,
+    statement_key: own.statement_key, id: representative, detail_id: detailId, text: own.text, kind: own.kind, status: own.status,
     entry_ids: entryIds.length === 0 ? [own.entry_id ?? ""] : entryIds, member_ids: memberIds, latest: own.created_text,
     files: Math.max(1, entryIds.length), independent: Math.max(1, independentCount(entryIds, folded)),
   }]
