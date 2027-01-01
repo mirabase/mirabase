@@ -414,15 +414,21 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 // always refer to the exact bytes of each document.
 const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
 
-// Several copies may survive on the same side of the cited range. Require that whole side
-// to be byte-identical. For a prefix, also look for a match straddling its end. For a suffix,
-// the first hit already tells us whether any quote starts outside it.
+// The suffix after the cited quote can shift when the replacement has a different byte length.
+const suffixStart = "(octet_length(doc.body) - prev.tail + l.width)"
+const sameSuffix = `substr(doc.body, ${suffixStart} + 1) = substr(prev.body, l.byte_end + 1)`
+
+// If the first hit is in the unchanged prefix, look for any hit outside it. We can also
+// exclude the unchanged suffix when the two regions do not overlap. Include width - 1
+// bytes on each boundary so even a quote spanning a deletion counts as a possible hit.
 const copiesOutsideRange = `(
   (l.pos + l.width <= l.byte_start
     AND substr(doc.body, 1, l.byte_start) = substr(prev.body, 1, l.byte_start)
-    AND position(l.quote IN substr(doc.body, l.byte_start - l.width + 2)) = 0)
-  OR (l.pos >= octet_length(doc.body) - prev.tail + l.width
-    AND substr(doc.body, octet_length(doc.body) - prev.tail + l.width + 1) = substr(prev.body, l.byte_end + 1))
+    AND position(l.quote IN substr(doc.body, l.byte_start - l.width + 2,
+      CASE WHEN ${suffixStart} >= l.byte_start AND ${sameSuffix}
+           THEN ${suffixStart} - l.byte_start + 2 * (l.width - 1)
+           ELSE octet_length(doc.body) END)) = 0)
+  OR (l.pos >= ${suffixStart} AND ${sameSuffix})
 )`
 
 // A first match can outlive its original version. Before following it past a new duplicate,
@@ -492,7 +498,7 @@ export function displacedQuoteSql(fact: string, entry: string): string {
  * represent the same quote hash. Check a window's old byte range against its exact document before falling back
  * to a unique match. An unchanged prefix or suffix can prove which occurrence survived:
  * - Even with one hit, carry the window when the unchanged part covers it, including across successive edits.
- * - If all hits are in an unchanged part before or after the window, they are different copies.
+ * - If every hit lies wholly in the unchanged prefix or suffix outside the window, they are different copies.
  *   Keep the stale window even if both copies disappear. Only reuse it when its own occurrence returns.
  */
 export async function reanchorEntryProvenance(
