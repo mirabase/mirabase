@@ -213,6 +213,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   Before, it passed over them, and the messages of all users became one conversation without a user. If you already
   imported a file like this, undo that import with `mirabase-migrate undo --state <file> --apply` before you import it
   again. Otherwise, rows can be written a second time, now under their users, and the first copies stay.
+- `@mirabase/migrate`: each property of a MemOS profile is now tracked under its own name. Before, when a property was
+  empty, a list or an object, the ones after it were tracked under the name of another property, so importing the profile
+  again after such a change could correct the wrong memory and write another one twice. If you already imported a profile
+  like this, undo that import with `mirabase-migrate undo --state <file> --apply` before you import it again.
 - Parser version 6 → 7 (`PARSER_VERSION` in `@mirabase/document-parsing`), for text files saved as windows-1252 ("ANSI"
   on Windows) without a declared charset. When the only non-ASCII characters were apostrophes, bullets or letters next to
   ASCII letters, the file could be read as Shift_JIS or Big5, so `don’t` was stored and searched as `don稚`. Existing

@@ -191,17 +191,17 @@ function cloud(root: Fields, items: PlanItem[], skipped: SkipLog, notes: string[
   for (const row of list("profile_detail_list")) {
     // A profile is a set of named properties: one memory each (`name: Yusuf`).
     const properties = isObject(row.properties) ? Object.entries(row.properties) : [];
-    const lines = properties.flatMap(([name, value]) => (typeof value === "string" && value.trim() !== "" ? [`${name}: ${value}`] : typeof value === "number" || typeof value === "boolean" ? [`${name}: ${String(value)}`] : []));
-    if (lines.length === 0) {
+    const kept = properties.filter(([, value]) => (typeof value === "string" && value.trim() !== "") || typeof value === "number" || typeof value === "boolean");
+    if (kept.length === 0) {
       skipped.add("empty");
       continue;
     }
     if (archived(row)) continue;
     const { created, meta } = timesOf(row);
     const id = idOf(row);
-    for (const [index, line] of lines.entries()) {
+    for (const [name, value] of kept) {
       items.push(
-        statement("memos", id === undefined ? undefined : `${id}#${(properties[index] as [string, unknown])[0]}`, line, {
+        statement("memos", id === undefined ? undefined : `${id}#${name}`, `${name}: ${String(value)}`, {
           owner: ownerOf(row),
           memoryKind: "preference",
           occurredAt: created,

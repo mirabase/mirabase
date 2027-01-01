@@ -1486,6 +1486,16 @@ describe("formats as their makers write them", () => {
     expect(plan.notes.join(" ")).toContain("page 1 of 2");
   });
 
+  test("a MemOS profile property keeps its key when another property is empty or not a plain value", () => {
+    const keysOf = (properties: Record<string, unknown>) => {
+      const plan = load("memos", [write("memos.json", JSON.stringify({ data: { profile_detail_list: [{ id: "pr1", properties }] } }))]);
+      return Object.fromEntries(plan.items.map((item) => [item.type === "memory" ? item.text : item.type, item.key]));
+    };
+    const full = keysOf({ nickname: "Yu", languages: "Turkish", name: "Yusuf", job: "Teacher" });
+    const partial = keysOf({ nickname: "", languages: ["Turkish"], name: "Yusuf", job: "Teacher" });
+    expect(partial).toEqual({ "name: Yusuf": full["name: Yusuf"], "job: Teacher": full["job: Teacher"] });
+  });
+
   test("a MemOS preference memory dump ({ <collection>: [{ id, payload }] })", () => {
     const dump = { explicit_preference: [{ id: "11111111-1111-4111-8111-111111111111", payload: { memory: "Prefers tea", user_id: "yusuf", preference_type: "explicit_preference" } }] };
     const plan = load("memos", [write("textual_memory.json", JSON.stringify(dump))]);
