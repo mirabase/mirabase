@@ -9,6 +9,8 @@ import { DIRECTIVE_KIND } from "../../memory/directive-guard.js"
 import { currentValuesFirst, factsCarriedByChunks } from "../../recall/carried-facts.js"
 import type { RoutedMemory } from "../memory-view.js"
 
+export { statementKey }
+
 /**
  * `output: "memories"` on `POST /v2/retrieval/search`: the same retrieval, answered with memory statements instead
  * of passages, for callers that put results straight into a prompt and pay for every token.

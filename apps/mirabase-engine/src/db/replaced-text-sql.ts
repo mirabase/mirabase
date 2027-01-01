@@ -28,3 +28,9 @@ export function replacedTextSql(entry: string): string {
        AND newer_version.index_state <> 'held'
        AND (served_capture.l0_path, served_capture.object_ref) IS DISTINCT FROM (newer_capture.l0_path, newer_capture.object_ref)))`
 }
+
+/** A pending reprocess still serves the same content. A pending edit can invalidate both a fact and its fallback passage. */
+export const publishedSearchVersionSql = `(e.latest_version_id = e.current_version_id OR EXISTS (
+  SELECT 1 FROM reprocess_requests rr WHERE rr.tenant = e.tenant AND rr.entry_id = e.id
+    AND rr.source_version_id = e.current_version_id AND rr.target_version_id = e.latest_version_id
+))`

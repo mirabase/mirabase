@@ -441,9 +441,12 @@ async function searchBeforeDeadline(options: SearchOptions) {
   }))
   // Distilled memory carried by each hit (evidence read path): the one the projection matched, or the one this chunk
   // carries. Read after the recheck, so a forget or correction that took effect earlier is not returned.
+  const readSearchFacts = (ids: readonly string[]) => readConfirmedFactMemories(engine, auth, ids, asOf, {
+    searchVersions: new Map(outcome.results.map((hit) => [hit.entry_id, hit.version_id])),
+  })
   const memories = memoryEvidenceEnabled(engine.env) && !memoriesOnly
     ? await beforeDeadline(() => carriedFactMemories({
-      engine, query: input.query, read: (ids) => readConfirmedFactMemories(engine, auth, ids, asOf),
+      engine, query: input.query, read: readSearchFacts,
       hits: outcome.results.map((hit) => ({ chunkId: hit.chunk_id, factId: outcome.factIds.get(hit.chunk_id) })),
     }))
     : undefined
@@ -458,7 +461,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
     // corrected before this point is not listed. Text still in the fresh buffer has no memories yet and adds nothing.
     const kinds = await beforeDeadline(() => readEntryMemoryKinds(engine.db, auth.tenant_id, [...new Set(outcome.results.map((hit) => hit.entry_id))]))
     const found = await beforeDeadline(() => searchMemoriesOf({
-      engine, query: input.query, limit, read: (ids) => readConfirmedFactMemories(engine, auth, ids, asOf),
+      engine, query: input.query, limit, read: readSearchFacts,
       hits: outcome.results.map((hit) => {
         const passageTimes = times.get(hit.version_id)
         return {
@@ -522,7 +525,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
   const alongside = options.memoriesAlongside === true ? await beforeDeadline(async () => {
     const kinds = await readEntryMemoryKinds(engine.db, auth.tenant_id, [...new Set(outcome.results.map((hit) => hit.entry_id))])
     return searchMemoriesOf({
-      engine, query: input.query, limit, read: (ids) => readConfirmedFactMemories(engine, auth, ids, asOf),
+      engine, query: input.query, limit, read: readSearchFacts,
       hits: outcome.results.map((hit) => ({
         chunkId: hit.chunk_id, entryId: hit.entry_id, text: maskedSnippet(hit, directives, times.get(hit.version_id)), memoryKind: kinds.get(hit.entry_id),
         factId: outcome.factIds.get(hit.chunk_id), path: paths.get(hit.entry_id)?.path, url: urls.get(hit.entry_id),
@@ -595,7 +598,7 @@ async function runContext(
     ...(input.filter === undefined && keyMetadataScope(auth) === undefined ? {} : { narrowing: retrievalNarrowing(input.filter, keyMetadataScope(auth)) }),
     ...(memoryEvidenceEnabled(engine.env) ? {
       evidence: planEvidenceRead(input.task, engine.env, retrievalReferenceTime(input), input.timezone),
-      factMemories: (ids: readonly string[]) => readConfirmedFactMemories(engine, auth, ids, asOf),
+      factMemories: (ids: readonly string[]) => readConfirmedFactMemories(engine, auth, ids, asOf, "context"),
       // Knowledge items (`MIRABASE_CONTEXT_KNOWLEDGE`): document facts with the knowledge layer's visibility and counts.
       ...(contextKnowledgeEnabled(engine.env) ? { knowledgeFacts: (facts: Parameters<KnowledgeFactReader>[0]) => readContextKnowledgeFacts(engine, auth, facts) } : {}),
     } : {}),

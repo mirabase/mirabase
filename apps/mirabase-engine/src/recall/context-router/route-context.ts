@@ -1397,8 +1397,8 @@ async function finishContextPack(input: {
     return {
       plan: packPlan, packId: traceId, context,
       finalCheck: () => confirmStillAuthorized({
-        engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, plan: packPlan,
-        entitySources: entitySourcesOf(context.items, entities),
+        engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, endedMemoryIds, plan: packPlan,
+        entitySources: entitySourcesOf(context.items, entities), recheckKnowledge: knowledge.recheck,
       }),
       standingEntries: input.standingEntries,
       servedFactIds: servedFactsOf(knowledgeProjected, factMemories === undefined ? undefined : new Map([...factMemories].map(([chunkId, memory]) => [chunkId, memory.id])), itemOrigin),
@@ -1462,7 +1462,12 @@ async function knowledgeItems(input: {
   readonly factMemories: ReadonlyMap<string, RoutedFactMemory> | undefined
   readonly paths: ReadonlyMap<string, EntryPath>
   readonly eligible: (hit: ChunkHit) => boolean
-}): Promise<{ readonly hits: readonly ChunkHit[]; readonly marks: ReadonlyMap<string, KnowledgeMark>; readonly rules: readonly string[] }> {
+}): Promise<{
+  readonly hits: readonly ChunkHit[]
+  readonly marks: ReadonlyMap<string, KnowledgeMark>
+  readonly rules: readonly string[]
+  readonly recheck?: () => ReturnType<KnowledgeFactReader>
+}> {
   const { request, plan, hits, factMemories } = input
   const unchanged = { hits, marks: new Map<string, KnowledgeMark>(), rules: [] as readonly string[] }
   const reader = request.knowledgeFacts
@@ -1479,7 +1484,8 @@ async function knowledgeItems(input: {
     task: input.task, hits, factMemories, facts, eligible: input.eligible,
     label: (hit) => `${input.paths.get(hit.entry_id)?.path ?? ""}\n${hit.title ?? ""}`,
   })
-  return { ...replaced, rules: replaced.marks.size === 0 ? [] : [`knowledge:items:${String(replaced.marks.size)}`] }
+  // The member limit and duplicate folding apply across the whole batch. Reuse it even if only one item fits.
+  return { ...replaced, recheck: () => reader(wanted), rules: replaced.marks.size === 0 ? [] : [`knowledge:items:${String(replaced.marks.size)}`] }
 }
 
 /**
@@ -1517,6 +1523,8 @@ async function confirmStillAuthorized(input: {
   readonly fresh: readonly FreshTextHit[]
   readonly memoryView: MemoryViewInput | undefined
   readonly plan: ContextPlan
+  readonly endedMemoryIds: ReadonlySet<string>
+  readonly recheckKnowledge: (() => ReturnType<KnowledgeFactReader>) | undefined
   /** The entry versions behind the entity cards in the pack (`entity-route.ts`); checked on their own. */
   readonly entitySources?: readonly { readonly entry_id: string; readonly version_id: string }[]
 }): Promise<void> {
@@ -1560,11 +1568,27 @@ async function confirmStillAuthorized(input: {
   // An attached distilled memory that was forgotten, corrected or rejected in this window also counts as changed
   // evidence: its text is in the response.
   const attached = context.items.flatMap((item) => item.memory ?? [])
-  const currentFacts = attached.length === 0 || request.factMemories === undefined ? undefined : await request.factMemories(attached.map((memory) => memory.id))
-  const factChanged = currentFacts !== undefined && attached.some((memory) => currentFacts.get(memory.id)?.text !== memory.text)
+  // A second file can change without changing the cited passage or its statement. Only a context pack
+  // claiming corroboration needs another batch read. Answers omit the counts.
+  const counted = request.memoryView === false ? [] : attached.filter((memory) => (memory.sources?.files ?? 0) > 1)
+  const [currentFacts, support] = await Promise.all([
+    attached.length === 0 || request.factMemories === undefined ? undefined : request.factMemories(attached.map((memory) => memory.id)),
+    counted.length === 0 ? undefined : input.recheckKnowledge?.(),
+  ])
+  const countsChanged = counted.some(({ id, sources }) => {
+    const now = support?.get(id)
+    return now === undefined || now.files !== sources?.files || now.independent !== sources?.independent
+  })
+  // The statement and file may be unchanged when a writer closes the claim or its scheduled end arrives.
+  const checkedAt = Date.now()
+  const factChanged = currentFacts !== undefined && attached.some((memory) => {
+    const fact = currentFacts.get(memory.id)
+    return fact === undefined || fact.text !== memory.text || fact.valid_from !== memory.valid_from || fact.valid_to !== memory.valid_to
+      || (request.asOf === undefined && fact.valid_to !== undefined && !input.endedMemoryIds.has(memory.id) && Date.parse(fact.valid_to) <= checkedAt)
+  })
   // Entity cards are not passages: their own sources are checked above (`entityCardSourcesHeld`).
   const passageChanged = context.items.some((item) => item[ENTITY_CARD] === undefined && !live.has(entryKey(item.entry_id, item.version_id)))
-  if (viewChanged || taskMemoryChanged || factChanged || !entitiesHeld || passageChanged) {
+  if (viewChanged || taskMemoryChanged || factChanged || countsChanged || !entitiesHeld || passageChanged) {
     throw new EngineError("evidence_changed", 409, "Evidence changed before the context pack completed.")
   }
 }

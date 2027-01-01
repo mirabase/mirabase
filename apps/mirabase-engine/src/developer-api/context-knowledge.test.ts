@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
-import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import type { AnswerProvider, ExtractionResult, FactExtractor } from "../adapters/llm.js"
+import * as knowledge from "../cloud-api/knowledge-view.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
@@ -26,8 +27,9 @@ const OFF = { ...ENV, MIRABASE_CONTEXT_KNOWLEDGE: "off" }
 const SPACE = `/v2/spaces/${TREE_SPACE}`
 const CONTEXT = "/v2/retrieval/context"
 
-const SCRIPT: readonly (readonly [quote: string, id: string, statement: string])[] = [
+const SCRIPT: readonly (readonly [quote: string, id: string, statement: string, validFrom?: string])[] = [
   ["The cart cache TTL is 300 seconds", "ttl", "The cart cache TTL is 300 seconds"],
+  ["Releases ship on 2019-10-03", "previous", "Releases ship on 2019-10-03", "2019-10-03T00:00:00Z"],
   ["Releases ship on 2026-10-03", "release", "Releases ship on 2026-10-03"],
   // The docs quickstart's file: a fact from its second line only.
   ["Tina owns the checklist.", "checklist", "Tina owns the launch checklist"],
@@ -37,8 +39,8 @@ const distiller: FactExtractor = {
   configured: true,
   extractFacts: (prompt: string): Promise<ExtractionResult> => {
     const event = promptEvent(prompt)
-    const memoryFacts = SCRIPT.flatMap(([quote, id, statement]) => !event.text.includes(quote) ? [] : [{
-      id, kind: "decision", statement, polarity: "positive", modality: "stated", explicitness: "explicit", sources: [{ rawEventId: event.id, quote }],
+    const memoryFacts = SCRIPT.flatMap(([quote, id, statement, validFrom]) => !event.text.includes(quote) ? [] : [{
+      id, kind: "decision", statement, validFrom, polarity: "positive", modality: "stated", explicitness: "explicit", sources: [{ rawEventId: event.id, quote }],
     }])
     return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
   },
@@ -59,10 +61,11 @@ afterEach(async () => {
   opened = undefined
 })
 
-async function open(env: Readonly<Record<string, string>>): Promise<Opened> {
+async function open(env: Readonly<Record<string, string>>, answerer?: AnswerProvider): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: env, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier(),
+    ...(answerer === undefined ? {} : { answerer }),
     engineOverrides: {
       distiller,
       reranker: { model: "sync", rerank: (_query, candidates) => Promise.resolve(candidates.map((candidate) => ({ index: candidate.index, score: 0.9 }))) },
@@ -99,6 +102,138 @@ const pack = (at: Opened, task: string, extra: Readonly<Record<string, unknown>>
 const knowledgeItems = (body: Pack): readonly Item[] => body.items.filter((item) => item.selected_by === "knowledge")
 
 describe("knowledge items in the context pack", () => {
+  test.each(["context", "answer", "answer at expiry"] as const)("rechecks the release date's validity before returning the %s", async (mode) => {
+    const date = "Releases ship on 2019-10-03"
+    const question = "When do releases ship according to /plan.md?"
+    const until = mode === "answer at expiry" ? "2099-10-04T00:00:00.000000Z" : "2019-10-04T00:00:00.000000Z"
+    const at: Opened = await open(ON, {
+      async generateAnswer(_question, contexts) {
+        if (mode === "answer at expiry") clock.mockReturnValue(Date.parse(until))
+        else await close()
+        return { kind: "generated", answer: `${date} [${contexts[0]?.label}].` }
+      },
+    })
+    await write(at, "/plan.md", `# Plan\n\n${date}.\n`)
+    const read = async () => knowledgeItems(await pack(at, question)).find((item) => item.memory?.text === date)
+    const before = await read()
+    if (!before?.memory) throw new Error("expected a release memory")
+    expect(before.memory).not.toHaveProperty("valid_to")
+    const route = `/v2/memories/${encodeURIComponent(before.memory.id)}`
+    const close = async () => {
+      await ok(await send(at, "PATCH", route, { valid_to: until }))
+    }
+
+    const clock = vi.spyOn(Date, "now")
+    try {
+      if (mode === "context") {
+        // Close the memory after the first read. Neither the file nor the statement changes.
+        const load = knowledge.readContextKnowledgeFacts
+        const facts = vi.spyOn(knowledge, "readContextKnowledgeFacts").mockImplementationOnce(async (...args) => {
+          const result = await load(...args)
+          await close()
+          return result
+        })
+        try {
+          expect(await read()).toMatchObject({
+            version_id: before.version_id, memory: { id: before.memory.id, valid_to: until },
+            flags: expect.arrayContaining([{ type: "stale" }]),
+          })
+        } finally {
+          facts.mockRestore()
+        }
+      } else {
+        if (mode === "answer at expiry") await close()
+        const response = await send(at, "POST", "/v2/retrieval/answer", { question, tier: "fast" })
+        expect(response.status).toBe(409)
+        expect(await response.json()).toMatchObject({ error: { code: "evidence_changed" } })
+      }
+      expect(await read()).toMatchObject({ memory: { id: before.memory.id, valid_to: until } })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  test("a late edit to a second file cannot corroborate the date in a context pack", async () => {
+    const at = await open(ON)
+    const writer = { ...at, admin: await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) }
+    const date = "Releases ship on 2026-10-03"
+    const plan = await write(at, "/design/plan.md", `# Plan\n\n${date}.\n`)
+    const path = "/calendar.md"
+    await write(writer, path, `# Calendar\n\n${date}.\n`)
+    const read = async (token?: string) => {
+      const body = await pack(at, "When do releases ship according to /design/plan.md?", {}, token)
+      const item = knowledgeItems(body).find((hit) => hit.entry_id === plan)
+      expect(item?.memory?.text).toBe(date)
+      return { sources: item?.memory?.sources, rendered: body.rendered?.text }
+    }
+    const one = { files: 1, independent: 1 }
+    const two = { files: 2, independent: 2 }
+    expect((await read()).sources).toEqual(one)
+    const { rows } = await at.fixture.admin.query<{ id: string }>("SELECT id FROM facts WHERE review_state = 'pending' AND statement = $1", [date])
+    expect(rows).toHaveLength(1)
+    await ok(await send(at, "POST", `/v2/memories/${encodeURIComponent(rows[0]!.id)}/review`, { decision: "confirm" }))
+    await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: "/design" }))
+    const carol = await at.fixture.seedKey({ principalId: "principal-carol", capabilities: ["knowledge:read"] })
+    expect((await read(carol.token)).sources).toEqual(one)
+    expect((await read()).sources).toEqual(two)
+
+    // The plan stays current. Change only the calendar after counting its support, before the final evidence check.
+    const load = knowledge.readContextKnowledgeFacts
+    const counted = vi.spyOn(knowledge, "readContextKnowledgeFacts").mockImplementationOnce(async (...args) => {
+      const facts = await load(...args)
+      await ok(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+        method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+        body: "# Calendar\n\nReleases ship on 2026-10-19.\n",
+      }))
+      return facts
+    })
+    try {
+      const during = await read()
+      expect(counted.mock.calls[0]?.[2]).toBeDefined()
+      expect(counted.mock.calls[1]?.[2]).toEqual(counted.mock.calls[0]?.[2])
+      expect.soft(during.sources).toEqual(one)
+      expect.soft(during.rendered).not.toContain("in 2 files")
+    } finally {
+      counted.mockRestore()
+    }
+    expect((await read()).sources).toEqual(one)
+    await processUntilIdle(at.fixture.engine)
+    expect((await read()).sources).toEqual(one)
+  })
+
+  test("a file that drops a date stops counting as independent support before the next extraction", async () => {
+    const at = await open(ON)
+    const original = "Releases ship on 2026-10-03."
+    const plan = await write(at, "/plan.md", "# Release plan\n\n" + original + "\n")
+    const path = "/calendar.md"
+    const calendar = await write(at, path, "# Calendar\n\n" + original + "\n")
+    const read = async () => {
+      const body = await pack(at, "When do releases ship according to /plan.md?")
+      const item = knowledgeItems(body).find((i) => i.text === original)
+      expect(item, JSON.stringify(body.items)).toBeDefined()
+      return { entry: item?.entry_id, sources: item?.memory?.sources, rendered: body.rendered?.text }
+    }
+    expect((await read()).sources).toEqual({ files: 2, independent: 2 })
+    const edit = await ok<{ version_id: string }>(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+      method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+      body: "# Calendar\n\nReleases ship on 2026-10-19.\n",
+    }))
+    expect.soft((await read()).sources).toEqual({ files: 1, independent: 1 })
+    const published = async () => (await at.fixture.admin.query(
+      "SELECT 1 FROM entries WHERE id = $1 AND current_version_id = $2", [calendar, edit.version_id],
+    )).rows.length > 0
+    for (let step = 0; step < 30 && !await published(); step++) {
+      expect(await processOneJob(at.fixture.engine, undefined, { classes: [0] })).toBe(true)
+    }
+    expect(await published()).toBe(true)
+    const after = await read()
+    expect(after.entry).toBe(plan)
+    expect.soft(after.sources).toEqual({ files: 1, independent: 1 })
+    expect.soft(after.rendered).not.toContain("in 2 files")
+    await processUntilIdle(at.fixture.engine)
+    expect((await read()).sources).toEqual({ files: 1, independent: 1 })
+  })
+
   test("on: the passage becomes the fact's quote, cited by the same entry and version, with the statement and source counts", async () => {
     const at = await open(ON)
     const ids = [await write(at, "/design/cache.md", CACHE), await write(at, "/design/cache-copy.md", CACHE)]

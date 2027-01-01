@@ -41,7 +41,7 @@ export function contextKnowledgeEnabled(env: Env): boolean {
   return on && env["MIRABASE_DEVELOPER_API"]?.trim() === "on" && env["MIRABASE_KNOWLEDGE_MAP"]?.trim() === "on"
 }
 
-/** A document fact the caller can read, as the knowledge layer counts it (`GET /v2/knowledge/items/{id}`). */
+/** A readable document fact and its current support for the context pack. */
 export type KnowledgeFact = {
   /** The fact's quotes from the entry it was distilled from, verbatim. */
   readonly quotes: readonly string[]

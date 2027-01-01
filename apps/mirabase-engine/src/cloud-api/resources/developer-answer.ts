@@ -207,7 +207,7 @@ async function routeEvidence(options: {
       // word of what replaced it.
       ...(memoryEvidenceEnabled(engine.env) ? {
         evidence: planEvidenceRead(input.question, engine.env, retrievalReferenceTime(input), input.timezone),
-        factMemories: (ids: readonly string[]) => readConfirmedFactMemories(engine, auth, ids, asOf),
+        factMemories: (ids: readonly string[]) => readConfirmedFactMemories(engine, auth, ids, asOf, "context"),
         // Knowledge items (`MIRABASE_CONTEXT_KNOWLEDGE`): document facts with the knowledge layer's visibility and counts.
         ...(contextKnowledgeEnabled(engine.env) ? { knowledgeFacts: (facts: Parameters<KnowledgeFactReader>[0]) => readContextKnowledgeFacts(engine, auth, facts) } : {}),
       } : {}),

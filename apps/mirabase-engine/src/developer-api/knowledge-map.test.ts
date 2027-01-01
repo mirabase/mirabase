@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs"
 
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { countContextTokens } from "../adapters/context-tokenizer.js"
@@ -9,6 +9,10 @@ import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, requestStatementsOf } from "../testing/round-trips.js"
 import { resolveDeveloperApiConfig } from "./config.js"
+import * as revisions from "../consolidation/attribute-revision.js"
+import * as carried from "../recall/carried-facts.js"
+import * as statements from "../cloud-api/resources/search-memories.js"
+import * as knowledge from "../cloud-api/knowledge-view.js"
 import { mapRequestBudget } from "../cloud-api/mcp/developer-tools.js"
 import { LLMS_TXT_KNOWLEDGE } from "../cloud-api/resources/developer-llms-knowledge.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
@@ -40,12 +44,14 @@ const INDEX = `${SPACE}/files?path=${encodeURIComponent("/.mirabase/knowledge/IN
  */
 const STATEMENT_BUDGET = { map: 10, items: 9, get: 11, aggregate: 7, index: 10 }
 
-type Scripted = { readonly id: string; readonly kind: string; readonly statement: string; readonly validFrom?: string }
+type Scripted = { readonly id: string; readonly kind: string; readonly statement: string; readonly validFrom?: string; readonly secondQuote?: string }
 
 /** Quote → fact. A document containing the quote yields the fact, with the quote as its source. */
 const SCRIPT: readonly (readonly [quote: string, fact: Scripted])[] = [
   ["The cart cache TTL is 300 seconds", { id: "ttl", kind: "decision", statement: "The cart cache TTL is 300 seconds" }],
   ["Releases ship on 2026-10-03", { id: "release", kind: "workflow", statement: "Releases ship on 2026-10-03", validFrom: "2026-10-03T00:00:00Z" }],
+  ["The launch is on March 3", { id: "launch", kind: "decision", statement: "The launch is on March 3", secondQuote: "The launch has been scheduled." }],
+  ["The launch is on April 8", { id: "launch", kind: "decision", statement: "The launch is on April 8" }],
   ["Deploys run on Tuesdays", { id: "deploys", kind: "workflow", statement: "Deploys run on Tuesdays" }],
   ["The secret budget is 9000417 dollars", { id: "secret", kind: "decision", statement: "The secret budget is 9000417 dollars" }],
 ]
@@ -59,7 +65,9 @@ const distiller: FactExtractor = {
     const event = promptEvent(prompt)
     const memoryFacts = SCRIPT.flatMap(([quote, fact]) => !event.text.includes(quote) ? [] : [{
       id: fact.id, kind: fact.kind, statement: fact.statement, ...(fact.validFrom === undefined ? {} : { validFrom: fact.validFrom }),
-      polarity: "positive", modality: "stated", explicitness: "explicit", sources: [{ rawEventId: event.id, quote }],
+      ...(fact.id === "launch" && prompt.includes("Custom types: ") ? { customType: "launch", attributes: { date: quote.slice("The launch is on ".length) } } : {}),
+      polarity: "positive", modality: "stated", explicitness: "explicit",
+      sources: (fact.secondQuote === undefined ? [quote] : [quote, fact.secondQuote]).map((text) => ({ rawEventId: event.id, quote: text })),
     }])
     return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
   },
@@ -540,6 +548,466 @@ describe("agents", () => {
     expect(await called(at, "mira.knowledge.aggregate", { space_id: TREE_SPACE, entry_id: table?.entry_id, op: "sum", column: "units" })).toMatchObject({ value: "22" })
     const evidence = await called(at, "mira.knowledge.get", { id: (facts["data"] as FactItem[])[0]?.id, view: "evidence" })
     expect((evidence["evidence"] as unknown[]).length).toBe(2)
+  })
+
+  test.each(["fact", "mixed", "candidate"])("semantic %s search drops an old hit when extraction reuses its id", async (mode) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const first = "The launch is on March 3"
+    const next = "The launch is on April 8"
+    const path = "/plan.md"
+    // Keeping one source sentence lets the worker update the fact in place.
+    const lead = "The launch has been scheduled.\n"
+    await write(at, path, lead + first)
+    const search = async (query: string) => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query, ...(mode === "fact" ? { type: "fact" } : {}),
+    }))["data"] as FactItem[]
+    const old = factByText(await search("March 3"), first)
+    // Finish re-extraction after retrieval but before grouping the matching memories.
+    const writer = mode === "candidate"
+      ? { ...at, admin: await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) } : at
+    const list = knowledge.listKnowledgeItems
+    const grouping = vi.spyOn(knowledge, "listKnowledgeItems").mockImplementationOnce(async (...args) => {
+      await write(writer, path, lead + next)
+      return list(...args)
+    })
+    try {
+      expect.soft(await search("March 3")).toEqual([])
+      expect(grouping).toHaveBeenCalledOnce()
+    } finally {
+      grouping.mockRestore()
+    }
+    if (mode === "candidate") {
+      const review = await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?q=April`))
+      expect(factByText(review.data, next)).toMatchObject({ memory_id: old.memory_id, status: "candidate" })
+      // A new search can still retrieve the new version as an ordinary file passage.
+      expect(await search("April 8")).toEqual([expect.objectContaining({ type: "passage", text: expect.stringContaining(next) })])
+      return
+    }
+    const fresh = factByText(await search("April 8"), next)
+    expect(fresh.memory_id).toBe(old.memory_id)
+    expect(fresh.quote).toBe(next)
+  })
+
+  test("a reused fact id cannot mix one release date with another version's attributes", async () => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    await ok(await send(at, "PATCH", SPACE, {
+      extraction: { types: [{ name: "launch", description: "Scheduled release", attributes: [{ name: "date", type: "string" }] }] },
+    }))
+    const plan = (date: string) => write(at, "/plan.md", `The launch has been scheduled.\nThe launch is on ${date}`)
+    type Fact = { id: string; text: string; attributes: { date: string } }
+    const search = async (query: string) => (await ok<{ memories: Fact[] }>(await send(at, "POST", "/v2/retrieval/search", {
+      space_ids: [TREE_SPACE], query, output: "memories", include: ["memory"],
+    }))).memories[0]
+    await plan("March 3")
+    // Use the real reader without holding the HTTP request open for a second extraction.
+    const choose = vi.spyOn(statements, "searchMemoriesOf")
+    const successors = revisions.attributeSuccessorsOf
+    const lookup = vi.spyOn(revisions, "attributeSuccessorsOf")
+    try {
+      const old = await search("March 3")
+      const reader = choose.mock.calls[0]?.[0]
+      if (!old || !reader) throw new Error("expected a projected memory")
+      expect(old).toMatchObject({ text: "The launch is on March 3", custom_type: "launch", attributes: { date: "March 3" } })
+      // Complete a rewrite after selecting the confirmed statement but before returning its fields.
+      lookup.mockImplementationOnce(async (...args) => {
+        const edges = await successors(...args)
+        await plan("April 8")
+        return edges
+      })
+      const hit = (await reader.read([old.id])).get(old.id)
+      expect(await search("April 8")).toMatchObject({ id: old.id, text: "The launch is on April 8", attributes: { date: "April 8" } })
+      expect(hit).toMatchObject({ text: old.text, custom_type: "launch", attributes: old.attributes })
+    } finally {
+      lookup.mockRestore()
+      choose.mockRestore()
+    }
+  })
+
+  test("a completed edit cannot attach a rewritten fact to an earlier search hit", async () => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const plan = (date: string) => write(at, "/plan.md", `The launch has been scheduled.\nThe launch is on ${date}`)
+    const search = async (query: string, onlyMemories: boolean) => {
+      type Fact = { id: string; text: string }
+      const result = await ok<{ data: { memory?: Fact }[]; memories?: Fact[] }>(await send(at, "POST", "/v2/retrieval/search", {
+        space_ids: [TREE_SPACE], query, include: ["memory"], ...(onlyMemories ? { output: "memories" } : {}),
+      }))
+      return onlyMemories ? result.memories?.[0] : result.data[0]?.memory
+    }
+    await plan("March 3")
+    // Save the actual batch readers for the March hits. Replay them after the worker commits, without
+    // making any of the three requests wait for an entire write and extraction inside its deadline.
+    const choose = vi.spyOn(statements, "searchMemoriesOf")
+    const attach = vi.spyOn(carried, "carriedFactMemories")
+    try {
+      const old = await search("March 3", true)
+      if (!old) throw new Error("expected a projected memory")
+      expect(old.text).toBe("The launch is on March 3")
+      const memory = choose.mock.calls[0]?.[0]
+      expect(await search("March 3", false)).toMatchObject({ id: old.id, text: old.text })
+      const passage = attach.mock.calls[0]?.[0]
+      const mixed = await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?query=March%203`))
+      expect(factByText(mixed.data, old.text).memory_id).toBe(old.id)
+      const alongside = choose.mock.calls[1]?.[0]
+      if (!memory || !passage || !alongside) throw new Error("expected all three search readers")
+      expect(memory.hits[0]?.factId).toBe(old.id)
+      expect(passage.hits[0]?.factId).toBe(old.id)
+      const readers = [memory, passage, alongside]
+      for (const reader of readers) expect((await reader.read([old.id])).get(old.id)?.text).toBe(old.text)
+      await plan("April 8")
+      expect(await search("April 8", true)).toMatchObject({ id: old.id, text: "The launch is on April 8" })
+      for (const reader of readers) expect.soft((await reader.read([old.id])).size).toBe(0)
+      expect(await search("March 3", true)).toBeUndefined()
+    } finally {
+      choose.mockRestore()
+      attach.mockRestore()
+    }
+  })
+
+  test.each(["on", "off"])("mixed search skips an old passage when the edit predates both memory reads (evidence %s)", async (evidence) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: evidence })
+    const head = "The launch has been scheduled.\n"
+    const old = "The launch is on March 3"
+    const revised = "The launch is on April 8"
+    const entry = await write(at, "/plan.md", head + old)
+    const search = async (query: string) => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query,
+    }))["data"] as FactItem[]
+    const first = factByText(await search("March 3"), old)
+    const edit = await ok<{ version_id: string }>(await at.app.request(`${SPACE}/files?path=/plan.md`, {
+      method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }), body: head + revised,
+    }))
+    expect(await search("March 3")).toEqual([])
+    // A matching new passage can already be found before its facts have been extracted.
+    expect(await search("launch")).toEqual([
+      expect.objectContaining({ type: "passage", entry_id: entry, version_id: edit.version_id, text: expect.stringContaining(revised) }),
+    ])
+    await processUntilIdle(at.fixture.engine)
+    expect(factByText(await search("April 8"), revised).memory_id).toBe(first.memory_id)
+  })
+
+  test.each(["replace", "delete", "publish"] as const)("mixed search rechecks a fresh passage after retrieval (%s)", async (change) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const path = "/plan.md"
+    const url = `${SPACE}/files?path=${encodeURIComponent(path)}`
+    const lead = "The launch has been scheduled.\n"
+    const old = "The launch is on March 3"
+    const next = "The launch is on April 8"
+    const entry = await write(at, path, lead + old)
+    const search = async () => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query: "launch",
+    }))["data"] as FactItem[]
+    const edit = async (text: string) => ok<{ version_id: string }>(await at.app.request(url, {
+      method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }), body: text,
+    }))
+    expect(factByText(await search(), old)).toMatchObject({ status: "confirmed" })
+    // v2 only adds a note. Its date is still the one v1 confirmed. Keep v2 in the fresh buffer.
+    const pending = await edit(lead + old + "\nNote added.")
+    const passage = expect.objectContaining({
+      type: "passage", entry_id: entry, version_id: pending.version_id, text: expect.stringContaining(old),
+    })
+    expect(await search()).toEqual([passage])
+    // Land a change after the buffer recheck in runSearch but before the mixed result is assembled.
+    const read = knowledge.readKnowledgeTables
+    let latest: string | undefined
+    const mapping = vi.spyOn(knowledge, "readKnowledgeTables").mockImplementationOnce(async (...args) => {
+      if (change === "replace") latest = (await edit(lead + next)).version_id
+      else if (change === "delete") expect((await send(at, "DELETE", url)).status).toBeLessThan(300)
+      else await processUntilIdle(at.fixture.engine)
+      return read(...args)
+    })
+    try {
+      const hits = await search()
+      expect(mapping).toHaveBeenCalledOnce()
+      if (change === "replace") {
+        expect(latest).toBeDefined()
+        expect(latest).not.toBe(pending.version_id)
+        expect(await search()).toEqual([expect.objectContaining({
+          type: "passage", entry_id: entry, version_id: latest, text: expect.stringContaining(next),
+        })])
+      }
+      if (change === "delete") expect(await search()).toEqual([])
+      expect(hits).toEqual(change === "publish" ? [passage] : [])
+    } finally {
+      mapping.mockRestore()
+    }
+  })
+
+  test("mixed search keeps a current task passage outside the knowledge map", async () => {
+    const at = await open(ON)
+    const path = "/team/.mirabase/tasks/2026-12/task_0123456789abcdef09000417.md"
+    const file = await ok<{ version_id: string }>(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}&memory_exclude=true`, {
+      method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+      body: "# Task\n\nThe hidden step count is 9000417.\n",
+    }), 201)
+    await processUntilIdle(at.fixture.engine)
+    const result = await called(at, "mira.knowledge.search", { space_id: TREE_SPACE, query: "9000417" })
+    expect(result["data"]).toEqual([expect.objectContaining({ type: "passage", path, version_id: file.version_id })])
+  })
+
+  test("mixed search checks a lexical passage even if publication removes every link to the fact", async () => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "off" })
+    const head = "Cobalt briefing.\nThe launch has been scheduled.\n"
+    const date = "The launch is on March 3"
+    const entry = await write(at, "/plan.md", head + date)
+    const search = async () => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query: "Cobalt briefing",
+    }))["data"] as FactItem[]
+    expect(factByText(await search(), date).memory_id).toBeDefined()
+
+    // Let the lexical passage through without a selected fact. Publish outside the search deadline,
+    // then replay the real memory read to check that the old chunk no longer carries the date.
+    const read = statements.searchMemoriesOf
+    const second = vi.spyOn(statements, "searchMemoriesOf").mockResolvedValueOnce([])
+    const tables = knowledge.readKnowledgeTables
+    const published = vi.spyOn(knowledge, "readKnowledgeTables").mockImplementationOnce(async (...args) => {
+      expect(await write(at, "/plan.md", head + "The launch is on April 8")).toBe(entry)
+      return tables(...args)
+    })
+    try {
+      const hits = await search()
+      expect(published).toHaveBeenCalledOnce()
+      const input = second.mock.calls[0]?.[0]
+      if (!input) throw new Error("expected the memory lookup")
+      expect(input.hits).toHaveLength(1)
+      expect(input.hits[0]?.factId).toBeUndefined()
+      expect(await read(input)).toEqual([])
+      expect(hits).toEqual([])
+    } finally {
+      published.mockRestore()
+      second.mockRestore()
+    }
+  })
+
+  test.each([1, 2])("mixed search rechecks passages when all sources change between the two retrieval reads (%i sources)", async (count) => {
+    const paths = ["/plan.md", "/calendar.md"].slice(0, count)
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const date = "The launch is on March 3"
+    for (const path of paths) await write(at, path, `# ${path}\n\nThe launch has been scheduled.\n${date}`)
+    const search = async () => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query: "March 3",
+    }))["data"] as FactItem[]
+    expect(factByText(await search(), date)).toMatchObject({ status: "confirmed", sources: { files: paths.length } })
+    // The passages already carry the old fact. The separate memory list can be empty by the time it is read.
+    const read = statements.searchMemoriesOf
+    const second = vi.spyOn(statements, "searchMemoriesOf").mockImplementationOnce(async (input) => {
+      for (const path of paths) await ok(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+        method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+        body: "The launch is on April 8",
+      }))
+      const memories = await read(input)
+      expect(memories).toEqual([])
+      return memories
+    })
+    try {
+      const hits = await search()
+      expect(second).toHaveBeenCalledOnce()
+      expect(hits).toEqual([])
+    } finally {
+      second.mockRestore()
+    }
+  })
+
+  test.each([
+    ["deletion", ["/plan.md"]],
+    ["pending edit", ["/plan.md"]],
+    ["pending edit", ["/plan.md", "/calendar.md"]],
+  ] as const)("mixed search drops old passages after a %s in %j", async (change, paths) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const date = "The launch is on March 3"
+    // Distinct files can carry the same statement. Retrieval lists it only once.
+    for (const path of paths) await write(at, path, `# ${path}\n\nThe launch has been scheduled.\n${date}`)
+    const search = async () => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query: "March 3",
+    }))["data"] as FactItem[]
+    expect(factByText(await search(), date)).toMatchObject({ status: "confirmed", sources: { files: paths.length } })
+    const list = knowledge.listKnowledgeItems
+    const grouping = vi.spyOn(knowledge, "listKnowledgeItems").mockImplementationOnce(async (...args) => {
+      for (const path of paths) {
+        const url = `${SPACE}/files?path=${encodeURIComponent(path)}`
+        if (change === "deletion") expect((await send(at, "DELETE", url)).status).toBeLessThan(300)
+        else await ok(await at.app.request(url, {
+          method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+          body: "The launch is on April 8",
+        }))
+      }
+      return list(...args)
+    })
+    try {
+      expect(await search()).toEqual([])
+      expect(grouping).toHaveBeenCalledOnce()
+    } finally {
+      grouping.mockRestore()
+    }
+  })
+
+  test.each(["reprocess", "delete"])("mixed search rechecks an ungrouped passage after grouping (%s)", async (action) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const path = "/plan.md"
+    const date = "The launch is on March 3"
+    const entry = await write(at, path, "The launch has been scheduled.\n" + date)
+    const search = async () => (await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query: "March 3",
+    }))["data"] as FactItem[]
+    const fact = factByText(await search(), date)
+    const list = knowledge.listKnowledgeItems
+    const grouping = vi.spyOn(knowledge, "listKnowledgeItems").mockImplementationOnce(async (...args) => {
+      // Simulate a fact returning to review while its source is still readable.
+      await at.fixture.admin.query("UPDATE facts SET review_state = 'pending' WHERE id = $1", [fact.memory_id])
+      const result = await list(...args)
+      expect(result.items).toEqual([])
+      if (action === "delete") expect((await send(at, "DELETE", `${SPACE}/files?path=${encodeURIComponent(path)}`)).status).toBeLessThan(300)
+      else expect((await send(at, "POST", `/v2/entries/${entry}/reprocess`)).status).toBe(202)
+      return result
+    })
+    try {
+      const hits = await search()
+      expect(grouping).toHaveBeenCalledOnce()
+      if (action === "delete") expect(hits).toEqual([])
+      else expect(hits).toEqual([expect.objectContaining({ type: "passage", entry_id: entry, text: expect.stringContaining(date) })])
+    } finally {
+      grouping.mockRestore()
+    }
+  })
+
+  test("semantic facts exclude a candidate that repeats a confirmed statement", async () => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const writer = { ...at, admin: await at.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] }) }
+    const date = "Releases ship on 2026-10-03"
+    await write(writer, "/plan.md", `# Plan\n\n${date}.\n`)
+    await write(writer, "/calendar.md", `# Calendar\n\n${date}.\n`)
+    const search = async () => (await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?query=release%20ship%20date&type=fact`))).data
+    expect(await search()).toEqual([])
+    // Only approve the larger id. Picking the smallest visible id would cite the unreviewed file.
+    const { rows } = await at.fixture.admin.query<{ id: string }>(
+      "SELECT id FROM facts WHERE review_state = 'pending' AND statement = $1 ORDER BY id", [date],
+    )
+    const [candidate, approved] = rows
+    if (!candidate || !approved) throw new Error("expected two candidates")
+    const confirm = async (id: string) => ok(await send(at, "POST", `/v2/memories/${encodeURIComponent(id)}/review`, { decision: "confirm" }))
+    await confirm(approved.id)
+    const match = factByText(await search(), date)
+    expect.soft(match).toMatchObject({ memory_id: approved.id, status: "confirmed", sources: { files: 1, independent: 1 } })
+    const literal = await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?q=2026-10-03`))
+    expect(factByText(literal.data, date).sources.files).toBe(2)
+    await confirm(candidate.id)
+    expect(factByText(await search(), date).sources).toEqual({ files: 2, independent: 2 })
+  })
+
+  test.each([
+    ["two plans", 2, false],
+    ["three plans", 3, false],
+    ["three copies", 3, true],
+  ] as const)("semantic facts recheck corroboration after grouping (%s)", async (_name, files, copies) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const date = "Releases ship on 2026-10-03"
+    for (const path of ["/plan.md", "/calendar.md", "/schedule.md"].slice(0, files)) {
+      await write(at, path, `# ${copies ? "Plan" : path}\n\n${date}.\n`)
+    }
+    const search = async () => factByText((await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, query: "release ship date", type: "fact",
+    }))["data"] as FactItem[], date)
+    const before = await search()
+    expect(before.sources).toEqual({ files, independent: copies ? 1 : files })
+    const remaining = { files: files - 1, independent: copies ? 1 : files - 1 }
+    const { evidence } = await ok<{ evidence: { path: string; evidence_id: string }[] }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(before.id)}?view=evidence`),
+    )
+    const other = evidence.find((row) => row.evidence_id !== before.evidence_ref)
+    if (!other) throw new Error("expected a second source")
+    const read = knowledge.withFactDetails
+    const details = vi.spyOn(knowledge, "withFactDetails").mockImplementationOnce(async (...args) => {
+      await ok(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(other.path)}`, {
+        method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+        body: "Releases ship on 2026-10-19.\n",
+      }))
+      return read(...args)
+    })
+    try {
+      const during = await search()
+      expect(details).toHaveBeenCalledOnce()
+      expect(during.evidence_ref).toBe(before.evidence_ref)
+      expect.soft(during.sources).toEqual(remaining)
+    } finally {
+      details.mockRestore()
+    }
+    expect((await search()).sources).toEqual(remaining)
+  })
+
+  test.each([false, true])("semantic facts recount identical files at the quote read (initial copies: %s)", async (copies) => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const date = "Releases ship on 2026-10-03"
+    const plan = `# Plan\n\n${date}.\n`
+    const calendar = `# Calendar\n\n${date}.\n`
+    await write(at, "/plan.md", plan)
+    await write(at, "/calendar.md", copies ? plan : calendar)
+    const search = async () => factByText((await called(at, "mira.knowledge.search", {
+      space_id: TREE_SPACE, type: "fact", query: "release ship date",
+    }))["data"] as FactItem[], date)
+    const before = await search()
+    expect(before.sources).toEqual({ files: 2, independent: copies ? 1 : 2 })
+    const { evidence } = await ok<{ evidence: { path: string; evidence_id: string }[] }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(before.id)}?view=evidence`),
+    )
+    const other = evidence.find((row) => row.evidence_id !== before.evidence_ref)
+    if (!other) throw new Error("expected a second source")
+    const read = knowledge.withFactDetails
+    const details = vi.spyOn(knowledge, "withFactDetails").mockImplementationOnce(async (...args) => {
+      // The quote and both entry IDs survive, but the other file gains or loses its own wording.
+      const original = other.path === "/plan.md" ? calendar : plan
+      await write(at, other.path, copies ? calendar : original)
+      return read(...args)
+    })
+    try {
+      const during = await search()
+      expect(details).toHaveBeenCalledOnce()
+      expect(during.evidence_ref).toBe(before.evidence_ref)
+      const expected = { files: 2, independent: copies ? 2 : 1 }
+      expect((await search()).sources).toEqual(expected)
+      expect(during.sources).toEqual(expected)
+    } finally {
+      details.mockRestore()
+    }
+  })
+
+  test("semantic results count and cite only files that still support the date", async () => {
+    const at = await open({ ...ON, MIRABASE_MEMORY_EVIDENCE: "on" })
+    const date = "Releases ship on 2026-10-03"
+    await write(at, "/plan.md", `# Plan\n\n${date}.\n`)
+    await write(at, "/calendar.md", `# Calendar\n\n${date}.\n`)
+    const search = async () => (await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?query=release%20ship%20date&type=fact`))).data
+    const before = factByText(await search(), date)
+    expect(before.sources).toEqual({ files: 2, independent: 2 })
+    const { evidence } = await ok<{ evidence: { path: string; evidence_id: string }[] }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(before.id)}?view=evidence`),
+    )
+    // Edit the elected representative, whichever id the database chose.
+    const change = evidence.find((row) => row.evidence_id === before.evidence_ref)
+    const other = evidence.find((row) => row.evidence_id !== before.evidence_ref)
+    if (!change || !other) throw new Error("expected two sources for the same date")
+    const edit = async (path: string) => ok(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+      method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }),
+      body: "Releases ship on 2026-10-19.\n",
+    }))
+    await edit(change.path)
+    const pending = factByText(await search(), date)
+    expect.soft(pending.sources).toEqual({ files: 1, independent: 1 })
+    expect.soft(pending.memory_id).not.toBe(before.memory_id)
+    expect.soft(pending.evidence_ref).toBe(other.evidence_id)
+    await processUntilIdle(at.fixture.engine)
+    expect(factByText(await search(), date).evidence_ref).toBe(other.evidence_id)
+    // A second edit can land after grouping but before the final representative read.
+    const read = knowledge.withFactDetails
+    const details = vi.spyOn(knowledge, "withFactDetails").mockImplementationOnce(async (...args) => {
+      await edit(other.path)
+      return read(...args)
+    })
+    try {
+      expect(await search()).toEqual([])
+      expect(details).toHaveBeenCalledOnce()
+    } finally {
+      details.mockRestore()
+    }
+    expect(await search()).toEqual([])
   })
 
   test("items?query= runs the search pipeline and maps hits to facts, tables and passages", async () => {

@@ -200,6 +200,22 @@ Template for each release. Keep the headings in this order and leave out the emp
   (#512).
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
   repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
+- Context and answer recheck the validity of attached memories before returning. A memory that
+  expires during packing or generation now triggers the existing retry or evidence change error (#751).
+- Search omits a file's confirmed statements while an edit waits to publish. Search, context and answer
+  also omit a statement when any of its supporting quotes goes stale, even if another quote survives.
+  Context packs and semantic knowledge searches stop counting the edited file as independent
+  support for the old statement. Context packs also recheck counts when a supporting file changes
+  during packing (#703). Semantic searches count only confirmed facts and drop a hit
+  if extraction reuses its memory ID for a different statement before the result is ready.
+  If the same sentence survives an edit that makes two files identical, semantic search
+  counts them as one independent source. It also notices when the files become distinct.
+  Mixed searches no longer substitute the old indexed passage for a missing fact when the file was
+  deleted, an edit is pending or a new version was published during the search.
+  They also drop a buffered passage if the file changes again or is deleted before the final check.
+  Search no longer pairs a revised memory with an older passage or timestamp (#725).
+  Current retrieval also keeps a statement and its custom attributes from the same read.
+  Review and historical reads remain available (#691, #712, #714).
 - `@mirabase/migrate`: `agents` no longer takes a version, an address or an amount at the start of a line for a numbered
   step. `3.12 is the oldest Python we support.` was saved as `12 is the oldest Python we support.` The next run imports
   the full sentence as a new memory, and a cut one saved earlier stays until you forget it.

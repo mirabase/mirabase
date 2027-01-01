@@ -8,13 +8,14 @@ import { scopeEngine } from "../../access/tenant-scope.js"
 import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { parseCloudInput, type CloudHonoEnv } from "../http.js"
-import { listKnowledgeItems, readKnowledgeTables, withFactDetails, type FactGroup, type KnowledgeItem } from "../knowledge-view.js"
+import { DOCUMENT_SOURCE_TYPES, listKnowledgeItems, readFallbackVersions, readKnowledgeTables, withFactDetails, type FactGroup, type KnowledgeItem } from "../knowledge-view.js"
 import { noteRequestTrace } from "../request-logs/middleware.js"
 import { billableReadRetryKey, chargeAndReport } from "../request-charge.js"
 import { DeveloperSearchRequestSchema, DeveloperSearchResponseSchema } from "./developer-retrieval-contract.js"
 import { runSearch } from "./developer-retrieval-routes.js"
 import { waitForDeveloperRetrievalLease } from "./retrieval-concurrency.js"
 import { fitItems } from "./knowledge-budget.js"
+import { statementKey, type SearchMemory } from "./search-memories.js"
 
 /**
  * `GET /v2/spaces/{s}/knowledge/items?query=`: semantic search over knowledge items. There is no second retrieval path:
@@ -69,10 +70,13 @@ export async function knowledgeSemanticItems(
   noteRequestTrace(context, found.trace_id)
 
   const memories = found.memories ?? []
-  const wantFacts = input.types.includes("fact") && memories.length > 0
+  const includeFacts = input.types.includes("fact")
+  const wantFacts = includeFacts && memories.length > 0
   const hitEntries = [...new Set(found.data.map((hit) => hit.entry_id))]
   const [listed, tables] = await Promise.all([
-    wantFacts ? listKnowledgeItems(engine, auth, input.spaceId, { type: "fact", sort: "sources" }) : undefined,
+    wantFacts ? listKnowledgeItems(engine, auth, input.spaceId, {
+      type: "fact", sort: "sources", currentSupport: true,
+    }) : undefined,
     input.types.includes("table") || input.types.includes("passage") ? readKnowledgeTables(engine, auth, input.spaceId, hitEntries) : [],
   ])
   const groupOf = new Map<string, FactGroup>()
@@ -84,22 +88,32 @@ export async function knowledgeSemanticItems(
   const groups: FactGroup[] = []
   const order: ({ readonly fact: string } | { readonly item: SearchItem })[] = []
   const seen = new Set<string>()
-  const pushFact = (memoryId: string): boolean => {
-    const group = groupOf.get(memoryId)
-    if (group === undefined || seen.has(group.id)) return group !== undefined
+  const fallbacks = new Map<string, "fresh" | "indexed">()
+  const pushFact = (memory: SearchMemory): boolean => {
+    const group = groupOf.get(memory.id)
+    if (group === undefined) return false
+    // Extraction can reuse the id between retrieval and grouping. Suppress the changed statement
+    // and keep the hit marked as carried so a mixed search cannot fall back to the old passage.
+    if (seen.has(group.id) || statementKey(memory.text) !== statementKey(group.text)) return true
     seen.add(group.id)
     groups.push(group)
     order.push({ fact: group.id })
     return true
   }
   for (const hit of found.data) {
-    const carried = wantFacts ? memories.filter((memory) => memory.entry_id === hit.entry_id).map((memory) => pushFact(memory.id)).some(Boolean) : false
+    const attached = wantFacts ? memories.filter((memory) => memory.entry_id === hit.entry_id) : []
+    const carried = attached.map(pushFact).some(Boolean)
     const table = tablesOf.get(hit.entry_id)
     if (table !== undefined) {
       if (input.types.includes("table")) for (const item of table) if (!seen.has(item.id)) { seen.add(item.id); order.push({ item }) }
       continue
     }
     if (carried || !input.types.includes("passage")) continue
+    // A lexical hit can lose every link to its facts if an edit publishes during retrieval.
+    // A buffered hit can itself be replaced between runSearch and this fallback.
+    if (includeFacts && DOCUMENT_SOURCE_TYPES.some((type) => type === hit.source_type)) {
+      fallbacks.set(hit.entry_id, hit.freshness === undefined ? "indexed" : "fresh")
+    }
     const id = `passage:${hit.citation_id}`
     if (seen.has(id)) continue
     seen.add(id)
@@ -108,11 +122,19 @@ export async function knowledgeSemanticItems(
       ...(hit.url === undefined ? {} : { url: hit.url }), text: hit.text, citation_id: hit.citation_id,
     } })
   }
-  if (wantFacts) for (const memory of memories) pushFact(memory.id)
+  if (wantFacts) for (const memory of memories) pushFact(memory)
 
-  const facts = new Map((await withFactDetails(engine, auth, input.spaceId, groups)).map((item) => [item.memory_id, item]))
+  const [details, versions] = await Promise.all([
+    withFactDetails(engine, auth, input.spaceId, groups, { currentSupport: true }),
+    readFallbackVersions(engine, auth, input.spaceId, fallbacks),
+  ])
+  const facts = new Map(details.map((item) => [item.memory_id, item]))
   const items = order.flatMap((slot): SearchItem[] => {
-    if ("item" in slot) return [slot.item]
+    if ("item" in slot) {
+      const { item } = slot
+      if (item.type === "passage" && fallbacks.has(item.entry_id) && versions.get(item.entry_id) !== item.version_id) return []
+      return [item]
+    }
     const fact = facts.get(slot.fact)
     return fact === undefined ? [] : [fact]
   }).slice(0, input.limit)
