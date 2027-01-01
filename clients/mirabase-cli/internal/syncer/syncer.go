@@ -211,6 +211,10 @@ func New(w *workspace.Workspace, dir, stateDir string) *Syncer {
 	}
 	w.BeforeDrain = func(ctx context.Context) {
 		s.mu.Lock()
+		// After a failed scan, read the Space's rules again. A correction may be ahead of the change feed.
+		if s.scan.Load() == nil {
+			s.changes.Add(1)
+		}
 		// `sync --once` drains right after its scan: what the server has just refused is not worth a second attempt.
 		s.retry = s.retry || s.watching
 		s.mu.Unlock()

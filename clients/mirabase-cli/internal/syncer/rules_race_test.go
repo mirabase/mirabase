@@ -354,6 +354,37 @@ func TestDrainEndsWhenTheRulesCannotBeUsed(t *testing.T) {
 	}
 }
 
+// The correction is visible on the server before its change event reaches the syncer.
+func TestDrainRetriesUnreadableSpaceRulesBeforeTheFeedCatchesUp(t *testing.T) {
+	r, b := newBetween(t)
+	write(t, filepath.Join(r.dir, "Journal", "j.md"), "private")
+	write(t, filepath.Join(r.dir, "ok.md"), "public")
+	r.queued(t)
+	r.putRemote(t, rulesFile, "\xff\xfeJ\x00")
+	b.run(func(_ http.ResponseWriter, q *http.Request) bool {
+		if strings.HasSuffix(q.URL.Path, "/changes") && q.URL.Query().Get("wait") != "" {
+			<-q.Context().Done()
+			return true
+		}
+		return false
+	})
+	w, _ := r.open(t)
+	defer w.Close()
+	if err := w.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := timedDrain(t, w); res.Pending == 0 || !strings.Contains(res.Blocked, "in the Space") {
+		t.Fatalf("before correction: %+v", res)
+	}
+	r.gone(t, "/Journal/j.md", "/ok.md")
+	r.putRemote(t, rulesFile, "Journal/\n")
+	if res := r.drain(t, w); res.Blocked != "" || notSynced(res) != "" {
+		t.Errorf("after correction: %+v", res)
+	}
+	r.gone(t, "/Journal/j.md")
+	r.there(t, "/ok.md")
+}
+
 // What a run says of the rules goes when they can be read again.
 func TestOldNoticeGoesWhenTheRulesCanBeRead(t *testing.T) {
 	r, b := newBetween(t)
