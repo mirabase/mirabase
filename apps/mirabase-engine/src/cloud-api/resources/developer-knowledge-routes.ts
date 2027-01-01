@@ -276,13 +276,13 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
           ? await waitForDeveloperRetrievalLease(engine.env, auth, context.req.raw.signal, context.get("developerPlanLimits"))
           : undefined
         try {
-          const { item, spaceId } = await readFactItem(engine, auth, id.memoryId, { view, window })
+          const { item, spaceId, moreEvidence } = await readFactItem(engine, auth, id.memoryId, { view, window, budget })
           assertDelegatedSpaces(auth, [spaceId])
           await recordAccessEvent(engine.db, auth, { action: "knowledge.item.read", resourceKind: "memory", resourceId: id.memoryId, spaceId })
           if (item.evidence === undefined) return context.json(masked({ ...item, truncated: false, tokens: tokensOf(item) }))
           const { evidence, ...rest } = item
           const fitted = fitItems(evidence, Math.max(1, budget - tokensOf(rest)))
-          return context.json(masked({ ...rest, evidence: fitted.kept, truncated: fitted.cut, tokens: tokensOf(rest) + fitted.tokens }))
+          return context.json(masked({ ...rest, evidence: fitted.kept, truncated: fitted.cut || moreEvidence, tokens: tokensOf(rest) + fitted.tokens }))
         } finally {
           lease?.release()
         }

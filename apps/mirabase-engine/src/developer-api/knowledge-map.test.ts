@@ -253,6 +253,69 @@ describe("reads", () => {
     expect((await send(at, "GET", "/v2/knowledge/items/weird")).status).toBe(404)
   })
 
+  test("get: counts all qualifying sources and returns every quote that fits beyond 20 sources", async () => {
+    const at = await open()
+    for (let index = 1; index <= 20; index += 1) {
+      await write(at, `/team/note-${String(index).padStart(2, "0")}.md`, `# Team note ${String(index)}\n\nDeploys run on Tuesdays.\n`)
+    }
+    await ok(await send(at, "PUT", `${SPACE}/members/principal-carol`, { role: "viewer", read_root: "/team" }))
+    const carol = await at.fixture.seedKey({ principalId: "principal-carol", capabilities: ["knowledge:read"] })
+    const viewerBefore = await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?q=Tuesdays`, undefined, carol.token))
+    const viewerId = factByText(viewerBefore.data, "Deploys run on Tuesdays").id
+    const viewerEvidenceBefore = await ok<{ sources: { files: number; independent: number }; evidence: { path?: string }[]; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(viewerId)}?view=evidence&window=0&budget_tokens=8000`, undefined, carol.token))
+    expect(viewerEvidenceBefore.sources).toEqual({ files: 20, independent: 20 })
+    expect(viewerEvidenceBefore.evidence).toHaveLength(20)
+    expect(viewerEvidenceBefore.truncated).toBe(false)
+
+    // 21st independent source outside the viewer's read root.
+    await write(at, "/other/note-21.md", "# Other note 21\n\nDeploys run on Tuesdays.\n")
+    const ownerList = await ok<{ data: FactItem[] }>(await send(at, "GET", `${ITEMS}?q=Tuesdays`))
+    const ownerFact = factByText(ownerList.data, "Deploys run on Tuesdays")
+    expect(ownerFact.sources).toEqual({ files: 21, independent: 21 })
+
+    const ownerSummary = await ok<{ sources: { files: number; independent: number }; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(ownerFact.id)}`))
+    expect(ownerSummary.sources).toEqual({ files: 21, independent: 21 })
+    expect(ownerSummary.truncated).toBe(false)
+
+    const ownerEvidence = await ok<{ sources: { files: number; independent: number }; evidence: { path?: string }[]; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(ownerFact.id)}?view=evidence&window=0&budget_tokens=8000`))
+    expect(ownerEvidence.sources).toEqual({ files: 21, independent: 21 })
+    expect(ownerEvidence.evidence).toHaveLength(21)
+    expect(ownerEvidence.truncated).toBe(false)
+    expect(ownerEvidence.evidence.map((row) => row.path)).toContain("/other/note-21.md")
+
+    // Tight budgets keep every quote that fits and report truncated: true while still counting all 21 sources.
+    const tight = await ok<{ sources: { files: number; independent: number }; evidence: { path?: string }[]; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(ownerFact.id)}?view=evidence&window=0&budget_tokens=1`))
+    expect(tight.sources).toEqual({ files: 21, independent: 21 })
+    expect(tight.evidence).toHaveLength(1)
+    expect(tight.truncated).toBe(true)
+
+    const partial = await ok<{ sources: { files: number; independent: number }; evidence: { path?: string }[]; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(ownerFact.id)}?view=evidence&window=0&budget_tokens=600`))
+    expect(partial.sources).toEqual({ files: 21, independent: 21 })
+    expect(partial.evidence.length).toBeGreaterThan(1)
+    expect(partial.evidence.length).toBeLessThan(21)
+    expect(partial.truncated).toBe(true)
+
+    // MCP mira.knowledge.get with window=0 at default budget (2,000 tokens) returns all 21 quotes when they fit.
+    const mcpEvidence = await called(at, "mira.knowledge.get", { id: ownerFact.id, view: "evidence", window: 0 })
+    expect(mcpEvidence["sources"]).toEqual({ files: 21, independent: 21 })
+    expect((mcpEvidence["evidence"] as unknown[]).length).toBe(21)
+    expect(mcpEvidence["truncated"]).toBe(false)
+
+    // Hidden 21st file does not affect the scoped viewer's counts, evidence, or truncated flag.
+    const viewerSummaryAfter = await ok<{ sources: { files: number; independent: number }; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(viewerId)}`, undefined, carol.token))
+    expect(viewerSummaryAfter.sources).toEqual({ files: 20, independent: 20 })
+    expect(viewerSummaryAfter.truncated).toBe(false)
+    const viewerEvidenceAfter = await ok<{ sources: { files: number; independent: number }; evidence: { path?: string }[]; truncated: boolean }>(
+      await send(at, "GET", `/v2/knowledge/items/${encodeURIComponent(viewerId)}?view=evidence&window=0&budget_tokens=8000`, undefined, carol.token))
+    expect(viewerEvidenceAfter).toEqual(viewerEvidenceBefore)
+  })
+
   test("aggregate: the computed-table code on explicit columns and filters", async () => {
     const at = await open()
     const ids = await seed(at)

@@ -837,7 +837,15 @@ type EvidenceRow = {
   readonly occurred_ms: number | null
 }
 
-export const EVIDENCE_MAX_MEMBERS = 20
+/** Minimum tokens one serialized evidence row can take (`fitItems` cannot pack more than `budget / this` rows). */
+const EVIDENCE_MIN_TOKENS_PER_ROW = 25
+/** Upper bound on evidence rows located per request; at 25 tokens/row, 320 rows already fill `GET_MAX_TOKENS` (8,000). */
+export const EVIDENCE_MAX_MEMBERS = 320
+
+function evidenceRowLimit(budget: number | undefined): number {
+  if (budget === undefined) return EVIDENCE_MAX_MEMBERS
+  return Math.min(EVIDENCE_MAX_MEMBERS, Math.max(1, Math.floor(budget / EVIDENCE_MIN_TOKENS_PER_ROW)) + 1)
+}
 
 export const WINDOW_DEFAULT_CHARS = 300
 export const WINDOW_MAX_CHARS = 1000
@@ -854,10 +862,62 @@ function windowReachBytes(window: number): number {
   return (window + WINDOW_SENTENCE_MARGIN_CHARS) * 4
 }
 
+type FactGroupSummaryRow = {
+  readonly representative: string | null
+  readonly all_entry_ids: readonly string[] | null
+}
+
+type EvidenceQueryRow = FactGroupSummaryRow & {
+  readonly has_more_evidence: boolean
+  readonly memory_id: string | null
+  readonly entry_id: string | null
+  readonly version_id: string | null
+  readonly quote_hash: string | null
+  readonly state: string | null
+  readonly sources: EvidenceRow["sources"]
+  readonly char_start: number | null
+  readonly char_end: number | null
+  readonly before_b64: string | null
+  readonly after_b64: string | null
+  readonly quoted_b64: string | null
+  readonly cut_before: boolean | null
+  readonly cut_after: boolean | null
+  readonly version_ms: number | null
+  readonly occurred_ms: number | null
+}
+
 /**
- * One statement for the group of a fact: the members (same statement, same cell, the caller can read each through
- * `visibleFactRowsSql`), their provenance rows that are live or stale, and with `locate` the place of each quote in the
- * cited version. A held (proposed) version is never read.
+ * One statement for `view=summary`: the representative id and every distinct readable source entry of the statement
+ * group, bounded by `KNOWLEDGE_COUNT_CAP` to match `readFactGroups`.
+ */
+async function readFactGroupSummary(
+  engine: Engine, auth: AuthContext, input: { readonly spaceId: string; readonly statementKey: string },
+): Promise<{ readonly representative: string | null; readonly allEntryIds: readonly string[] }> {
+  const params: unknown[] = []
+  const visible = visibleFactRowsSql(params, auth, { spaceId: input.spaceId })
+  const key = `$${params.push(input.statementKey)}`
+  const statuses = `$${params.push([...FACT_STATUSES])}::text[]`
+  const types = `$${params.push([...DOCUMENT_SOURCE_TYPES])}::text[]`
+  const source = documentSourceSql(params, auth, "vis.entry_id")
+  const [row] = await boundedQuery<FactGroupSummaryRow>(engine, auth,
+    `/* knowledge-fact-group */ WITH vis AS MATERIALIZED (${visible}), all_members AS (
+       SELECT vis.id, vis.entry_id FROM vis
+        WHERE vis.statement_key = ${key} AND vis.cell = 'project' AND vis.status = ANY(${statuses})
+          AND ${source} = ANY(${types})
+        ORDER BY vis.id LIMIT ${String(KNOWLEDGE_COUNT_CAP)}
+     )
+     SELECT min(id) AS representative, array_agg(DISTINCT entry_id) AS all_entry_ids
+       FROM all_members`,
+    params,
+  )
+  return { representative: row?.representative ?? null, allEntryIds: row?.all_entry_ids ?? [] }
+}
+
+/**
+ * One statement for `view=evidence`: counts every qualifying readable member of the statement group (up to
+ * `KNOWLEDGE_COUNT_CAP`) and locates at most `limit` live or stale provenance rows in their cited versions (plus one
+ * extra check to report `hasMoreEvidence` without running the text joins on it). A held (proposed) version is never
+ * read.
  *
  * The text of the cited version never leaves the database (it used to be returned whole for every
  * quote, 4 MB at a time). The statement returns the two code-point offsets and, with `window > 0`, at most
@@ -871,8 +931,8 @@ function windowReachBytes(window: number): number {
  */
 async function readEvidenceRows(
   engine: Engine, auth: AuthContext,
-  input: { readonly spaceId: string; readonly statementKey: string; readonly locate: boolean; readonly window: number },
-): Promise<readonly EvidenceRow[]> {
+  input: { readonly spaceId: string; readonly statementKey: string; readonly window: number; readonly limit: number },
+): Promise<{ readonly representative: string | null; readonly allEntryIds: readonly string[]; readonly rows: readonly EvidenceRow[]; readonly hasMoreEvidence: boolean }> {
   const params: unknown[] = []
   const visible = visibleFactRowsSql(params, auth, { spaceId: input.spaceId })
   const key = `$${params.push(input.statementKey)}`
@@ -880,25 +940,20 @@ async function readEvidenceRows(
   const types = `$${params.push([...DOCUMENT_SOURCE_TYPES])}::text[]`
   const tenant = `$${params.push(auth.tenant_id)}`
   const source = documentSourceSql(params, auth, "vis.entry_id")
-  // Bound only when the statement names them: PostgreSQL refuses a parameter it cannot type.
-  const reach = input.locate ? `$${params.push(input.window > 0 ? windowReachBytes(input.window) : 0)}::int` : ""
-  const quotedMax = input.locate ? `$${params.push(QUOTED_MAX_BYTES)}::int` : ""
+  const reach = `$${params.push(input.window > 0 ? windowReachBytes(input.window) : 0)}::int`
+  const quotedMax = `$${params.push(QUOTED_MAX_BYTES)}::int`
   const boundary = (offset: string): string =>
     `CASE WHEN ${offset} < octet_length(doc.bytes) THEN (get_byte(doc.bytes, ${offset}) & 192) <> 128 ELSE TRUE END`
-  const located = input.locate
-    ? `, CASE WHEN loc.ok THEN char_length(convert_from(substring(doc.bytes FROM 1 FOR p.byte_start), 'UTF8')) END AS char_start,
+  const located = `, CASE WHEN loc.ok THEN char_length(convert_from(substring(doc.bytes FROM 1 FOR p.byte_start), 'UTF8')) END AS char_start,
          CASE WHEN loc.ok THEN char_length(convert_from(substring(doc.bytes FROM 1 FOR p.byte_end), 'UTF8')) END AS char_end,
          CASE WHEN loc.ok AND ${reach} > 0 THEN encode(substring(doc.bytes FROM greatest(0, p.byte_start - ${reach}) + 1 FOR p.byte_start - greatest(0, p.byte_start - ${reach})), 'base64') END AS before_b64,
          CASE WHEN loc.ok AND ${reach} > 0 THEN encode(substring(doc.bytes FROM p.byte_end + 1 FOR ${reach}), 'base64') END AS after_b64,
          CASE WHEN loc.ok AND ${reach} > 0 AND p.byte_end - p.byte_start <= ${quotedMax} THEN encode(substring(doc.bytes FROM p.byte_start + 1 FOR p.byte_end - p.byte_start), 'base64') END AS quoted_b64,
          CASE WHEN loc.ok THEN p.byte_start - ${reach} > 0 END AS cut_before,
          CASE WHEN loc.ok THEN p.byte_end + ${reach} < octet_length(doc.bytes) END AS cut_after,
-         (extract(epoch FROM ver.created_at) * 1000)::float8 AS version_ms,
-         (SELECT (extract(epoch FROM src.occurred_at) * 1000)::float8 FROM entries AS src WHERE src.tenant = p.tenant AND src.id = p.entry_id) AS occurred_ms`
-    : `, NULL::int AS char_start, NULL::int AS char_end, NULL::text AS before_b64, NULL::text AS after_b64, NULL::text AS quoted_b64,
-         NULL::boolean AS cut_before, NULL::boolean AS cut_after, NULL::float8 AS version_ms, NULL::float8 AS occurred_ms`
-  const joins = input.locate
-    ? `LEFT JOIN LATERAL (
+         (extract(epoch FROM p.version_created_at) * 1000)::float8 AS version_ms,
+         (SELECT (extract(epoch FROM src.occurred_at) * 1000)::float8 FROM entries AS src WHERE src.tenant = ${tenant} AND src.id = p.entry_id) AS occurred_ms`
+  const joins = `LEFT JOIN LATERAL (
          SELECT convert_to(left(d.content, p.byte_end + ${reach} + 1), 'UTF8') AS bytes FROM documents AS d
           WHERE d.version_id = p.version_id AND p.byte_start IS NOT NULL AND p.byte_end IS NOT NULL AND p.byte_end >= 0
           ORDER BY d.created_at DESC LIMIT 1
@@ -908,24 +963,68 @@ async function readEvidenceRows(
                      WHEN ${boundary("p.byte_start")} THEN ${boundary("p.byte_end")}
                      ELSE FALSE END AS ok
        ) AS loc ON TRUE`
-    : ""
-  return boundedQuery<EvidenceRow>(engine, auth,
-    `/* knowledge-evidence */ WITH vis AS MATERIALIZED (${visible}), members AS MATERIALIZED (
+  const raw = await boundedQuery<EvidenceQueryRow>(engine, auth,
+    `/* knowledge-evidence */ WITH vis AS MATERIALIZED (${visible}),
+     all_members AS MATERIALIZED (
        SELECT vis.id, vis.entry_id FROM vis
         WHERE vis.statement_key = ${key} AND vis.cell = 'project' AND vis.status = ANY(${statuses})
           AND ${source} = ANY(${types})
-        ORDER BY vis.id LIMIT ${String(EVIDENCE_MAX_MEMBERS)}
+        ORDER BY vis.id LIMIT ${String(KNOWLEDGE_COUNT_CAP)}
+     ),
+     summary AS (
+       SELECT min(id) AS representative, array_agg(DISTINCT entry_id) AS all_entry_ids
+         FROM all_members
+     ),
+     evidence_rows AS MATERIALIZED (
+       SELECT m.id, m.entry_id, p.version_id, p.quote_hash, p.state, p.byte_start, p.byte_end, p.created_at,
+              ver.created_at AS version_created_at
+         FROM all_members AS m
+         JOIN memory_provenance AS p ON p.tenant = ${tenant} AND p.memory_kind = 'fact' AND p.memory_id = m.id
+          AND p.entry_id = m.entry_id AND p.state IN ('live', 'stale')
+         JOIN versions AS ver ON ver.id = p.version_id AND ver.entry_id = p.entry_id AND ver.index_state <> 'held'
+        ORDER BY m.id, p.state = 'live' DESC, p.byte_start IS NULL, p.created_at
+        LIMIT ${String(input.limit + 1)}
+     ),
+     kept AS MATERIALIZED (
+       SELECT * FROM (
+         SELECT *, row_number() OVER (ORDER BY id, state = 'live' DESC, byte_start IS NULL, created_at) AS rn
+           FROM evidence_rows
+       ) AS numbered
+        WHERE rn <= ${String(input.limit)}
+     ),
+     located AS (
+       SELECT p.id AS memory_id, p.entry_id, p.version_id, p.quote_hash, p.state, f.sources, p.rn${located}
+         FROM kept AS p
+         JOIN facts AS f ON f.tenant = ${tenant} AND f.id = p.id
+         ${joins}
      )
-     SELECT m.id AS memory_id, p.entry_id, p.version_id, p.quote_hash, p.state, f.sources${located}
-       FROM members AS m
-       JOIN memory_provenance AS p ON p.tenant = ${tenant} AND p.memory_kind = 'fact' AND p.memory_id = m.id
-        AND p.entry_id = m.entry_id AND p.state IN ('live', 'stale')
-       JOIN versions AS ver ON ver.id = p.version_id AND ver.entry_id = p.entry_id AND ver.index_state <> 'held'
-       JOIN facts AS f ON f.tenant = p.tenant AND f.id = m.id
-       ${joins}
-      ORDER BY m.id, p.state = 'live' DESC, p.byte_start IS NULL, p.created_at`,
+     SELECT CASE WHEN loc.rn IS NULL OR loc.rn = 1 THEN s.representative END AS representative,
+            CASE WHEN loc.rn IS NULL OR loc.rn = 1 THEN s.all_entry_ids END AS all_entry_ids,
+            (SELECT count(*) > ${String(input.limit)} FROM evidence_rows) AS has_more_evidence,
+            loc.memory_id, loc.entry_id, loc.version_id, loc.quote_hash, loc.state, loc.sources,
+            loc.char_start, loc.char_end, loc.before_b64, loc.after_b64, loc.quoted_b64,
+            loc.cut_before, loc.cut_after, loc.version_ms, loc.occurred_ms
+       FROM summary AS s
+       LEFT JOIN located AS loc ON TRUE
+      ORDER BY loc.rn`,
     params,
   )
+  const first = raw[0]
+  const rows: EvidenceRow[] = raw.flatMap((row) =>
+    row.memory_id === null || row.entry_id === null || row.version_id === null || row.quote_hash === null || row.state === null
+      ? []
+      : [{
+          memory_id: row.memory_id, entry_id: row.entry_id, version_id: row.version_id, quote_hash: row.quote_hash,
+          state: row.state, sources: row.sources, char_start: row.char_start, char_end: row.char_end,
+          before_b64: row.before_b64, after_b64: row.after_b64, quoted_b64: row.quoted_b64,
+          cut_before: row.cut_before, cut_after: row.cut_after, version_ms: row.version_ms, occurred_ms: row.occurred_ms,
+        }])
+  return {
+    representative: first?.representative ?? null,
+    allEntryIds: first?.all_entry_ids ?? [],
+    rows,
+    hasMoreEvidence: first?.has_more_evidence === true,
+  }
 }
 
 /** UTF-8 text of bytes that may begin or end inside a character: the split character at a cut end is dropped. */
@@ -996,8 +1095,9 @@ export type KnowledgeFactDetail = KnowledgeFactItem & { readonly evidence?: read
  * the fact, or it is not a document fact in the project cell.
  */
 export async function readFactItem(
-  engine: Engine, auth: AuthContext, memoryId: string, input: { readonly view: "summary" | "evidence"; readonly window: number },
-): Promise<{ readonly item: KnowledgeFactDetail; readonly spaceId: string }> {
+  engine: Engine, auth: AuthContext, memoryId: string,
+  input: { readonly view: "summary" | "evidence"; readonly window: number; readonly budget?: number },
+): Promise<{ readonly item: KnowledgeFactDetail; readonly spaceId: string; readonly moreEvidence: boolean }> {
   const params: unknown[] = []
   const visible = visibleFactRowsSql(params, auth, { memoryIds: [memoryId] })
   const tenant = `$${params.push(auth.tenant_id)}`
@@ -1011,26 +1111,32 @@ export async function readFactItem(
   )).rows[0]
   if (own === undefined || own.space_id === null) throw itemNotFound()
   const spaceId = own.space_id
-  const [rows, docRows] = await Promise.all([
-    readEvidenceRows(engine, auth, { spaceId, statementKey: own.statement_key, locate: input.view === "evidence", window: input.window }),
+  const [group, docRows] = await Promise.all([
+    input.view === "summary"
+      ? readFactGroupSummary(engine, auth, { spaceId, statementKey: own.statement_key })
+          .then((summary) => ({ ...summary, rows: [] as readonly EvidenceRow[], hasMoreEvidence: false }))
+      : readEvidenceRows(engine, auth, { spaceId, statementKey: own.statement_key, window: input.window, limit: evidenceRowLimit(input.budget) }),
     readDocs(engine, auth, spaceId),
   ])
-  const memberIds = [...new Set(rows.map((row) => row.memory_id))]
-  const representative = memberIds.toSorted()[0] ?? own.id
+  const representative = group.representative ?? own.id
   const folded = foldingOf(docsOf(docRows, distillAvailability(engine)))
-  const entryIds = [...new Set(rows.map((row) => row.entry_id))]
+  const allEntryIds = group.allEntryIds.length === 0 ? [own.entry_id ?? ""] : group.allEntryIds
   const groups: FactGroup[] = [{
     statement_key: own.statement_key, id: representative, text: own.text, kind: own.kind, status: own.status,
-    entry_ids: entryIds.length === 0 ? [own.entry_id ?? ""] : entryIds, member_ids: memberIds, latest: own.created_text,
-    files: Math.max(1, entryIds.length), independent: Math.max(1, independentCount(entryIds, folded)),
+    entry_ids: allEntryIds, member_ids: [representative], latest: own.created_text,
+    files: Math.max(1, allEntryIds.length), independent: Math.max(1, independentCount(allEntryIds, folded)),
   }]
   const [item] = await withFactDetails(engine, auth, spaceId, groups)
   if (item === undefined) throw itemNotFound()
-  if (input.view === "summary") return { item, spaceId }
-  const paths = await readEntryPaths(scopeEngine(engine, auth).db, auth.tenant_id, entryIds)
+  if (input.view === "summary") return { item, spaceId, moreEvidence: false }
+  const rows = group.rows
+  const evidenceEntryIds = [...new Set(rows.map((row) => row.entry_id))]
+  const paths = evidenceEntryIds.length === 0
+    ? new Map<string, { readonly path: string }>()
+    : await readEntryPaths(scopeEngine(engine, auth).db, auth.tenant_id, evidenceEntryIds)
   // Forget requests of this Space, with the sources each one does not reach: read only when a window of text is returned.
   const directives = input.window > 0 && directiveMode(engine.env) === "apply" && rows.some((row) => row.before_b64 !== null || row.after_b64 !== null)
-    ? await readDirectivesInSpaces(scopeEngine(engine, auth), [spaceId], entryIds)
+    ? await readDirectivesInSpaces(scopeEngine(engine, auth), [spaceId], evidenceEntryIds)
     : []
   const seen = new Set<string>()
   const evidence = rows.flatMap((row) => {
@@ -1040,7 +1146,7 @@ export async function readFactItem(
     const path = paths.get(row.entry_id)?.path
     return [{ ...found, ...(path === undefined ? {} : { path }) }]
   })
-  return { item: { ...item, evidence }, spaceId }
+  return { item: { ...item, evidence }, spaceId, moreEvidence: group.hasMoreEvidence }
 }
 
 /** The documents of a Space with only `entryIds`, through the same predicate as the map. */
