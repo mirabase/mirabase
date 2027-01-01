@@ -1050,8 +1050,9 @@ async function planDistill(
   // --redistill-document-files`) asks that model instead of finding the work already done.
   const fingerprint = engine.distiller.standIn === true ? `stand-in:${extraction.fingerprint}` : extraction.fingerprint
   const ledger = await readEntryDistillation(scoped, row.entry_id)
-  // Memories lost to an earlier fault are no settled result: distil the text again instead of answering "unchanged".
-  const settled = ledger !== undefined && (ledger.fingerprint === fingerprint || ledger.resumed_at !== null)
+  // Memories lost to an earlier fault or retired piecemeal by a stale sweep are no settled result: distil the text again.
+  const settled = ledger !== undefined && !ledger.fingerprint.startsWith("partial:")
+    && (ledger.fingerprint === fingerprint || ledger.resumed_at !== null)
     && !await hasLostMemories(scoped, row.entry_id)
   if (settled && ledger.fingerprint === fingerprint) {
     return ledger.version_id === row.version_id && ledger.resumed_at === null

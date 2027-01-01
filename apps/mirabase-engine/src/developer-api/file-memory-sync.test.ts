@@ -3,6 +3,8 @@ import { afterEach, describe, expect, test } from "vitest"
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { runDistillBackfill } from "../consolidation/distill-backfill.js"
 import { processOneJob, processUntilIdle } from "../ingest.js"
+import { sweepMemoryLifecycle } from "../cloud-api/memory-lifecycle-sweep.js"
+import { resolveForgettingPolicy } from "../memory/forgetting.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
@@ -528,5 +530,67 @@ describe("replaced_by on a fact an edit of its file superseded", () => {
     const [old] = await superseded(o, entry)
     expect(old?.text).toBe("The Redis cache TTL is 300 seconds.")
     expect(old?.replaced_by).toBeUndefined()
+  }, 120_000)
+
+  test("reverting after a partial stale sweep re-extracts the retired fact while keeping the surviving id and forget", async () => {
+    const o = await open()
+    const path = "/docs/office.md"
+    const original = "# Office\n\nThe office is in Zürich.\nThe team uses 東京 time.\nThe mascot is a fox.\n"
+    const first = await sync(o, path, original)
+    const initial = (await memories(o)).filter((memory) => memory.entry_id === first.entry)
+    const office = initial.find((memory) => memory.text === "The office is in Zürich.")
+    const timezone = initial.find((memory) => memory.text === "The team uses 東京 time.")
+    const mascot = initial.find((memory) => memory.text === "The mascot is a fox.")
+    expect(office).toBeDefined()
+    expect(timezone).toBeDefined()
+    expect(mascot).toBeDefined()
+
+    // Explicitly forget the third fact before editing so it must stay hidden even when re-extracted.
+    await ok(o, "DELETE", `/v2/memories/${encodeURIComponent(mascot?.id ?? "")}`)
+    await processUntilIdle(o.fixture.engine)
+
+    // Remove the second sentence and change the heading; advance only until provenance moves to the edited version.
+    const edited = await write(o, path, "# Office updated\n\nThe office is in Zürich.\nThe mascot is a fox.\n")
+    for (let step = 0; step < 20; step += 1) {
+      if ((await provenanceVersions(o, first.entry)).includes(edited.version)) break
+      await processOneJob(o.fixture.engine)
+    }
+    expect(await provenanceVersions(o, first.entry)).toContain(edited.version)
+
+    // Retire the stale memory while the surviving fact remains in the ledger.
+    await sweepMemoryLifecycle(o.fixture.engine, {
+      policy: resolveForgettingPolicy({ MIRABASE_MEMORY_STALE_GRACE_MINUTES: "0" }),
+      skipSlowRules: true,
+    })
+    expect((await memories(o)).filter((memory) => memory.entry_id === first.entry).map((memory) => memory.id)).toEqual([office?.id])
+
+    // Revert to the original version and drain jobs: the retired fact must come back, the surviving id must hold,
+    // and the explicitly forgotten fact must stay hidden.
+    await ok(o, "POST", `/v2/spaces/${TREE_SPACE}/files/revert?path=${encodeURIComponent(path)}`, { version_id: first.version })
+    await processUntilIdle(o.fixture.engine)
+    const read = await ok(o, "GET", `/v2/entries/${encodeURIComponent(first.entry)}/content?view=text`)
+    const text = String(read["text"] ?? "")
+    expect(text).toContain("The office is in Zürich.")
+    expect(text).toContain("The team uses 東京 time.")
+
+    const after = (await memories(o)).filter((memory) => memory.entry_id === first.entry)
+    expect(after.map((memory) => memory.text).sort()).toEqual([
+      "The office is in Zürich.",
+      "The team uses 東京 time.",
+    ])
+    expect(after.find((memory) => memory.text === "The office is in Zürich.")?.id).toBe(office?.id)
+    expect(after.some((memory) => memory.text === "The mascot is a fox.")).toBe(false)
+    expect(timezone?.id).toBeDefined()
+  }, 120_000)
+
+  test("reverting an intact result skips unnecessary extraction", async () => {
+    const o = await open()
+    const path = "/docs/intact.md"
+    const original = "# Intact\n\nThe office is in Zürich.\n"
+    const first = await sync(o, path, original)
+    const callsBefore = prompts.length
+    await ok(o, "POST", `/v2/spaces/${TREE_SPACE}/files/revert?path=${encodeURIComponent(path)}`, { version_id: first.version })
+    await processUntilIdle(o.fixture.engine)
+    expect(prompts.length).toBe(callsBefore)
   }, 120_000)
 })

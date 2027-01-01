@@ -563,8 +563,10 @@ export async function retireEntryMemories(
   if (ids.length === 0) return []
   await engine.db.query(
     `UPDATE entry_distillations AS d
-        SET fact_ids = ARRAY(SELECT id FROM unnest(d.fact_ids) AS kept (id) WHERE id <> ALL($3::text[]))
-      WHERE d.tenant = $1 AND d.entry_id = $2`,
+        SET fact_ids = ARRAY(SELECT id FROM unnest(d.fact_ids) AS kept (id) WHERE id <> ALL($3::text[])),
+            fingerprint = CASE WHEN d.fingerprint LIKE 'partial:%' THEN d.fingerprint ELSE 'partial:' || d.fingerprint END
+      WHERE d.tenant = $1 AND d.entry_id = $2
+        AND EXISTS (SELECT 1 FROM unnest(d.fact_ids) AS existing (id) WHERE existing.id = ANY($3::text[]))`,
     [engine.tenant, entryId, ids],
   )
   await engine.db.query(
@@ -1229,7 +1231,8 @@ export async function reusableDistillation(
   const donor = (await engine.db.query<{ readonly entry_id: string; readonly fact_ids: readonly string[] }>(
     `SELECT d.entry_id, d.fact_ids
        FROM entries me
-       JOIN entry_distillations d ON d.tenant = me.tenant AND d.entry_id <> me.id AND d.content_hash = $3 AND d.resumed_at IS NULL
+       JOIN entry_distillations d ON d.tenant = me.tenant AND d.entry_id <> me.id AND d.content_hash = $3
+        AND d.resumed_at IS NULL AND d.fingerprint NOT LIKE 'partial:%'
        JOIN entries e ON e.tenant = d.tenant AND e.id = d.entry_id AND e.current_version_id = d.version_id
       WHERE me.tenant = $1 AND me.id = $2
         AND e.deleted = FALSE AND e.superseded_by IS NULL AND e.memory_exclude = FALSE
