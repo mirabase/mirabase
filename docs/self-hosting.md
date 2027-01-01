@@ -375,7 +375,7 @@ The steps below are for the default shape.
      MIRABASE_QDRANT_URL: https://qdrant.example.com:6333
    YAML
    helm install mirabase deploy/helm/mirabase -f mirabase-values.yaml \
-     --set image.repository="$REGISTRY/mirabase-engine" --set image.tag="$TAG"   # the image of step 1
+     --set image.repository="$REGISTRY/mirabase-engine" --set-string image.tag="$TAG"   # the image of step 1
    ```
 
 5. Open the first tenant. This runs the bootstrap command once in a pod that reads the migration Secret, and saves the root key, which it prints once:

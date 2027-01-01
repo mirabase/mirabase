@@ -37,6 +37,13 @@ expect_render() {
   fi
 }
 
+# values.schema.json: Helm itself refuses a name the chart does not know. The wording around the name differs between
+# Helm versions, so only the name is matched.
+expect_failure "misspelt top-level value" "netwrokPolicy" \
+  -f "$values" --set netwrokPolicy.enabled=true
+expect_failure "misspelt nested value" "replicaCount" \
+  -f "$values" --set api.replicaCount=5
+
 expect_failure "ingress without a host" "ingress.host is required" \
   -f "$values" --set ingress.host=
 expect_failure "ingress without TLS" "ingress.tls is required" \
@@ -77,6 +84,16 @@ expect_render "TLS terminated in front of the ingress" "kind: Ingress" \
 expect_render "PodMonitor with one scrape peer" "kind: PodMonitor" \
   -f "$values" --set metrics.podMonitor.enabled=true \
   --set-json 'metrics.scrapeFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]'
+
+# What values.schema.json must keep accepting.
+expect_render "config given as a number" 'MIRABASE_HTTP_DRAIN_SECONDS: "20"' \
+  -f "$values" --set config.MIRABASE_HTTP_DRAIN_SECONDS=20
+expect_render "a default config value dropped" "kind: ConfigMap" \
+  -f "$values" --set config.MIRABASE_HTTP_DRAIN_SECONDS=null
+expect_render "disruption budget as a percentage" "minAvailable: 50%" \
+  -f "$values" --set 'api.podDisruptionBudget.minAvailable=50%'
+expect_render "values from a parent chart" "kind: Deployment" \
+  -f "$values" --set global.imageRegistry=registry.example.com --set enabled=true
 
 # The webhook key: the same on every render, 43 characters, read before the runtime Secret, and left to an operator who
 # names the variable anywhere.

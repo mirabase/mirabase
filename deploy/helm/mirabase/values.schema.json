@@ -1,0 +1,192 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {"type": ["object", "null"]},
+    "enabled": {
+      "description": "Not used by this chart. A parent chart's `condition: mirabase.enabled` passes it through.",
+      "type": "boolean"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string"},
+        "tag": {"type": ["string", "null"]},
+        "pullPolicy": {"type": "string"}
+      }
+    },
+    "imagePullSecrets": {"type": ["array", "null"]},
+    "secret": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {"type": ["string", "null"]},
+        "values": {
+          "type": ["object", "null"],
+          "additionalProperties": {"type": ["string", "number", "boolean", "null"]}
+        }
+      }
+    },
+    "migrationSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {"type": ["string", "null"]},
+        "values": {
+          "type": ["object", "null"],
+          "additionalProperties": {"type": ["string", "number", "boolean", "null"]}
+        }
+      }
+    },
+    "config": {"type": ["object", "null"], "additionalProperties": {"type": ["string", "number", "boolean", "null"]}},
+    "publicBaseUrl": {"type": ["string", "null"]},
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {"type": "integer"},
+        "resources": {"type": ["object", "null"]},
+        "dbPoolSize": {"type": "integer"},
+        "autoscaling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "minReplicas": {"type": "integer"},
+            "maxReplicas": {"type": "integer"},
+            "targetCPUUtilizationPercentage": {"type": "integer"}
+          }
+        },
+        "podDisruptionBudget": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {"minAvailable": {"type": ["string", "integer"]}}
+        }
+      }
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {"type": "integer"},
+        "workers": {"type": "integer"},
+        "mediaWorkers": {"type": "integer"},
+        "enrichWorkers": {"type": "integer"},
+        "resources": {"type": ["object", "null"]},
+        "dbPoolSize": {"type": "integer"},
+        "drainSeconds": {"type": "integer"}
+      }
+    },
+    "embeddings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {"type": "string"},
+        "fetchImage": {"type": "string"},
+        "modelUrl": {"type": ["string", "null"]},
+        "resources": {"type": ["object", "null"]},
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingClaim": {"type": ["string", "null"]},
+            "size": {"type": ["string", "integer"]},
+            "storageClass": {"type": ["string", "null"]}
+          }
+        }
+      }
+    },
+    "migrations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "upgradeMode": {"type": ["string", "null"]},
+        "backoffLimit": {"type": "integer"},
+        "activeDeadlineSeconds": {"type": "integer"}
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"type": {"type": "string"}, "port": {"type": "integer"}}
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": ["string", "null"]},
+        "annotations": {"type": ["object", "null"]},
+        "host": {"type": ["string", "null"]},
+        "tls": {"type": ["array", "null"]},
+        "allowHttp": {"type": "boolean"}
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"enabled": {"type": "boolean"}, "from": {"type": ["array", "null"]}}
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "podMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval": {"type": "string"},
+            "labels": {"type": ["object", "null"]}
+          }
+        },
+        "prometheusRule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"enabled": {"type": "boolean"}, "labels": {"type": ["object", "null"]}}
+        },
+        "scrapeFrom": {"type": ["array", "null"]}
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"type": ["string", "null"]},
+        "annotations": {"type": ["object", "null"]}
+      }
+    },
+    "podSecurityContext": {"type": ["object", "null"]},
+    "securityContext": {"type": ["object", "null"]},
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sizeLimit": {"type": ["string", "integer"]},
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "existingClaim": {"type": ["string", "null"]},
+            "size": {"type": ["string", "integer"]},
+            "storageClass": {"type": ["string", "null"]},
+            "accessModes": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "extraVolumes": {"type": ["array", "null"]},
+    "extraVolumeMounts": {"type": ["array", "null"]},
+    "extraEnv": {"type": ["array", "null"]},
+    "nodeSelector": {"type": ["object", "null"]},
+    "tolerations": {"type": ["array", "null"]},
+    "affinity": {"type": ["object", "null"]},
+    "podAnnotations": {"type": ["object", "null"]}
+  }
+}
