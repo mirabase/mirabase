@@ -118,6 +118,48 @@ describe("answering", () => {
     expect(feedback.status).toBe(204)
   })
 
+  test("a pending file edit keeps the old passage out of the answer model and its citations", async () => {
+    const before = (await fixture.admin.query<{ at: string }>(
+      `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`,
+    )).rows[0]?.at
+    expect(before).toBeDefined()
+    script = async (call) => {
+      const plan = call.contexts.find(item => item.text.includes("蓝莓协议"))
+      return plan ? cite(call, plan.text.split("，")[0]) : { kind: "generated", answer: ABSTAIN_ANSWER }
+    }
+    // Exceed the fresh-text buffer and pause before publication. Only the old version has indexed chunks.
+    const edit = await files.write("/notes/plan.md", "蓝莓协议改在周一发布，负责人是小林。\n" + "New details. ".repeat(6_000))
+    const request = { ...QUESTION, include: ["evidence"] }
+    const current = await ok<AnswerBody & { evidence: Json[] }>(await ask(request))
+    expect.soft(calls.flatMap(call => call.contexts).map(item => item.text).join(" ")).not.toContain("周五")
+    expect.soft(current).toMatchObject({ status: "abstained", answer: "", citations: [] })
+    expect.soft(current.evidence.map(item => item["path"])).not.toContain("/notes/plan.md")
+    const historical = await ok<AnswerBody>(await ask({ ...request, as_of: before }))
+    expect(historical.answer).toContain("周五")
+    await processUntilIdle(fixture.engine)
+    const after = await ok<AnswerBody>(await ask(request))
+    expect(after.answer).toContain("周一")
+    expect(after.citations).toMatchObject([{ version_id: edit.version_id }])
+  })
+
+  test("a pending file edit after a reprocess cannot reuse the reprocessed passage", async () => {
+    const first = await ok<AnswerBody>(await ask(QUESTION))
+    const entry = first.citations[0]?.["entry_id"]
+    expect(entry).toBeDefined()
+    const response = await app.request(`/v2/entries/${String(entry)}/reprocess`, { method: "POST", headers: keyHeaders(admin.token) })
+    expect(response.status, await response.clone().text()).toBe(202)
+    expect((await ok<AnswerBody>(await ask(QUESTION))).answer).toContain("周五")
+    await processUntilIdle(fixture.engine)
+    const again = await ok<AnswerBody>(await ask(QUESTION))
+    expect(again.answer).toContain("周五")
+    expect(again.citations[0]?.["version_id"]).not.toEqual(first.citations[0]?.["version_id"])
+    calls = []
+    await files.write("/notes/plan.md", "蓝莓协议改在周一发布。\n" + "New details. ".repeat(6_000))
+    script = async () => ({ kind: "generated", answer: ABSTAIN_ANSWER })
+    await ok<AnswerBody>(await ask(QUESTION))
+    expect(calls.flatMap(call => call.contexts).map(item => item.text).join(" ")).not.toContain("周五")
+  })
+
   test("without evidence the model is not called: abstained/no_evidence, and the trace is still written", async () => {
     const body = await ok<AnswerBody>(await ask({ ...QUESTION, space_ids: [EMPTY_SPACE] }))
     expect(body).toMatchObject({ status: "abstained", answer: "", reason: "no_evidence", citations: [], evidence_count: 0 })
@@ -259,6 +301,19 @@ describe("interleavings during generation (promise gates)", () => {
     }
     return { entered, release }
   }
+
+  test("a pending file edit during generation invalidates the answer and its trace", async () => {
+    const gate = gateScript()
+    const pending = ask(QUESTION)
+    await gate.entered
+    try {
+      await files.write("/notes/plan.md", "蓝莓协议改在周一发布。\n")
+    } finally {
+      gate.release()
+    }
+    expect(await failureOf(await pending)).toMatchObject({ status: 409, code: "evidence_changed", action: "retry_request" })
+    expect(await traceRows()).toEqual([])
+  })
 
   test("evidence deleted during generation: 409 evidence_changed and the trace is deleted", async () => {
     const gate = gateScript()

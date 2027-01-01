@@ -21,6 +21,7 @@ let fixture: ApiKeyFixture
 let app: ApiKeyFixture["app"]
 let root: string
 let answerCalls = 0
+let scriptedAnswer = answerFrom
 
 type User = { readonly id: string; readonly token: string }
 
@@ -32,12 +33,13 @@ function answerFrom(contexts: readonly AnswerContext[]): string {
 
 beforeEach(async () => {
   answerCalls = 0
+  scriptedAnswer = answerFrom
   fixture = await createApiKeyFixture({
     engineEnv: FILE_ENV, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(), parsers: textParsers(),
     answerer: {
       generateAnswer(_question, contexts, onDelta) {
         answerCalls += 1
-        const answer = answerFrom(contexts)
+        const answer = scriptedAnswer(contexts)
         onDelta?.(answer)
         return Promise.resolve({ kind: "generated", answer })
       },
@@ -147,6 +149,115 @@ test("cited Entry trashed, then purged: no replay after either, and the purge dr
   expect(await replayRows()).toBe(0)
   const purged = await ask(owner, "What is the vault code?", "rp-2")
   expect(purged.answer).not.toContain("A-4242")
+})
+
+test.each([false, true])("a pending file edit invalidates a stored answer before publication (stream=%s)", async (stream) => {
+  const owner = await newUser("human", ALL)
+  const space = (await ok<{ id: string }>(send(owner.token, "POST", "/v2/spaces", { name: "plan" }))).id
+  await write(owner, space, "/plan.md", "# Plan\n\nThe release ships on Thursday.\n")
+  const request = async () => {
+    const response = await send(owner.token, "POST", "/v2/retrieval/answer", {
+      question: "When does the release ship?", space_ids: [space], stream,
+    }, { "idempotency-key": "rp-pending" })
+    expect(response.status).toBe(200)
+    return response.text()
+  }
+  expect(await request()).toContain("Thursday")
+  expect(await request()).toContain("Thursday")
+  expect(answerCalls).toBe(1)
+  await ok(send(owner.token, "PUT", `/v2/spaces/${space}/files?path=/plan.md`, "# Plan\n\nThe release ships on Friday.\n"))
+  const retry = await request()
+  expect.soft(retry).not.toContain("Thursday")
+  expect.soft(retry).toContain("Friday")
+  expect.soft(answerCalls).toBe(2)
+  await processUntilIdle(fixture.engine)
+  expect(await request()).toContain("Friday")
+})
+
+test.each([
+  { stream: false, includeEvidence: false, legacy: false },
+  { stream: true, includeEvidence: false, legacy: false },
+  { stream: false, includeEvidence: true, legacy: false },
+  { stream: true, includeEvidence: true, legacy: false },
+  { stream: false, includeEvidence: false, legacy: true },
+])("a pending approval change invalidates an answer citing only the schedule (stream=$stream, include evidence=$includeEvidence, legacy=$legacy)", async ({ stream, includeEvidence, legacy }) => {
+  const owner = await newUser("human", ALL)
+  const space = (await ok<{ id: string }>(send(owner.token, "POST", "/v2/spaces", { name: "release" }))).id
+  const scheduleId = await write(owner, space, "/schedule.md", "The Borealis release ships on Thursday.")
+  const approvalId = await write(owner, space, "/approval.md", "The Borealis release has approval to ship.")
+  // The schedule supports the date. A second document determines whether we can announce it.
+  scriptedAnswer = (contexts) => {
+    const schedule = contexts.find((item) => item.text.includes("Thursday"))
+    const approval = contexts.find((item) => item.text.includes("approval"))
+    if (schedule === undefined || approval === undefined) return ""
+    return approval.text.includes("has approval")
+      ? `The Borealis release ships on Thursday. [${schedule.label}]`
+      : `The Borealis release is on hold. [${approval.label}]`
+  }
+  type ResponseBody = { answer: string; pack_id: string; evidence_count: number; citations: { entry_id: string }[] }
+  const request = async (key: string): Promise<ResponseBody> => {
+    const response = await send(owner.token, "POST", "/v2/retrieval/answer", {
+      question: "When does the Borealis release ship?", space_ids: [space], stream, ...(includeEvidence ? { include: ["evidence"] } : {}),
+    }, { "idempotency-key": key })
+    expect(response.status).toBe(200)
+    const raw = await response.text()
+    const body = stream ? /^event: final\ndata: (.+)$/mu.exec(raw)?.[1] : raw
+    if (body === undefined) throw new Error("missing final frame")
+    return JSON.parse(body) as ResponseBody
+  }
+  const first = await request("rp-approval")
+  expect(first.answer).toContain("Thursday")
+  expect(first.evidence_count).toBe(2)
+  expect(first.citations.map((item) => item.entry_id)).toEqual([scheduleId])
+  expect((await request("rp-approval")).pack_id).toBe(first.pack_id)
+  expect(answerCalls).toBe(1)
+  if (!includeEvidence) {
+    expect(first).not.toHaveProperty("evidence")
+    expect(JSON.stringify(first)).not.toContain(approvalId)
+  }
+  if (legacy) {
+    // A pre-upgrade replay only tracked the version cited by the model.
+    const changed = await fixture.admin.query(
+      `UPDATE cloud_idempotency_ledger SET response_body = jsonb_set(response_body, '{refs,versions}', (
+         SELECT jsonb_agg(v) FROM jsonb_array_elements(response_body #> '{refs,versions}') v WHERE v->>'entry_id' = $2
+       )) WHERE tenant = $1 AND starts_with(idempotency_key, 'answer-retry:') RETURNING idempotency_key`, [TENANT, scheduleId],
+    )
+    expect(changed.rows).toHaveLength(1)
+  } else {
+    const row = await fixture.admin.query<{ versions: { entry_id: string; version_id: string }[] }>(
+      `SELECT response_body #> '{refs,versions}' AS versions FROM cloud_idempotency_ledger
+        WHERE tenant = $1 AND starts_with(idempotency_key, 'answer-retry:')`, [TENANT],
+    )
+    expect(row.rows[0]?.versions).toEqual(expect.arrayContaining([approvalId, scheduleId].map((entry_id) => ({ entry_id, version_id: expect.any(String) }))))
+  }
+  await ok(send(owner.token, "PUT", `/v2/spaces/${space}/files?path=/approval.md`, "The Borealis release lost approval to ship. It is on hold."))
+  const retry = await request("rp-approval")
+  const fresh = await request("rp-new")
+  expect(fresh.answer).toContain("on hold")
+  expect(fresh.citations.map((item) => item.entry_id)).toEqual([approvalId])
+  expect.soft(retry.answer).not.toContain("Thursday")
+  expect.soft(retry.answer).toContain("on hold")
+  expect.soft(retry.pack_id).not.toBe(first.pack_id)
+  expect.soft(answerCalls).toBe(3)
+})
+
+test("a pending file edit preserves explicit historical retries and a new question sees the published edit", async () => {
+  const owner = await newUser("human", ALL)
+  const space = (await ok<{ id: string }>(send(owner.token, "POST", "/v2/spaces", { name: "plan" }))).id
+  await write(owner, space, "/plan.md", "# Plan\n\nThe release ships on Thursday.\n")
+  const question = "When does the release ship?"
+  const scope = { space_ids: [space] }
+  const historical = { ...scope, as_of: new Date().toISOString() }
+  const first = await ask(owner, question, "rp-history", historical)
+  expect(first.answer).toContain("Thursday")
+  const edit = "# Plan\n\nThe release ships on Friday.\n" + "More details. ".repeat(5_000)
+  await ok(send(owner.token, "PUT", `/v2/spaces/${space}/files?path=/plan.md`, edit))
+  expect(await ask(owner, question, "rp-history", historical)).toEqual(first)
+  expect(answerCalls).toBe(1)
+  const pending = await ask(owner, question, "rp-now", scope)
+  expect(pending).toMatchObject({ status: 200, answer: "" })
+  await processUntilIdle(fixture.engine)
+  expect((await ask(owner, question, "rp-published", scope)).answer).toContain("Friday")
 })
 
 test("a newer version of the cited file: the retry is answered from the current version", async () => {

@@ -28,3 +28,25 @@ export function replacedTextSql(entry: string): string {
        AND newer_version.index_state <> 'held'
        AND (served_capture.l0_path, served_capture.object_ref) IS DISTINCT FROM (newer_capture.l0_path, newer_capture.object_ref)))`
 }
+
+/** Reprocessing copies the capture reference without setting original_sha256 on the new version. */
+function originalHashSql(entry: string, version: string): string {
+  return `COALESCE(${version}.original_sha256, (
+    SELECT a.content_hash FROM artifacts a
+     WHERE a.tenant = ${entry}.tenant AND a.version_id = ${version}.id AND a.entry_id = ${version}.entry_id
+       AND a.source_table = 'captures' AND a.source_id = ${version}.capture_id AND a.kind = 'capture'
+     ORDER BY a.created_at DESC LIMIT 1))`
+}
+
+/**
+ * A published file can still be the current search result while an edit is indexing. Check whether the new file
+ * has different bytes. Held versions, reprocessing the same original and unknown hashes do not count.
+ * The aliases name the entry and the published version being cited.
+ */
+export function pendingFileEditSql(entry: string, version: string): string {
+  return `(${entry}.source_type = 'file' AND ${version}.id <> ${entry}.latest_version_id AND EXISTS (
+    SELECT 1 FROM versions pending
+     WHERE pending.id = ${entry}.latest_version_id AND pending.entry_id = ${entry}.id
+       AND pending.status IN ('accepted', 'processing', 'indexed') AND pending.index_state <> 'held'
+       AND ${originalHashSql(entry, "pending")} <> ${originalHashSql(entry, version)}))`
+}

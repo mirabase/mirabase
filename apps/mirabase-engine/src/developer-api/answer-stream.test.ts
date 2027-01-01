@@ -191,7 +191,7 @@ describe("streamed answers", () => {
     expect(all[0]?.data["error"]).toMatchObject({ code: "model_failed", type: "server", status: 502, retryable: true, request_id: raw[0]?.data["request_id"] })
   })
 
-  test("evidence deleted mid-generation: no further text is sent and the final frame is 409 evidence_changed", async () => {
+  test.each(["deleted", "edited"])("evidence %s mid-generation: no further text is sent and the final frame is 409 evidence_changed", async (change) => {
     let release!: () => void
     const paused = new Promise<void>((resolve) => { release = resolve })
     let reached!: () => void
@@ -207,8 +207,12 @@ describe("streamed answers", () => {
     }
     const pending = ask({ ...QUESTION, stream: true })
     await midway
-    expect((await files.remove("/notes/plan.md")).status).toBeLessThan(300)
-    release()
+    try {
+      if (change === "deleted") expect((await files.remove("/notes/plan.md")).status).toBeLessThan(300)
+      else await files.write("/notes/plan.md", "蓝莓协议改在周一发布。\n")
+    } finally {
+      release()
+    }
     const all = await frames(await pending)
     expect(all.at(-1)?.event).toBe("error")
     expect(all.at(-1)?.data["error"]).toMatchObject({ code: "evidence_changed", status: 409 })

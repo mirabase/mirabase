@@ -99,6 +99,8 @@ export type ContextRouteRequest = Pick<ContextPlanInput, "task" | "purpose" | "w
    * giving them to the model only takes budget. When omitted, the behavior equals `context`.
    */
   readonly memoryView?: false
+  /** Current answers cannot warn the model about an edit that is still being indexed. */
+  readonly excludePendingEdits?: true
   /**
    * The evidence read path of the developer API (`MIRABASE_MEMORY_EVIDENCE`). Applies only to tiers that use semantics;
    * `fast` is unchanged.
@@ -701,6 +703,7 @@ export async function routeContext(
   }
   const selection: ContextReadSelection = {
     documentRefs: new Set(),
+    ...(request.excludePendingEdits ? { excludePendingEdits: true } : {}),
     ...(request.asOf === undefined ? {} : { strictAsOf: request.asOf }),
     includeKinds: [
       "passages",

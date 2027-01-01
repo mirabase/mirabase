@@ -673,13 +673,20 @@ export type DeveloperRetrievalFeatures = { readonly memoryDreaming: boolean }
  * changing the knowledge base, so it takes no Space write slot.
  */
 /**
- * References a replay must record: resolved Spaces, cited entries and versions, and distilled facts used
- * (`answer-replay.ts`).
+ * Keep one version pair per model input, even when two passages share a file. The count lets a retry distinguish
+ * complete records from older replays that only tracked citations. Historical reads and abstentions keep their scope.
  */
-function replayRefs(spaces: readonly string[], body: DeveloperAnswerResponse, facts: readonly string[]): AnswerReplayRefs {
+function replayRefs(spaces: readonly string[], body: DeveloperAnswerResponse, facts: readonly string[], inputs?: AnswerReplayRefs["versions"]): AnswerReplayRefs {
+  if (inputs !== undefined) return { spaces, versions: inputs, facts }
   const cited = [...body.citations, ...(body.evidence ?? [])]
   const versions = new Map(cited.map((item) => [`${item.entry_id}\u0000${item.version_id}`, { entry_id: item.entry_id, version_id: item.version_id }]))
   return { spaces: [...spaces], versions: [...versions.values()], facts: [...facts] }
+}
+
+/** Older replays deduplicated version pairs. A complete evidence or citation list also proves coverage. */
+function replayCoversEvidence(body: DeveloperAnswerResponse, refs: AnswerReplayRefs): boolean {
+  return body.status !== "answered" || body.as_of !== undefined || refs.versions.length === body.evidence_count
+    || (body.evidence ?? body.citations).length === body.evidence_count
 }
 
 const ANSWER_STREAM_HEADERS = {
@@ -813,12 +820,14 @@ export function registerDeveloperRetrievalRoutes(
     const spaces = await resolveRequestedSpaces(scoped, auth, input.space_ids)
     noteBillingSpace(spaces)
     // The same retry key replays the first answer for 24 hours: no retrieval, no model call, and model tokens are
-    // settled once. The replay runs after Spaces are resolved with current permissions, and only if every cited Space,
+    // settled once. The replay runs after Spaces are resolved with current permissions, and only if every recorded Space,
     // entry, version and memory is still visible to this caller (`answer-replay.ts`); otherwise the request is answered
     // again.
     const record = retryKey === undefined ? undefined : await readAnswerReplay(scoped.db, auth, retryKey)
     const replayed = record === undefined ? undefined : DeveloperAnswerResponseSchema.safeParse(record.body)
-    if (record !== undefined && replayed?.success === true && await answerReplayStillValid(scoped.db, auth, record.refs, spaces)) {
+    if (record !== undefined && replayed?.success === true && replayCoversEvidence(replayed.data, record.refs) && await answerReplayStillValid(
+      scoped.db, auth, record.refs, spaces, plan === undefined ? "current" : "historical",
+    )) {
       const stored = replayed.data
       context.set("billableRequest", "answer")
       const usage = await chargeAndReport(context, "answer", { retryKey })
@@ -870,7 +879,7 @@ export function registerDeveloperRetrievalRoutes(
         run: async (writer, running) => {
           let generated = false
           try {
-            const { response, servedFactIds } = await runDeveloperAnswer({
+            const { response, servedFactIds, replayVersions } = await runDeveloperAnswer({
               engine: scoped, auth, input, spaces, knobs, lease, signal: running, emit: (text) => writer.delta(text),
               onGenerated: () => { generated = true },
               onEvidence: (start) => {
@@ -890,7 +899,7 @@ export function registerDeveloperRetrievalRoutes(
             // Nor is it charged the per-call fee: it is the evidence without an answer. Its model calls settle as
             // usual and are reported in `usage`.
             const late = pastAnswerDeadline(body)
-            if (retryKey !== undefined && !late) await storeAnswerReplay(scoped.db, auth, retryKey, body, replayRefs(spaces, body, servedFactIds))
+            if (retryKey !== undefined && !late) await storeAnswerReplay(scoped.db, auth, retryKey, body, replayRefs(spaces, body, servedFactIds, replayVersions))
             const usage = late ? context.get("billing")?.usage() : await chargeAndReport(context, "answer", { retryKey })
             writer.final(usage === undefined ? body : { ...body, usage })
           } catch (error) {
@@ -907,7 +916,7 @@ export function registerDeveloperRetrievalRoutes(
     }
     let generated = false
     try {
-      const { response, servedFactIds } = await runDeveloperAnswer({
+      const { response, servedFactIds, replayVersions } = await runDeveloperAnswer({
         engine: scoped, auth, input, spaces, knobs, lease, signal, onGenerated: () => { generated = true },
       })
       const pending = await readPendingProcessing(scoped.db, auth, spaces)
@@ -922,7 +931,7 @@ export function registerDeveloperRetrievalRoutes(
       }
       context.set("billableRequest", "answer")
       // Stored before the charge: a failure storing it is a server error, and nothing is charged for it.
-      if (retryKey !== undefined) await storeAnswerReplay(scoped.db, auth, retryKey, body, replayRefs(spaces, body, servedFactIds))
+      if (retryKey !== undefined) await storeAnswerReplay(scoped.db, auth, retryKey, body, replayRefs(spaces, body, servedFactIds, replayVersions))
       const usage = await chargeAndReport(context, "answer", { retryKey })
       return context.json(usage === undefined ? body : { ...body, usage }, 200, asOfResponseHeaders(plan))
     } catch (error) {

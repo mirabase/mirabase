@@ -197,6 +197,8 @@ async function routeEvidence(options: {
       tableQuestion: input.question,
       clock: { now: retrievalReferenceTime(input), ...(input.timezone === undefined ? {} : { timeZone: input.timezone }) },
       memoryView: false,
+      // Context flags are not sent to the answer model. Do not supply a passage an accepted edit replaced.
+      excludePendingEdits: true,
       ...(spaceNames.size === 0 ? {} : { spaceNames }),
       defaultOff: ANSWER_DEFAULT_OFF,
       ...(asOf === undefined ? {} : { asOf: asOf.text }),
@@ -247,7 +249,12 @@ async function routeEvidence(options: {
  * The answer and the distilled facts it served: only the facts behind entries cited in the answer, none on abstain. The
  * route records served facts when dreaming is enabled; nothing is written here.
  */
-export type DeveloperAnswerRun = { readonly response: DeveloperAnswer; readonly servedFactIds: readonly string[] }
+export type DeveloperAnswerRun = {
+  readonly response: DeveloperAnswer
+  readonly servedFactIds: readonly string[]
+  /** Internal only. A passage may affect a current answer even if the model cites another one. */
+  readonly replayVersions?: readonly Pick<DeveloperAnswerEvidence, "entry_id" | "version_id">[]
+}
 
 export async function runDeveloperAnswer(options: {
   readonly engine: Engine
@@ -305,7 +312,13 @@ export async function runDeveloperAnswer(options: {
     if (response.status === "answered") {
       await hostedPorts()?.productEvents.answerSucceeded(engine, auth.tenant_id, { citations: response.citations.length, streamed: options.emit !== undefined })
     }
-    return { response, servedFactIds: response.status === "answered" ? routed.servedFactIds(response.citations) : [] }
+    return {
+      response,
+      servedFactIds: response.status === "answered" ? routed.servedFactIds(response.citations) : [],
+      ...(response.status === "answered" && plan === undefined ? {
+        replayVersions: routed.context.items.map(({ entry_id, version_id }) => ({ entry_id, version_id })),
+      } : {}),
+    }
   } catch (error) {
     await discardCloudRetrievalTrace(engine, traceId)
     log.info("developer_answer.failed", {

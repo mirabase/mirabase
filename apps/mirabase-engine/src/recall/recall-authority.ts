@@ -18,7 +18,7 @@ import { contextChunkSource, contextScopeSql, contextVersionSql, historicalConte
 import type { ContextSource } from "./context-pack.js"
 import { chunkPreviewSql, type PreviewLimit } from "./preview-limits.js"
 import { CONTEXT_NOTE_PREDICATE, contextNoteParentSql } from "./context-parent.js"
-import { replacedTextSql } from "../db/replaced-text-sql.js"
+import { pendingFileEditSql, replacedTextSql } from "../db/replaced-text-sql.js"
 
 type AuthoritativeChunk = Omit<ChunkHit, "score" | "projection" | "ftsMatch" | "ftsStrong" | "belowFloor" | "recent" | "sourceQuotes">
 
@@ -480,7 +480,8 @@ async function queryDurableChunks(
  */
 function notReplacedSql(selection: ContextReadSelection | undefined, params: unknown[]): string {
   if (selection?.asOf !== undefined || selection?.strictAsOf !== undefined) return "TRUE"
-  const current = `NOT ${replacedTextSql("en")}`
+  const edit = selection?.excludePendingEdits ? ` AND NOT ${pendingFileEditSql("en", "v")}` : ""
+  const current = `NOT ${replacedTextSql("en")}${edit}`
   if (selection?.pins === undefined) return current
   return `(${current} OR en.id = ANY($${params.push(selection.pins.map((pin) => pin.entry_id))}::text[]))`
 }

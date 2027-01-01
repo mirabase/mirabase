@@ -7,6 +7,8 @@ export type ContextReadSelection = {
   readonly includeKinds?: readonly ("passages" | "memory" | "agent_profile")[]
   /** Only the final authorization pass carries the full text; before reranking only chunks are read. */
   readonly includeSource?: true
+  /** Recheck the file head on every authorized read, including after answer generation. */
+  readonly excludePendingEdits?: true
   /**
    * References built in this request from authoritative history documents. Prefixes from external candidates are not
    * trusted.
