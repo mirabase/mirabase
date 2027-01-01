@@ -32,10 +32,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
-- TypeScript, Python and Go SDKs: `changes.list` and `changes.watch` take [`ops`](docs/sdks.md#watch-for-changes-to-shared-memories) (`Ops` in Go) to select content, memory and processing events on main.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.12.0`.
+- TypeScript, Python and Go SDKs: `changes.list` and `changes.watch` take [`ops`](docs/sdks.md#watch-for-changes-to-shared-memories) (`Ops` in Go) to select content, memory and processing events on main.
 
 ### Fixed
 
