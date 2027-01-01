@@ -159,6 +159,7 @@ describe("knowledge items in the context pack", () => {
     ["Archived plan", "last with progress and preface before adding a copy"],
     ["Approved plan", "first after shortening"], ["Archived plan", "first after shortening"],
     ["Approved plan", "first after shortening to one prompt"], ["Archived plan", "first after shortening to one prompt"],
+    ["Approved plan", "first before shortening"], ["Archived plan", "first before shortening"],
     ["Archived plan", "last with reflow"],
     ["Archived plan", "first with reflow"], ["Approved plan", "last with reflow"],
   ])("an approval follows its source when only the %s date changes (archive %s)", async (changed, order) => {
@@ -204,7 +205,11 @@ describe("knowledge items in the context pack", () => {
     }
     const path = "/decisions/release.md"
     // If the old file ends at the quote, a new archive can have the same suffix.
-    const original = wrap ? `# Approved plan ✅\n\n${old}`
+    // Shortening the background and dropping a footer breaks both edges at the
+    // cited range. The archive at the start is still an exact match.
+    const compact = order === "first before shortening"
+    const original = compact ? plan(old, old, 130) + "\n\nNotes."
+      : wrap ? `# Approved plan ✅\n\n${old}`
       : addCopy ? plan("Ship March 7.", old, shorter) : plan(old, old)
     const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf(citeArchive ? "# Archived" : "# Approved"))))
     const review = order.endsWith(" review")
@@ -263,7 +268,8 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const readDecision = review || preface || restore || addCopy || repeated || order === "on both sides" ? await decisionReader(at) : undefined
+    const checkPending = repeated || order === "on both sides" || reflow || compact
+    const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
     if (readDecision) expect(decision).toMatchObject([{ memory_id: expect.any(String), quote: old, status: review ? "candidate" : "confirmed" }])
@@ -312,7 +318,7 @@ describe("knowledge items in the context pack", () => {
     const updated = preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note)
     const edit = await client.write(path, order === "on both sides" ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated)
     // No processing job has run. Only the latest file text can distinguish these two edits.
-    if (readDecision && (repeated || order === "on both sides")) {
+    if (readDecision && checkPending) {
       const expected = cited === old ? [statement(old)] : []
       for (const q of [undefined, old]) {
         const query = q === undefined ? "" : "&q=" + encodeURIComponent(q)

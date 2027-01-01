@@ -478,9 +478,20 @@ const replacedLine = `EXISTS (
     AND cardinality(array_positions(string_to_array(before_copy || q || after_copy, chr(10)), marker)) = 1
 )`
 
+// With just one hit, the unchanged edge only needs to reach through that hit.
+// Editing the text between the copies can break the match at the cited range.
+const singleCopyOutsideRange = `(
+  starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
+              ${lineText("substr(doc.body, 1, l.pos + l.width)")})
+  OR starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
+                 reverse(${lineText("substr(doc.body, l.pos + 1)")}))
+  OR ${replacedLine}
+)`
+
 // A small text edit can already be read by path while the ledger still describes the
 // published version. Only rule out a verified window if every hit in that exact pending
 // version is outside it. Leave the ledger untouched for history, review and quick reverts.
+// As at publication, search one byte past the first hit to catch overlapping copies.
 // Match normalizeDocumentText on line endings, blank lines and outer ASCII whitespace.
 // Only convert bounded documents. Reuse the same bytes for the hash and the window.
 const displacedInBuffer = `EXISTS (
@@ -507,8 +518,11 @@ const displacedInBuffer = `EXISTS (
    WHERE fresh.tenant = p.tenant AND fresh.entry_id = p.entry_id
      AND fresh.version_id = current_entry.latest_version_id
      AND p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(d.content)
-     AND encode(sha256(prev.body), 'hex') = p.document_hash AND encode(sha256(cited.quote), 'hex') = p.quote_hash
-     AND l.pos >= 0 AND ${copiesOutsideRange}
+     AND CASE WHEN l.pos >= 0 AND encode(sha256(prev.body), 'hex') = p.document_hash
+               AND encode(sha256(cited.quote), 'hex') = p.quote_hash THEN
+           CASE WHEN position(l.quote IN substr(doc.body, l.pos + 2)) = 0
+                THEN ${singleCopyOutsideRange} ELSE ${copiesOutsideRange} END
+         ELSE FALSE END
 )`
 
 /** A cited occurrence was edited out, but a different copy could still match a text search. */
@@ -603,11 +617,7 @@ export async function reanchorEntryProvenance(
                    WHEN (position(l.quote IN substr(prev.body, 1, l.byte_start)) > 0
                       OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0)
                     AND (l.pos IS NULL OR CASE WHEN NOT hits.repeated THEN
-                      starts_with(${lineText("substr(prev.body, 1, l.byte_start)")},
-                                  ${lineText("substr(doc.body, 1, l.pos + l.width)")})
-                      OR starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
-                                     reverse(${lineText("substr(doc.body, l.pos + 1)")}))
-                      OR ${replacedLine}
+                      ${singleCopyOutsideRange}
                     ELSE ${copiesOutsideRange} END) THEN 'displaced'
                    -- A short file may end at the quote. A new copy at EOF can then match the
                    -- entire suffix even when the original file survives intact elsewhere.
