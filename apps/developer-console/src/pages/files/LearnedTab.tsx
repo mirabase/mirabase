@@ -29,10 +29,10 @@ export const openedOf = (fileId: string): readonly string[] => opened.get(fileId
 export type LearnedRef = Pick<OpenRef, "kind" | "id">
 
 /** How a memory's state is said on its row: only what differs from "in effect". */
-export function learnedState(memory: Pick<Memory, "status" | "valid_to">): "review" | "replaced" | "rejected" | undefined {
+export function learnedState(memory: Pick<Memory, "status" | "valid_to" | "replaced_by">): "review" | "replaced" | "rejected" | undefined {
   if (memory.status === "candidate") return "review"
   if (memory.status === "rejected") return "rejected"
-  return memory.status === "superseded" || isReplacedMemory(memory) ? "replaced" : undefined
+  return memory.status === "superseded" || memory.replaced_by !== undefined || isReplacedMemory(memory) ? "replaced" : undefined
 }
 
 export function LearnedTab({ api, entry, dossier, mapped, keep, noRead, onRows }: {

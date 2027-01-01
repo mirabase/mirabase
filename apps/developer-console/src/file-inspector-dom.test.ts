@@ -88,6 +88,11 @@ test("a Learned row is replaced at its end time, not before", async (t) => {
   const valid_to = "2026-12-22T10:00:00.001Z"
   assert.equal(learnedState({ status: "confirmed", valid_to }), undefined)
   assert.equal(learnedState({ status: "superseded", valid_to }), "replaced")
+  const replaced_by = { id: "next", text: "Ship March 6." }
+  assert.equal(learnedState({ status: "confirmed", valid_to, replaced_by }), "replaced")
+  assert.equal(learnedState({ status: "confirmed", replaced_by }), "replaced")
+  assert.equal(learnedState({ status: "candidate", valid_to, replaced_by }), "review")
+  assert.equal(learnedState({ status: "rejected", valid_to, replaced_by }), "rejected")
   t.mock.timers.tick(1)
   assert.equal(learnedState({ status: "confirmed", valid_to }), "replaced")
   assert.equal(learnedState({ status: "candidate", valid_to }), "review")
