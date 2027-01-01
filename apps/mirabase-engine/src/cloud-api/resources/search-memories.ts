@@ -8,6 +8,8 @@ import { DIRECTIVE_KIND } from "../../memory/directive-guard.js"
 import { currentValuesFirst, factsCarriedByChunks } from "../../recall/carried-facts.js"
 import type { RoutedMemory } from "../memory-view.js"
 
+export { statementKey }
+
 /**
  * `output: "memories"` on `POST /v2/retrieval/search`: the same retrieval, answered with memory statements instead
  * of passages, for callers that put results straight into a prompt and pay for every token.
@@ -71,7 +73,7 @@ export async function readEntryMemoryKinds(db: Queryable, tenantId: string, entr
 }
 
 /** The same sentence whatever its case, spacing or width, so one statement distilled from two Entries is listed once. */
-export function statementKey(text: string): string {
+function statementKey(text: string): string {
   return text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase()
 }
 

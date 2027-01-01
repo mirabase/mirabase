@@ -30,7 +30,7 @@ import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnother
 import { trashedAtSql } from "../paths/as-of.js"
 import { versionAtSql } from "../entries/as-of.js"
 import { asOfNotSupported, assertWithinMemoryHistory, type AsOf } from "./as-of/index.js"
-import { replacedTextSql } from "../db/replaced-text-sql.js"
+import { publishedSearchVersionSql, replacedTextSql } from "../db/replaced-text-sql.js"
 
 /**
  * Reads for `/v2/memories`: three sources in one shape, not a new table.
@@ -284,10 +284,23 @@ function entryBranch(params: unknown[], auth: AuthContext, input: {
     WHERE ${clauses.join(" AND ")}`
 }
 
-type Retrieval = "search" | "context"
+/**
+ * Only the published file can support current retrieval. A pending edit can invalidate the fact even
+ * while its previous passage is still searchable. One quote may supply the event and another its date.
+ * Require all quotes for this wording, ignoring retired quotes from earlier wordings. Only a fact with
+ * no source rows can rely on its extraction ledger.
+ */
+const FILE_SUPPORT_SQL = `(e.source_type <> 'file' OR (${publishedSearchVersionSql} AND (
+    SELECT CASE WHEN count(*) = 0 THEN ledger.version_id = e.current_version_id
+                ELSE bool_and(p.state = 'live' AND (p.version_id = e.current_version_id) IS TRUE)
+                     FILTER (WHERE p.state <> 'retired') END
+      FROM memory_provenance p
+     WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
+       AND p.entry_id = e.id AND p.origin = 'source'
+  ))) IS TRUE`
 
 type FactBranchInput = {
-  readonly retrieval?: Retrieval | undefined
+  readonly currentSupport?: boolean | undefined
   readonly memoryId?: string | undefined
   /** Fetches a batch of ids at once (the facts behind retrieval hits). */
   readonly memoryIds?: readonly string[]
@@ -345,30 +358,6 @@ function shiftedStatusSql(): string {
            `
 }
 
-/** A pending reprocess still serves the same content. A pending edit can invalidate both a fact and its fallback passage. */
-export const publishedSearchVersionSql = `(e.latest_version_id = e.current_version_id OR EXISTS (
-  SELECT 1 FROM reprocess_requests rr WHERE rr.tenant = e.tenant AND rr.entry_id = e.id
-    AND rr.source_version_id = e.current_version_id AND rr.target_version_id = e.latest_version_id
-))`
-
-/**
- * A reviewed fact can outlive its source. Search has no passage warning while an edit is pending.
- * A reprocess of the published version is not an edit. Context checks the cited published version.
- * One quote may supply the event and another its date. Require all quotes for this wording, ignoring
- * retired quotes from earlier wordings. Only a fact with no source rows can rely on its extraction ledger.
- */
-function fileSupportSql(retrieval: Retrieval): string {
-  const published = retrieval === "context" ? "" : `${publishedSearchVersionSql} AND `
-  return `(e.source_type <> 'file' OR (${published}(
-    SELECT CASE WHEN count(*) = 0 THEN ledger.version_id = e.current_version_id
-                ELSE bool_and(p.state = 'live' AND (p.version_id = e.current_version_id) IS TRUE)
-                     FILTER (WHERE p.state <> 'retired') END
-      FROM memory_provenance p
-     WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
-       AND p.entry_id = e.id AND p.origin = 'source'
-  ))) IS TRUE`
-}
-
 function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput): string {
   const scope = entryVisibility(params, auth)
   const { at } = input
@@ -403,7 +392,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
       "e.memory_exclude = FALSE",
     ]),
   ]
-  const support = input.retrieval === undefined ? "" : `, ${fileSupportSql(input.retrieval)} AS supported,
+  const support = input.currentSupport !== true ? "" : `, ${FILE_SUPPORT_SQL} AS supported,
       e.current_version_id AS source_version_id, f.custom_type, f.custom_attributes`
   const groupColumns = input.grouping === true ? `, ${entryCellSql("e")} AS cell, ${statementKeySql(statement)} AS statement_key` : ""
   // Before its closing a rejected fact was a candidate, a corrected candidate a candidate, a corrected fact confirmed.
@@ -421,7 +410,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
         FROM memory_provenance p
        WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
     ) AS closure ON TRUE${shifted ? transitionShiftSql(at) : ""}`
-  return `SELECT f.id, e.id AS entry_id, e.collection_id AS space_id, ${SCOPE_SQL} AS scope, f.kind,
+  return `SELECT f.id, e.id AS entry_id, e.collection_id AS space_id, ${SCOPE_SQL} AS scope, f.kind${support},
       CASE ${openAt}WHEN f.review_state = 'rejected' THEN 'rejected'
            WHEN f.review_state = '${CANDIDATE_REVIEW_STATE}' THEN 'candidate'
            WHEN f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' OR f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%' THEN 'superseded'
@@ -429,7 +418,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
            WHEN f.status = 'superseded' THEN 'superseded'
            ELSE 'confirmed' END AS status,
       ${statement} AS text, FALSE AS pinned, ${editSupersedesSql("f")} AS supersedes,
-      COALESCE(claim.valid_from, f.valid_from) AS valid_from, ${validTo}, f.created_at, f.created_at AS updated_at${groupColumns}${support}
+      COALESCE(claim.valid_from, f.valid_from) AS valid_from, ${validTo}, f.created_at, f.created_at AS updated_at${groupColumns}
     ${scope.from}
     JOIN facts f ON f.tenant = e.tenant AND f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%' AND split_part(f.id, ':', 2) = e.id
       ${input.memoryId === undefined ? "" : `AND f.id = $${params.push(input.memoryId)}`}
@@ -579,16 +568,16 @@ export async function readConfirmedFactMemories(
   const db = scopeEngine(engine, auth).db
   // A completed edit can reuse a fact id. Its new wording must not accompany the old hit or its timestamps.
   const check = asOf === undefined ? retrieval : undefined
-  const current = typeof check === "object" ? "search" : check
-  const rows = (await confirmedFactRows(db, auth, ids, asOf, current)).filter((row) => {
+  const currentSupport = check !== undefined
+  const rows = (await confirmedFactRows(db, auth, ids, asOf, currentSupport)).filter((row) => {
     if (row.supported === false) return false
     if (typeof check !== "object") return true
     return row.entry_id !== null && row.source_version_id != null && check.searchVersions.get(row.entry_id) === row.source_version_id
   })
-  const revised = await revisionsOf(db, auth, rows.map((row) => row.id), asOf, current)
+  const revised = await revisionsOf(db, auth, rows.map((row) => row.id), asOf, currentSupport)
   // Current retrieval reads the fields with the confirmed text. An id-only lookup after the revision
   // query could already see a replacement's attributes. Historical reads keep their unversioned fields.
-  const typed = current === undefined ? await readCustomFields(db, auth.tenant_id, rows.map((row) => row.id)) : undefined
+  const typed = !currentSupport ? await readCustomFields(db, auth.tenant_id, rows.map((row) => row.id)) : undefined
   return new Map(rows.map((row) => {
     const revision = revised.get(row.id)
     const validTo = row.valid_to ?? revision?.since
@@ -678,19 +667,19 @@ export async function readClosedMemoriesSince(db: Queryable, auth: AuthContext, 
 }
 
 async function confirmedFactRows(
-  db: Engine["db"], auth: AuthContext, ids: readonly string[], asOf?: AsOf, retrieval?: Retrieval,
+  db: Engine["db"], auth: AuthContext, ids: readonly string[], asOf?: AsOf, currentSupport = false,
 ): Promise<readonly OutputRow[]> {
-  return visibleFactRows(db, auth, ids, asOf, "status = 'confirmed'", retrieval)
+  return visibleFactRows(db, auth, ids, asOf, "status = 'confirmed'", currentSupport)
 }
 
 /** The facts of `ids` the caller can read (the list's visibility, at `asOf` when given) whose status passes `status`. */
 async function visibleFactRows(
-  db: Engine["db"], auth: AuthContext, ids: readonly string[], asOf: AsOf | undefined, status: string, retrieval?: Retrieval,
+  db: Engine["db"], auth: AuthContext, ids: readonly string[], asOf: AsOf | undefined, status: string, currentSupport = false,
 ): Promise<readonly OutputRow[]> {
   const params: unknown[] = []
   const at = memoryAsOf(params, asOf)
-  const branch = factBranch(params, auth, { memoryIds: ids, at, retrieval })
-  const columns = retrieval === undefined ? OUTPUT_COLUMNS : `${OUTPUT_COLUMNS}, supported, source_version_id, custom_type, custom_attributes`
+  const branch = factBranch(params, auth, { memoryIds: ids, at, currentSupport })
+  const columns = !currentSupport ? OUTPUT_COLUMNS : `${OUTPUT_COLUMNS}, supported, source_version_id, custom_type, custom_attributes`
   const ctes = asOfCtes(params, auth, at, { factIds: ids })
   return (await db.query<OutputRow>(
     `${ctes.length === 0 ? "" : `WITH ${ctes.join(",\n")} `}SELECT ${columns} FROM (${branch}) AS memory WHERE text IS NOT NULL AND ${status}`, params,
@@ -713,7 +702,7 @@ const REVISION_HOPS = 8
  * this is a single query.
  */
 export async function revisionsOf(
-  db: Engine["db"], auth: AuthContext, factIds: readonly string[], asOf?: AsOf, retrieval?: Retrieval,
+  db: Engine["db"], auth: AuthContext, factIds: readonly string[], asOf?: AsOf, currentSupport = false,
 ): Promise<ReadonlyMap<string, Revision>> {
   const next = new Map<string, Revision>()
   let frontier = factIds
@@ -723,7 +712,7 @@ export async function revisionsOf(
     const edges = (await attributeSuccessorsOf(db, auth.tenant_id, frontier))
       .filter((edge) => asOf === undefined || new Date(edge.since).getTime() <= asOf.at.getTime())
     if (edges.length === 0) break
-    const readable = new Map((await confirmedFactRows(db, auth, [...new Set(edges.map((edge) => edge.successorFactId))], asOf, retrieval)).map((row) => [row.id, row]))
+    const readable = new Map((await confirmedFactRows(db, auth, [...new Set(edges.map((edge) => edge.successorFactId))], asOf, currentSupport)).map((row) => [row.id, row]))
     const reached = new Set<string>()
     for (const edge of edges) {
       const current = readable.get(edge.successorFactId)
@@ -1296,7 +1285,7 @@ export function visibleFactRowsSql(params: unknown[], auth: AuthContext, input: 
   /** A corroborating file has no passage on which to flag a pending change. Use the current search check. */
   readonly currentSupport?: boolean
 }): string {
-  const branch = factBranch(params, auth, { ...input, grouping: true, retrieval: input.currentSupport ? "search" : undefined })
+  const branch = factBranch(params, auth, { ...input, grouping: true })
   return `SELECT ${OUTPUT_COLUMNS}, cell, statement_key FROM (${branch}) AS memory WHERE text IS NOT NULL${input.currentSupport ? " AND supported" : ""}`
 }
 

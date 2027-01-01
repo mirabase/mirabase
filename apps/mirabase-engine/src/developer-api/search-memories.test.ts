@@ -176,14 +176,19 @@ describe("memory statements instead of passages", () => {
     )).rows[0]?.at
     expect(point).toBeDefined()
 
-    // Leave the edit in the queue. An explicit review read still returns the approved record.
-    await files.write(path, "The product launch is on April 8.")
+    // Exceed the fresh text buffer so the old indexed passage is still served during the edit.
+    await files.write(path, "The product launch is on April 8.\n" + "Background.\n".repeat(6_000))
+    const pending = await search(at, { query: request.query })
+    const passage = pending.data.find(item => item.entry_id === before.entry.id)
+    expect(passage).toMatchObject({ version_id: before.version_id, text: expect.stringContaining("March 3") })
+    expect(passage).not.toHaveProperty("memory")
     expect(await (await send(at, "GET", route)).json()).toMatchObject({ status: "confirmed" })
     expect.soft((await search(at, request)).memories).toEqual([])
     expect((await search(at, { ...request, as_of: point })).memories?.map(item => item.id)).toEqual([memory.id])
 
     // A further edit can restore the reviewed wording before either version has been re-extracted.
     const restored = await files.write(path, "Plan. The product launch is on March 3.")
+    expect((await search(at, request)).memories).toEqual([])
     await publishOnly(at, before.entry.id, restored.version_id)
     expect((await search(at, request)).memories?.map(item => item.id)).toEqual([memory.id])
     await processUntilIdle(at.fixture.engine)
@@ -239,6 +244,14 @@ describe("memory statements instead of passages", () => {
     if (!memory) throw new Error("missing launch memory")
     expect(before.attached).toContain(statement)
     expect(before.prompt).toContain(statement)
+
+    // An indexed passage may still be served before publication. Its two source sentences
+    // never contain the combined memory verbatim, so the prompt distinguishes them.
+    await files.write(path, [scheduled, nextDate, venue, "Background.\n".repeat(6_000)].join("\n"))
+    const pending = await read()
+    expect(pending.memories.map(item => item.text)).not.toContain(statement)
+    expect(pending.attached).not.toContain(statement)
+    expect(pending.prompt).not.toContain(statement)
 
     // Publish the file but leave the next distillation queued. One quote survives, the other supplied the date.
     const next = await files.write(path, [scheduled, nextDate, venue].join("\n"))

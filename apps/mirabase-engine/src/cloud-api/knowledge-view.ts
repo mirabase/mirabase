@@ -5,7 +5,7 @@ import type { Queryable } from "@mirabase/database"
 import type { AuthContext } from "../access/auth/index.js"
 import { scopeEngine } from "../access/tenant-scope.js"
 import { knowledgeTopicsEnabled } from "../developer-api/knowledge-topics-config.js"
-import { replacedTextSql } from "../db/replaced-text-sql.js"
+import { publishedSearchVersionSql, replacedTextSql } from "../db/replaced-text-sql.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { entryVisibility } from "../entries/entry-store.js"
@@ -22,7 +22,7 @@ import { SYSTEM_ROOT_KEY } from "../paths/normalize.js"
 import { distillAvailability, seesDeploymentState, type DistillAvailability } from "./memory-processing.js"
 import { directiveMode } from "../memory/capability-switches.js"
 import { maskAroundQuote, readDirectivesInSpaces, wholeSentences, type Directive } from "../recall/directive-masking.js"
-import { publishedSearchVersionSql, visibleFactRowsSql, type VisibleFactRow } from "./memory-view.js"
+import { visibleFactRowsSql, type VisibleFactRow } from "./memory-view.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
 import { captureMediaTypeSql } from "../entries/original-size.js"
 
@@ -238,16 +238,28 @@ type FactGroupRow = {
  * same cell is one group, represented by its smallest visible id, with the visible members' entries. Semantic
  * search also requires current support before choosing that id or counting any of the members.
  */
-async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string, filter: { readonly q?: string; readonly currentSupport?: boolean }): Promise<readonly FactGroupRow[]> {
+function groupSelection(auth: AuthContext, spaceId: string, currentSupport: boolean) {
+  if (currentSupport) {
+    // A candidate cannot corroborate a confirmed search result.
+    const params: unknown[] = []
+    const visible = visibleFactRowsSql(params, auth, { spaceId, currentSupport })
+    return { params, visible, clauses: ["vis.status = 'confirmed'"] }
+  }
   const params: unknown[] = []
-  const visible = visibleFactRowsSql(params, auth, { spaceId, currentSupport: filter.currentSupport === true })
-  // Semantic hits come from confirmed memories. A matching candidate is neither their source nor corroboration.
-  const statuses = filter.currentSupport ? ["confirmed"] : [...FACT_STATUSES]
+  const visible = visibleFactRowsSql(params, auth, { spaceId })
   const clauses = [
-    "vis.cell = 'project'", `vis.status = ANY($${params.push(statuses)}::text[])`,
-    `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
-    ...(filter.q === undefined ? [] : [`strpos(lower(vis.text), lower($${params.push(filter.q)})) > 0`]),
+    `vis.status = ANY($${params.push([...FACT_STATUSES])}::text[])`,
   ]
+  return { params, visible, clauses }
+}
+
+async function readFactGroups(engine: Engine, auth: AuthContext, spaceId: string, filter: { readonly q?: string; readonly currentSupport?: boolean }): Promise<readonly FactGroupRow[]> {
+  const { params, visible, clauses } = groupSelection(auth, spaceId, filter.currentSupport === true)
+  clauses.push(
+    "vis.cell = 'project'",
+    `${documentSourceSql(params, auth, "vis.entry_id")} = ANY($${params.push([...DOCUMENT_SOURCE_TYPES])}::text[])`,
+  )
+  if (filter.q !== undefined) clauses.push(`strpos(lower(vis.text), lower($${params.push(filter.q)})) > 0`)
   return boundedQuery<FactGroupRow>(engine, auth,
     `/* knowledge-facts */ WITH vis AS MATERIALIZED (${visible})
      SELECT vis.statement_key, min(vis.id) AS id,
