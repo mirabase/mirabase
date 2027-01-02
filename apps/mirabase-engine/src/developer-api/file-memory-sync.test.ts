@@ -437,6 +437,50 @@ describe("file → memory sync matrix", () => {
   }, 120_000)
 })
 
+test.each([
+  { action: "undo", day: "Monday" }, { action: "undo", day: "Friday" },
+  { action: "restore", day: "Monday" }, { action: "restore", day: "Friday" },
+])("$action checks the old quote after the file publishes a $day launch", async ({ action, day }) => {
+  const o = await open({ ...ENV, MIRABASE_MEMORY_EVIDENCE: "on", MIRABASE_KNOWLEDGE_MAP: "on" })
+  const path = "/launch.md"
+  const quote = "The release is on Friday."
+  const { entry } = await sync(o, path, quote)
+  const fact = (await memories(o)).find((memory) => memory.entry_id === entry && memory.text === quote)
+  if (fact === undefined) throw new Error("missing launch memory")
+  const route = `/v2/knowledge/items/${encodeURIComponent(`fact:${fact.id}`)}?view=evidence`
+  const evidence = async () => ((await ok(o, "GET", route))["evidence"] as Json[])[0]
+  expect(await evidence()).toMatchObject({ quote, stale: false, char_start: 0 })
+  const memory = `/v2/memories/${encodeURIComponent(fact.id)}`
+  const hide = async () => {
+    if (action === "restore") {
+      expect(await ok(o, "DELETE", memory + "?mode=forget")).toMatchObject({ restorable: true })
+      expect((await call(o, "GET", memory)).status).toBe(404)
+      return memory + "/restore"
+    }
+    const replacement = await ok(o, "POST", memory + "/correct", { text: "The release is on Tuesday." })
+    return `/v2/memories/${encodeURIComponent(String(replacement["id"]))}/undo`
+  }
+  const bringBack = await hide()
+
+  // Publication skips retired rows. Bring the fact back before extraction catches up.
+  const { version } = await write(o, path, `# Launch 📆\n\nThe release is on ${day}.`)
+  const published = async () => (await o.fixture.admin.query("SELECT 1 FROM entries WHERE id = $1 AND current_version_id = $2", [entry, version])).rows.length === 1
+  for (let step = 0; step < 30 && !await published(); step++) expect(await processOneJob(o.fixture.engine)).toBe(true)
+  expect(await published()).toBe(true)
+  if (action === "restore") expect((await call(o, "GET", memory)).status).toBe(404)
+  await ok(o, "POST", bringBack)
+  const restored = await evidence()
+  if (day === "Monday") {
+    expect(restored).toMatchObject({ entry_id: entry, quote, stale: true })
+    expect(restored).not.toHaveProperty("char_start")
+    // Repeating the operation must not bring an already stale quote back to life.
+    await ok(o, "POST", await hide())
+    expect(await evidence()).toMatchObject({ entry_id: entry, quote, stale: true })
+  } else {
+    expect(restored).toMatchObject({ version_id: version, quote, stale: false, char_start: [..."# Launch 📆\n\n"].length })
+  }
+}, 120_000)
+
 // replaced (`withRevisions` in `memory-view.ts`). Only with evidence-based memory on, as every `replaced_by`.
 describe("replaced_by on a fact an edit of its file superseded", () => {
   const EVIDENCE = { ...ENV, MIRABASE_MEMORY_EVIDENCE: "on" }
