@@ -540,6 +540,27 @@ describe("authorization", () => {
 })
 
 describe("GET", () => {
+  test("a mistaken content suffix points to the file read route without echoing the request", async () => {
+    const path = "/handoff/release.md"
+    const written = await files.write(path, "Ship March 6.")
+    const get = (suffix: string) => app.request(FILES + suffix, { headers: keyHeaders(admin.token) })
+    const query = `?path=${encodeURIComponent(path)}`
+    const error = await expectError(await get("/content" + query), 404, "not_found")
+    expect(error).toMatchObject({ remediation: { action: "check_identifier" } })
+    expect(error["message"]).toContain("GET /v2/spaces/{space_id}/files?path=/path/to/file")
+    expect(error["message"]).not.toContain(TREE_SPACE)
+    expect(error["message"]).not.toContain("release.md")
+
+    const file = await get(query)
+    expect(file.status).toBe(200)
+    expect(file.headers.get("etag")).toBe(`"${written.version_id}"`)
+    expect(await file.text()).toBe("Ship March 6.")
+    const missing = await expectError(await get("?path=/missing.md"), 404, "not_found", "path")
+    expect(missing["message"]).not.toContain("GET /v2/spaces")
+    const other = await expectError(await get("/other" + query), 404, "not_found")
+    expect(other["message"]).toBe("route not found")
+  })
+
   test("meta returns the entry with the same headers as raw", async () => {
     const write = await files.write("/a.md", "hello")
     const response = await files.get("/a.md", "&view=meta")
