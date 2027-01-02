@@ -194,7 +194,8 @@ function sameMultiset(left: readonly string[], right: readonly string[]): boolea
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
-const NEGATION = /[不没未无别禁非勿否]|停用|取消|关闭|废止|废弃|\b(?:not|no|never|cannot|without|none|neither|nor|unable|forbid(?:den)?|prohibit(?:ed)?|disabled?)\b|n't\b/iu
+const NEGATION =
+  /[不没未无别禁非勿否]|停用|取消|关闭|废止|废弃|\b(?:not|no|never|cannot|without|none|neither|nor|unable|forbid(?:den)?|prohibit(?:ed)?|disabled?)\b|n't\b|(?<![\p{L}\p{N}\p{M}_])(?:не|нет|ни|никогда|нельзя|без|никто|ничто|никого|ничего|невозможн(?:о|ен|а|ы)|запрет|(?:запрещ|отмен|отключ)[её]н(?:[аоы]|н(?:ый|ая|ое|ые))?|запреща(?:ть|ет|ют|ется)|(?:запрет|отмен|отключ)и(?:ть|л[аои]?))(?![\p{L}\p{N}\p{M}_])/iu
 
 /**
  * Condition qualifiers (closed set). Two statements about the same entity under different conditions, such as test and
@@ -215,7 +216,7 @@ function conditionsDiffer(left: string, right: string): boolean {
 }
 
 function negated(statement: string): boolean {
-  return NEGATION.test(statement)
+  return NEGATION.test(statement.normalize("NFKC"))
 }
 
 /**
