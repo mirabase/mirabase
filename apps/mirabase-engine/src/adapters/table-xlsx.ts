@@ -5,6 +5,9 @@ import { readArchiveParts } from "./office.js"
 import { childNamed, childrenNamed, elementsNamed, parseIntakeXml, type IntakeXmlDocument } from "./intake-xml.js"
 import { BUILTIN_NUMBER_FORMATS, formatTableNumber } from "./table-number-format.js"
 
+/** Tabs without cells of a table: a chart moved to its own sheet, and the dialog and macro sheets of Excel 4 and 5. */
+const NON_WORKSHEET_TYPE = /\/(?:chartsheet|dialogsheet|xlMacrosheet|xlIntlMacrosheet)$/u
+
 export function xlsxTables(bytes: Uint8Array): { grids: TableGrid[]; sheets: TableSheet[]; truncated: boolean; truncatedAtSheet?: number } {
   const parts = readArchiveParts(bytes, (name) => /^xl\/(?:workbook.xml|_rels\/workbook.xml.rels|sharedStrings.xml|styles.xml|worksheets\/[^/]+\.xml)$/u.test(name))
   const xml = (name: string): IntakeXmlDocument => parseIntakeXml(new TextDecoder().decode(parts.get(name) ?? Buffer.from("<empty/>")))
@@ -17,13 +20,16 @@ export function xlsxTables(bytes: Uint8Array): { grids: TableGrid[]; sheets: Tab
   const cellXfs = elementsNamed(styles, "cellXfs")[0]
   const styleFormats = cellXfs === undefined ? [] : childrenNamed(cellXfs, "xf").map((xf) => formats.get(Number(xf.getAttribute("numFmtId"))) ?? "General")
   const rels = new Map<string, string>()
+  const nonWorksheets = new Set<string>()
   for (const rel of elementsNamed(xml("xl/_rels/workbook.xml.rels"), "Relationship")) {
     if (rel.getAttribute("TargetMode") === "External") continue
+    if (NON_WORKSHEET_TYPE.test(rel.getAttribute("Type") ?? "")) nonWorksheets.add(rel.getAttribute("Id") ?? "")
     const target = rel.getAttribute("Target") ?? ""
     const path = posix.normalize(target.startsWith("/") ? target.slice(1) : `xl/${target}`)
     if (path.startsWith("xl/worksheets/")) rels.set(rel.getAttribute("Id") ?? "", path)
   }
-  const declared = elementsNamed(workbook, "sheet").map((sheet) => ({ name: sheet.getAttribute("name") ?? "", path: rels.get(sheet.getAttribute("r:id") ?? ""), hidden: ["hidden", "veryHidden"].includes(sheet.getAttribute("state") ?? "") }))
+  // Skipped before the sheets are numbered: `index` is also the position in `grids`.
+  const declared = elementsNamed(workbook, "sheet").filter((sheet) => !nonWorksheets.has(sheet.getAttribute("r:id") ?? "")).map((sheet) => ({ name: sheet.getAttribute("name") ?? "", path: rels.get(sheet.getAttribute("r:id") ?? ""), hidden: ["hidden", "veryHidden"].includes(sheet.getAttribute("state") ?? "") }))
   // Damaged/missing workbook metadata cannot assign a real name to an orphan worksheet.
   const used = new Set(declared.map((sheet) => sheet.path))
   for (const path of [...parts.keys()].filter((name) => name.startsWith("xl/worksheets/") && !used.has(name)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) declared.push({ name: /sheet(\d+)\.xml/u.exec(path)?.[1] ?? String(declared.length + 1), path, hidden: false })
