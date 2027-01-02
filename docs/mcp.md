@@ -706,6 +706,48 @@ Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/
 
 **ChatGPT.** It connects with OAuth sign-in or with no authentication, and cannot send an API key. To use Mirabase Cloud, open [chatgpt.com/plugins](https://chatgpt.com/plugins), select the plus button, then "Add custom MCP server". Enter the name `Mirabase`, enter `https://api.mirabase.io/mcp` under Connection and choose OAuth. Select "I understand and want to continue", then "Create as a plugin", and approve the connection in the Mirabase console. Then install the plugin, start a new conversation, type `@` and choose Mirabase. On Business, Enterprise and Edu an admin decides who may add a server. ChatGPT cannot connect to a self-hosted engine, which accepts API keys only; there, use the REST API, an SDK, or a client that sends request headers.
 
+#### Share a release decision between ChatGPT, Claude Code and Codex
+
+Use a new Space on Mirabase Cloud. Follow the ChatGPT OAuth steps above with `https://api.mirabase.io/mcp/lean` as the server address. Check that the approval screen shows the lean tool set. ChatGPT needs structured tool results to check the Space and file receipts. If ChatGPT does not offer `mira_list_spaces`, stop and check the [sign-in address](#sign-in-on-mirabase-cloud) before sharing the decision.
+
+In the project, connect the coding clients to the full tools with these commands.
+
+```sh
+claude mcp add --transport http mirabase https://api.mirabase.io/mcp/full
+codex mcp add mirabase --url https://api.mirabase.io/mcp/full
+```
+
+In Claude Code choose Authenticate under `/mcp`. In Codex follow the sign-in prompt. On each [approval](#sign-in-on-mirabase-cloud), check the account and grant read and write access to just that Space. A teammate should use their own account. Apps approved with the same account act as the same person. Verify the grants on the console's **Agents** page. Use the Space ID for `SPACE_ID` below.
+
+- In ChatGPT, call `mira_list_spaces` with `{}`. Expect that Space alone, `truncated: false`, `mira_save` in its `writable_tools` and no `writes_blocked`. The lean tools have no identity lookup.
+- In each coding client, call `mira.whoami`. Check the `principal` and look for both `knowledge:read` and `knowledge:write` in `effective_capabilities`. If `key.allowed_space_ids` is present, expect only `SPACE_ID`. Check access at the release path in step 3. A client restricted to `/decisions` can get a 404 when it lists the Space root.
+
+Stop if a check fails. Keep transcripts and credentials private. Only save text you approve. The steps below assume direct writes. If a write returns a proposal (`saved_as: "proposal"` or `applied: false`), report it as pending. A successful `mira_save` proposal returns a `proposal_id` without a published `version_id`. Never use a proposed version as proof of progress.
+
+For a direct write or edit with the full tools, check that `entry.latest_version_id` matches the receipt's `version_id`. You can read that version right away. While indexing catches up, `entry.current_version_id` can still name the earlier version and `status.is_current` can be false. Read the file by path and verify its version before reporting the decision. If the version differs, review the newer text before editing again.
+
+While a proposal is open, both clients read the latest published version. For example, if an agent proposes Monday against Friday and another editor publishes Tuesday, both readers see Tuesday. Trying to approve Monday returns `409 proposal_conflict` and leaves the proposal open. The default proposal diff compares Friday with Monday.
+
+Ask a [reviewer](access-and-reviews.md#reviews) to run `mira.proposals` on the full connection with `action: "diff"`, the `proposal_id` and `against: "latest"`. Check that `from_version_id` matches the published version you just read. The diff should show Tuesday changing to Monday. If the version moved again, reread the file and compare again. Reject the outdated proposal. If the change is still needed, get the user’s approval and submit a new proposal against the current version. Approval creates a new version. Use the review receipt's `approved_version_id` to verify it. After approval, rejection or withdrawal, reread the published file before the next edit.
+
+1. **Reserve the path once.** In Claude Code call `mira.files.write` with `space_id: "SPACE_ID"`, `path: "/decisions/release.md"`, `content: "Pending approval."` and `create_only: true`. If the file exists, stop and inspect it. Keep the receipt's `entry.id` and `version_id` for the next steps.
+2. **Save the decision in ChatGPT.** Call `mira_read` with `space: "SPACE_ID"` and `ref: "/decisions/release.md"`. Check the path, the reserved version and the complete text “Pending approval.” Pass that `version_id` as `if_match` to `mira_save` with the same Space, `kind: "file"` and `path: "/decisions/release.md"`. Set `content` to `"## Archive\nThe release is on Friday.\n\n## Approved\nThe release is on Friday.\nChecks pending."`. Check that `entry_id` matches the reservation and `previous_version_id` matches the version you read. Share the new `version_id` with both editors.
+3. **Read independently in each coding client.** Call `mira.files.read` with the same Space ID and path. Verify the `entry_id`, the expected version and the complete text. Read again with `view: "meta"`. Check `id`, `space_id` and `file.path`. Expect `file.etag` to be the same version ID in double quotes. Call `mira.files.list` with `space_id: "SPACE_ID"`, `path: "/decisions/release.md"` and `limit: 1`. Expect one file with the same path, `entry_id`, `version_id` and ETag. If any check fails, withhold the date and progress. Otherwise quote the sentence under `## Approved` with the path and `version_id`. Report progress separately. For an approved edit, pass that client's own ETag as `if_match` to `mira.files.edit`.
+4. **Try two editors.** Once both clients have read Friday, approve an edit in Claude Code with `edits: [{"old_text":"## Approved\nThe release is on Friday.","new_text":"## Approved\nThe release is on Monday."}]`. An edit from Codex using its Friday ETag must fail with `412 precondition_failed` even if it only changes the progress line. Repeat step 3 in Codex using the version from Claude Code's edit. Review Monday and approve changing “Checks pending.” to “Checks passed.” Check that each edit receipt names the same entry and its `previous_version_id` matches the reviewed version.
+5. **Return to ChatGPT.** Ask Mirabase to call `mira_read` again with `space: "SPACE_ID"` and `ref: "/decisions/release.md"`. Check the path, `version_id` and complete text. If the version still matches the Codex receipt, expect “The release is on Monday.” under `## Approved` and “Checks passed.” Cite the path and version with the decision.
+
+If another editor rescheduled the release before you returned, the receipt only proves what Codex wrote. A path read omits the entry ID. Call `mira_read` with `ref: "mirabase://entries/ENTRY_ID?version=VERSION_ID"` using the **reserved entry ID** and the **version just read at the path**. Even an identical copy at that path has its own identity. Check the returned IDs and complete text, then read the path again to check the version has stayed the same. If any check fails, withhold both the date and progress. Otherwise review the new decision and report only what that version supports.
+
+Keep the heading in the edit. The Friday sentence alone matches twice at first (`422 edit_ambiguous`). After the change it matches exactly once, in the archive. Retrying the old approved block against the latest version returns `422 edit_no_match`. On either error, stop and review the file. Never drop the heading or use `replace_all` to resolve the conflict.
+
+Ask for a fresh read each time. If the text is truncated, the version is missing or the approved section is unclear, report that you cannot verify the date. Memory extraction runs separately. A `confirmed` memory can still name Friday. An idle chat receives no push updates.
+
+On `412 precondition_failed`, read the path again. The error may include `current_version_id` in `_meta["dev.mirabase/error"]`. A save to a path left empty by a move has no such ID. If a copy replaced the original, the ID belongs to the copy. Stop if the file is missing or its entry differs from the reservation. Otherwise review the current text before trying the edit again with the version you just read.
+
+A citation or an ETag identifies a version but grants no access. After an editor loses Space membership, reads of current and past versions return `404`. Edits also return `404` with a current or stale ETag. If the file is unavailable, stop and report that you cannot verify the date.
+
+The [integration test](../apps/mirabase-engine/src/developer-api/mcp-space-routing.test.ts) exercises these calls on a local engine with separate scoped keys. It checks that the archive stays intact, rejects stale writes and covers loss of membership, nonmember access and a private file at the same path. It does not exercise hosted sign-in or the apps themselves.
+
 ### All clients on this machine
 
 The installer finds the clients installed on the machine and adds a `mirabase` entry to each one's own config file. With Node.js 22 or newer, `npx` fetches it from npm:
