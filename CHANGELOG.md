@@ -101,7 +101,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
   When an approved date changes and the text between sections shrinks, several archived copies
   of the old date no longer keep the approval current if the unchanged edges account for every copy.
-  A unique line introducing the quote can keep a valid approval in place when the last archive is removed.
+  A unique line introducing the quote can keep a valid approval in place when only that section remains.
+  If a preface and footer are added during a date change, the check also handles multiple copies
+  inside one unchanged block when the text separating it from the approval is unique.
   If the old file appears exactly once between a new preface and footer, citations follow it even
   when the footer repeats the last sentence.
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,

@@ -145,9 +145,14 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "last with two archived copies and less text"], ["Archived plan", "last with two archived copies and less text"],
     ["Approved plan", "on both sides and less text"], ["Archived plan", "on both sides and less text"],
     ["Approved plan", "on both sides before removing the last archive"],
+    ["Approved plan", "first before moving the archive"],
+    ["Approved plan", "first with two archived copies before trimming to one section"],
+    ["Archived plan", "last before trimming to one section"], ["Approved plan", "first before trimming to one section"],
     ["Approved plan", "first with intervening edit"],
     ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
     ["Approved plan", "first with preface and footer revert"], ["Archived plan", "first with preface and footer revert"],
+    ["Approved plan", "first with two archived copies and simultaneous edits"], ["Archived plan", "first with two archived copies and simultaneous edits"],
+    ["Approved plan", "last with two archived copies and simultaneous edits"], ["Archived plan", "last with two archived copies and simultaneous edits"],
     ["Approved plan", "first with simultaneous edits"], ["Archived plan", "first with simultaneous edits"],
     ["Approved plan", "last with simultaneous edits"], ["Archived plan", "last with simultaneous edits"],
     ["Approved plan", "first with both edges added"], ["Archived plan", "first with both edges added"],
@@ -206,7 +211,9 @@ describe("knowledge items in the context pack", () => {
     const repeated = order.includes("two archived copies")
     const bothSides = order.startsWith("on both sides")
     const plan = (archive: string, release: string, lines = 118, withLast = bothSides) => {
-      const background = Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
+      // The separator after the approval can begin with a repeated line.
+      const notes = repeated && order.endsWith("simultaneous edits") ? "Notes.\nNotes.\n" : ""
+      const background = notes + Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
       const a = `# Archived plan 📝\n\n${archive}` + (repeated ? `\n\nPrevious release: ${archive}` : "")
       const b = `# Approved plan ✅\n\n${release}` + (shorten ? "\n\nRelease owner signs off." : "")
       // The last archive stays untouched even when the first one changes.
@@ -284,7 +291,9 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const checkPending = appended || simultaneous || repeated || bothSides || reflow || compact
+    const trim = order.endsWith("trimming to one section")
+    const moveArchive = order.endsWith("moving the archive")
+    const checkPending = trim || moveArchive || appended || simultaneous || repeated || bothSides || reflow || compact
     const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
@@ -318,18 +327,40 @@ describe("knowledge items in the context pack", () => {
       await confirm()
       expect(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
     }
-    if (readDecision && order.endsWith("removing the last archive")) {
-      // Remove the trailing archive and shorten the first gap. The last match is now the approval.
-      const kept = plan(old, old, 110, false)
+    if (readDecision && trim) {
+      // The first section survives intact. The suffix from the other match is just the quote.
+      const kept = original.split("\n\nBackground")[0]!
+      const saved = await client.write(path, kept)
+      const expected = cited === old ? [{ memory_id: decision[0]!.memory_id, quote: old, status: "confirmed" }] : []
+      for (const phase of ["pending", "published"]) {
+        if (phase === "published") await publish()
+        for (const q of [undefined, old]) {
+          const query = q === undefined ? "" : "&q=" + encodeURIComponent(q)
+          const list = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}${query}`))
+          expect.soft(list.data.map((row) => row.text), phase).toEqual(cited === old ? [statement(old)] : [])
+          expect.soft(await readDecision(q), phase).toMatchObject(expected)
+        }
+      }
+      expect.soft(await location()).toMatchObject([cited === old
+        ? { state: "live", version_id: saved.version_id, byte_start: start, span_method: "window" }
+        : { state: "stale", version_id: saved.previous_version_id, byte_start: start, span_method: "window" }])
+      expect(extractions).toBe(calls)
+      return
+    }
+    if (readDecision && (moveArchive || order.endsWith("removing the last archive"))) {
+      // Removing the footer makes the approval the last match. Moving the archive
+      // to a new footer makes it the first. Reschedule without another extraction.
+      const next = (date: string) => moveArchive ? plan("Ship March 7.", date, 118, true) : plan(old, date, 110, false)
+      const kept = next(old)
       const saved = await client.write(path, kept)
       expect.soft(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
       await publish()
       expect.soft(await readDecision()).toMatchObject([{ quote: old, status: "confirmed" }])
       expect.soft(await location()).toMatchObject([{
         state: "live", version_id: saved.version_id, span_method: "window",
-        byte_start: Buffer.byteLength(kept.slice(0, kept.lastIndexOf(old))),
+        byte_start: Buffer.byteLength(kept.slice(0, kept.indexOf(old, kept.indexOf("# Approved")))),
       }])
-      await client.write(path, plan(old, approved, 110, false))
+      await client.write(path, next(approved))
       expect.soft(await readDecision(old)).toEqual([])
       await publish()
       expect.soft(await readDecision()).toEqual([])

@@ -455,9 +455,12 @@ const retainedPassage = `(
 // A missing hit gives a NULL boundary, so only the other edge can prove displacement.
 // Exclude both edges only when they do not overlap. Keep width - 1 bytes on
 // each boundary so a quote spanning a deletion still counts as a possible hit.
-const copiesOutsideRange = (retained: string): string => `EXISTS (
+// If a cut leaves just an earlier section, stop at the new EOF. Only use
+// the shorter bound when that entire file occurs once in the old text.
+const copiesOutsideRange = `EXISTS (
   SELECT 1 FROM (
-    SELECT l.byte_start AS prefix_end, substr(prev.body, l.byte_end + 1) AS suffix
+    SELECT least(l.byte_start, octet_length(doc.body)) AS prefix_end, substr(prev.body, l.byte_end + 1) AS suffix
+     WHERE l.byte_start <= octet_length(doc.body) OR position(doc.body IN substr(prev.body, 2)) = 0
     UNION ALL
     SELECT octet_length(substr(lead_text, NULLIF(strpos(lead_text, reverse(convert_from(l.quote, 'UTF8'))), 0))),
            substr(tail_bytes, NULLIF(position(l.quote IN tail_bytes), 0))
@@ -467,7 +470,6 @@ const copiesOutsideRange = (retained: string): string => `EXISTS (
         OFFSET 0
       ) parts
      WHERE substr(doc.body, 1, l.byte_end) <> substr(prev.body, 1, l.byte_end)
-       AND ${retained} IS NULL
        AND substr(doc.body, octet_length(doc.body) - prev.tail + 1) <> substr(prev.body, l.byte_start + 1)
     OFFSET 0
   ) bounds
@@ -504,8 +506,11 @@ const matchesWrittenSource = `EXISTS (
 // end for a single replaced line at the cited position followed by the same unique separator line.
 // Don't infer displacement from the distance between two matches or from the wording of a heading.
 // Both file edges may have moved. The entire side beyond the cited line, including
-// the unique separator and the only surviving copy, must still match on line boundaries.
-const replacedLine = `EXISTS (
+// the gap up to the nearest other hit, must match on line boundaries. The
+// first label can repeat, so check that the whole gap is unique in each file.
+// A single-line quote cannot straddle the block boundaries. Reject a match
+// if the text on either side of the block contains another copy.
+const replacedLine = (repeated: string): string => `EXISTS (
   SELECT 1 FROM (
     SELECT ${lineText("substr(prev.body, 1, l.byte_start)")} AS lead,
            ${lineText("substr(prev.body, l.byte_end + 1)")} AS tail,
@@ -519,18 +524,28 @@ const replacedLine = `EXISTS (
   ) dir(prefix, suffix, before_copy, after_copy, q)
   CROSS JOIN LATERAL (
     SELECT split_part(ltrim(suffix, chr(10)), chr(10), 1) AS marker,
-           substr(before_copy, length(prefix) + 1) AS edit
+           substr(before_copy, length(prefix) + 1) AS edit,
+           split_part(suffix, q, 1) AS gap
   ) lines
+  CROSS JOIN LATERAL (SELECT before_copy || q || after_copy AS body) current_text
+  CROSS JOIN LATERAL (
+    SELECT strpos(body || chr(10), suffix || chr(10)) AS block_start OFFSET 0
+  ) matched
   WHERE (prefix = '' OR right(prefix, 1) = chr(10)) AND left(suffix, 1) = chr(10)
     AND strpos(q, chr(10)) = 0 AND btrim(marker) <> ''
     AND strpos(substr(suffix, strpos(suffix, marker) + length(marker)), q) > 0
     AND (
-      (starts_with(before_copy, prefix) AND strpos(edit, chr(10)) > 1
-       AND starts_with(ltrim(substr(edit, strpos(edit, chr(10))), chr(10)), marker || chr(10)))
-      OR strpos(before_copy || q || after_copy || chr(10), suffix || chr(10)) > 0
+      (NOT (${repeated}) AND starts_with(before_copy, prefix) AND strpos(edit, chr(10)) > 1
+       AND starts_with(ltrim(substr(edit, strpos(edit, chr(10))), chr(10)), marker || chr(10))
+       AND cardinality(array_positions(string_to_array(prefix || q || suffix, chr(10)), marker)) = 1
+       AND cardinality(array_positions(string_to_array(body, chr(10)), marker)) = 1)
+      OR (block_start > 0 AND starts_with(ltrim(gap, chr(10)), marker || chr(10))
+       AND strpos(left(body, block_start - 1), q) = 0
+       AND strpos(substr(body, block_start + length(suffix)), q) = 0
+       AND strpos(prefix || q || suffix, gap) = length(prefix) + length(q) + 1
+       AND strpos(substr(suffix, 2), gap) = 0
+       AND strpos(body, gap) = block_start AND strpos(substr(body, block_start + 1), gap) = 0)
     )
-    AND cardinality(array_positions(string_to_array(prefix || q || suffix, chr(10)), marker)) = 1
-    AND cardinality(array_positions(string_to_array(before_copy || q || after_copy, chr(10)), marker)) = 1
 )`
 
 // With just one hit, the unchanged edge only needs to reach through that hit.
@@ -540,8 +555,14 @@ const singleCopyOutsideRange = `(
               ${lineText("substr(doc.body, 1, l.pos + l.width)")})
   OR starts_with(reverse(${lineText("substr(prev.body, l.byte_end + 1)")}),
                  reverse(${lineText("substr(doc.body, l.pos + 1)")}))
-  OR ${replacedLine}
 )`
+
+// An unchanged edge can be as short as the quote itself. Before ruling out
+// the cited occurrence, check for its unique introduction in both versions.
+const outsideCitedRange = (repeated: string, retained: string): string => `(CASE
+  WHEN (CASE WHEN ${repeated} THEN ${copiesOutsideRange} ELSE ${singleCopyOutsideRange} END)
+    OR ${replacedLine(repeated)}
+  THEN ${retained} IS NULL ELSE FALSE END)`
 
 // Use the same trim set as normalizeDocumentText. Keep control characters out of
 // the SQL text so the list query can also be replayed on a single line.
@@ -579,8 +600,7 @@ const displacedInBuffer = `EXISTS (
      AND p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(d.content)
      AND CASE WHEN l.pos >= 0 AND encode(sha256(prev.body), 'hex') = p.document_hash
                AND encode(sha256(cited.quote), 'hex') = p.quote_hash THEN
-           CASE WHEN position(l.quote IN substr(doc.body, l.pos + 2)) = 0
-                THEN ${singleCopyOutsideRange} ELSE ${copiesOutsideRange(retainedPassage)} END
+           ${outsideCitedRange("position(l.quote IN substr(doc.body, l.pos + 2)) > 0", retainedPassage)}
          ELSE FALSE END
 )`
 
@@ -673,11 +693,8 @@ export async function reanchorEntryProvenance(
               CASE WHEN prev.body IS NULL THEN
                      CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced' END
                    -- Check for the other copy first. At a file edge the suffix or prefix can be just the quote.
-                   WHEN (position(l.quote IN substr(prev.body, 1, l.byte_start)) > 0
-                      OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0)
-                    AND (l.pos IS NULL OR CASE WHEN NOT hits.repeated THEN
-                      ${singleCopyOutsideRange}
-                    ELSE ${copiesOutsideRange("local_hit.pos")} END) THEN 'displaced'
+                   WHEN edges.other_copy AND (l.pos IS NULL OR ${outsideCitedRange("hits.repeated", "local_hit.pos")})
+                     THEN 'displaced'
                    -- The footer can repeat the exact suffix starting at the citation. Prefer
                    -- the whole old document when it occurs only once, even for a verified window.
                    -- Search one byte past its start to include overlapping copies.
@@ -685,6 +702,9 @@ export async function reanchorEntryProvenance(
                    WHEN l.first_match AND wrapped.pad >= 0 THEN NULL
                    -- Both edges match different copies and the whole file did not survive.
                    WHEN NOT l.anchored AND edges.same_prefix AND edges.same_suffix THEN NULL
+                   -- A footer can match a quote-only suffix. Use the introduction to pick among
+                   -- duplicates. A lone hit still needs an unchanged edge to carry its window.
+                   WHEN hits.repeated AND local_hit.pos IS NOT NULL THEN 'passage'
                    WHEN edges.same_prefix THEN 'prefix'
                    WHEN edges.same_suffix THEN 'suffix'
                    -- A revert can remove a preface and a footer added in separate edits. The entire restored
@@ -692,7 +712,6 @@ export async function reanchorEntryProvenance(
                    WHEN restored.pad > 0 AND l.byte_start >= restored.pad
                     AND l.byte_end <= restored.pad + octet_length(doc.body)
                     AND position(doc.body IN substr(prev.body, restored.pad + 2)) = 0 THEN 'contained'
-                   WHEN local_hit.pos IS NOT NULL THEN 'passage'
                    WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped,
               l.byte_start + wrapped.pad AS enclosed, local_hit.pos AS retained
@@ -721,10 +740,14 @@ export async function reanchorEntryProvenance(
          ) prev ON TRUE
          CROSS JOIN LATERAL (
            SELECT substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) AS same_prefix,
-                  substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) AS same_suffix
+                  substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) AS same_suffix,
+                  position(l.quote IN substr(prev.body, 1, l.byte_start)) > 0
+                    OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0 AS other_copy
+           OFFSET 0
          ) edges
          CROSS JOIN LATERAL (
-           SELECT CASE WHEN l.anchored AND l.state = 'live' AND hits.repeated AND NOT edges.same_prefix AND NOT edges.same_suffix
+           SELECT CASE WHEN l.anchored AND l.state = 'live' AND l.pos IS NOT NULL
+                         AND (edges.other_copy OR (hits.repeated AND NOT edges.same_prefix AND NOT edges.same_suffix))
                        THEN ${retainedPassage} END AS pos
            OFFSET 0
          ) local_hit
