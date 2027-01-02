@@ -402,6 +402,12 @@ test("a returning chat distinguishes a newer decision from a receipt and an iden
   expect(copy.structuredContent).toMatchObject({ path, version_id: expect.any(String), text: reopened, truncated: false })
   const replacement = identifier(copy.structuredContent?.["version_id"])
   expect(replacement).not.toBe(version)
+  // A stale save identifies the file now at this path. It cannot establish that it is the same entry.
+  const save = () => call("/mcp/lean", "mira_save", { kind: "file", space: DESIGN, path, content: passed, if_match: version })
+  const conflict = await save()
+  expect(conflict.isError).toBe(true)
+  expect(conflict._meta?.["dev.mirabase/error"]).toMatchObject({ code: "precondition_failed", status: 412, current_version_id: replacement })
+  expect((await current()).structuredContent).toMatchObject({ version_id: replacement, text: reopened })
   const mismatch = await pinned(replacement)
   expect(mismatch.isError).toBe(true)
   expect(mismatch._meta?.["dev.mirabase/error"]).toMatchObject({ status: 404 })
@@ -415,6 +421,18 @@ test("a returning chat distinguishes a newer decision from a receipt and an iden
     expect(result.structuredContent).toBeUndefined()
     expect(JSON.stringify(result)).not.toMatch(/Monday|Tuesday|Checks passed|Checks reopened/u)
   }
+
+  // Alice still has access. Once she moves the copy away, a conditional save cannot recreate the file.
+  const removed = await call("/mcp/full", "mira.files.move", {
+    space_id: DESIGN, operations: [{ op: "move", from: path, to: "/copy.md" }],
+  })
+  expect(removed.isError).toBe(false)
+  const missing = await save()
+  expect(missing.isError).toBe(true)
+  expect(missing._meta?.["dev.mirabase/error"]).toMatchObject({ code: "precondition_failed", status: 412 })
+  expect(missing._meta?.["dev.mirabase/error"]).not.toHaveProperty("current_version_id")
+  const absent = await call("/mcp/lean", "mira_read", { space: DESIGN, ref: path })
+  expect(absent._meta?.["dev.mirabase/error"]).toMatchObject({ status: 404 })
 })
 
 test("a chat limited to the shared Space cannot read or replace the caller's private decision", async () => {

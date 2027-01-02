@@ -707,7 +707,9 @@ Keep the heading in the edit. The Friday sentence alone matches twice at first (
 
 Ask for a fresh read each time. If the text is truncated, the version is missing or the approved section is unclear, report that you cannot verify the date. Memory extraction runs separately. A `confirmed` memory can still name Friday. An idle chat receives no push updates.
 
-On `412 precondition_failed`, the error's `current_version_id` identifies the latest file version. Read the file again and review the change before retrying. A citation or an ETag identifies a version but grants no access. After an editor loses Space membership, reads of current and past versions return `404`. Edits also return `404` with a current or stale ETag. If the file is unavailable, stop and report that you cannot verify the date.
+On `412 precondition_failed`, read the path again. The error may include `current_version_id` in `_meta["dev.mirabase/error"]`. A save to a path left empty by a move has no such ID. If a copy replaced the original, the ID belongs to the copy. Stop if the file is missing or its entry differs from the reservation. Otherwise review the current text before trying the edit again with the version you just read.
+
+A citation or an ETag identifies a version but grants no access. After an editor loses Space membership, reads of current and past versions return `404`. Edits also return `404` with a current or stale ETag. If the file is unavailable, stop and report that you cannot verify the date.
 
 The [integration test](../apps/mirabase-engine/src/developer-api/mcp-space-routing.test.ts) exercises these calls on a local engine with separate scoped keys. It checks that the archive stays intact, rejects stale writes and covers loss of membership, nonmember access and a private file at the same path. It does not exercise hosted sign-in or the apps themselves.
 
