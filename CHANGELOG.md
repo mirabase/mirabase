@@ -185,6 +185,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `GET /v2/memories` no longer runs into its 5-second limit (`504 deadline_exceeded`) in accounts with tens of thousands
   of distilled memories. The query could compare every memory with every entry; its time now grows with the number of
   memories. The results are the same. The list of forgotten memories (`status=forgotten`) is read as before.
+- Retrieval: `MIRABASE_RERANK_MIN_SCORE` is now parsed as a whole string, so a malformed value such as `0,5` falls
+  back to the default relevance floor (0.1) instead of prefix-parsing to 0 and silently turning the floor off.
+  `.5`, `0.50` and `1.0` remain valid; `off`/`none` still disable the floor explicitly.
+
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

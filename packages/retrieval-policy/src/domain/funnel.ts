@@ -95,7 +95,9 @@ export function resolveRerankMinScore(
   const raw = env["MIRABASE_RERANK_MIN_SCORE"]?.trim()
   if (raw === undefined || raw === "") return DEFAULT_RERANK_MIN_SCORE
   if (raw.toLowerCase() === "off" || raw.toLowerCase() === "none") return undefined
-  const parsed = Number.parseFloat(raw)
+  // Whole-string parse: Number() rejects trailing garbage ("0,5", "0.9abc") that parseFloat would prefix-parse,
+  // while keeping ".5", "0.50" and "1.0" valid.
+  const parsed = Number(raw)
   // An invalid value falls back to the default, not to no floor: turning the floor off must be explicit.
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return DEFAULT_RERANK_MIN_SCORE
   return parsed
