@@ -12,7 +12,8 @@ import type { CloudApiLanes } from "../lanes.js"
 import { authContentNarrowed } from "../../access/space-access.js"
 import {
   availableDeveloperMcpTools, DEVELOPER_MCP_NEGOTIATION, developerDefaultToolsets, developerMcpTool, developerMcpToolsets, developerToolCatalog,
-  pluginTools, requestedToolsets, type DeveloperMcpFeatures, type DeveloperMcpToolset,
+  pluginTools, requestedToolNameStyle, requestedToolsets, rewriteMiraToolNames,
+  type DeveloperMcpFeatures, type DeveloperMcpToolNameStyle, type DeveloperMcpToolset,
 } from "./developer-tools.js"
 import { developerScopeDenied, hintEnvOf, insufficientScopeOf } from "./developer-bridge.js"
 import { readLibraryCounts } from "../processing-progress.js"
@@ -130,6 +131,7 @@ function omittedToolsetsLine(omitted: readonly DeveloperMcpToolset[]): string {
 export function developerMcpInstructions(
   lanes: CloudApiLanes, features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[], omitted: readonly DeveloperMcpToolset[] = [],
   directory: (auth: AuthContext) => Promise<SpaceDirectory | undefined> = () => Promise.resolve(undefined),
+  nameStyle: DeveloperMcpToolNameStyle = "dotted",
 ) {
   return async (auth: AuthContext): Promise<string> => {
     const spaces = await directory(auth)
@@ -175,7 +177,7 @@ export function developerMcpInstructions(
     }
     if (tools.has("mira.files.history")) {
       lines.push(tools.has("mira.files.revert")
-        ? "Writes are versioned; mira.files.history, .diff and .revert undo changes. For larger changes, use a branch (mira.branches.change): write with branch and merge when the user agrees."
+        ? `Writes are versioned; ${nameStyle === "underscore" ? "mira_files_history, mira_files_diff and mira_files_revert" : "mira.files.history, .diff and .revert"} undo changes. For larger changes, use a branch (mira.branches.change): write with branch and merge when the user agrees.`
         : "Every write keeps the old version: mira.files.history and mira.files.diff show what changed.")
     }
     // The knowledge tools exist only with `MIRABASE_KNOWLEDGE_MAP` on; off, the instructions are unchanged. A key with a
@@ -191,7 +193,7 @@ export function developerMcpInstructions(
     }
     const named = omitted.filter((name) => availableDeveloperMcpTools(auth, lanes, features, undefined, [name]).some((tool) => !tools.has(tool.name)))
     if (named.length > 0) lines.push(omittedToolsetsLine(named))
-    return lines.join("\n")
+    return rewriteMiraToolNames(lines.join("\n"), nameStyle)
   }
 }
 
@@ -326,8 +328,8 @@ export function registerDeveloperMcpRoutes(
   const hasSpaces = (auth: AuthContext) => readHasSpaces(audit, auth)
   // Where a save went, for its receipt.
   const spaceOf = (auth: AuthContext, ref: string) => readSavedSpace(audit, auth, ref)
-  const fullCatalog = (toolsets: readonly DeveloperMcpToolset[] | undefined, source: Request): McpToolCatalog<string> => ({
-    ...developerToolCatalog(features, toolsets, { ...hintEnvOf({ guide, source }) }),
+  const fullCatalog = (toolsets: readonly DeveloperMcpToolset[] | undefined, source: Request, nameStyle: DeveloperMcpToolNameStyle): McpToolCatalog<string> => ({
+    ...developerToolCatalog(features, toolsets, { ...hintEnvOf({ guide, source }) }, nameStyle),
     onInitialize,
     ...(resources === undefined ? {} : { resources }),
   })
@@ -351,7 +353,9 @@ export function registerDeveloperMcpRoutes(
         if (managementKeyOf(auth) !== undefined) return availableManageMcpTools(auth, lanes)
         return toolsetFor(path, auth, features) === "lean"
           ? availableLeanMcpTools(auth, lanes)
-          : availableDeveloperMcpTools(auth, lanes, features, undefined, listedToolsets(path, auth, source, features, defaults).toolsets)
+          : availableDeveloperMcpTools(
+            auth, lanes, features, undefined, listedToolsets(path, auth, source, features, defaults).toolsets, requestedToolNameStyle(source),
+          )
       },
       handle: (payload, auth, source, protocolVersion) => {
         assertNotDelegated(auth)
@@ -373,12 +377,13 @@ export function registerDeveloperMcpRoutes(
           }, leanInstructions, undefined, protocolVersion, readResource)
         }
         const { toolsets, omitted } = listedToolsets(path, auth, source, features, defaults)
-        return handleMcpPayload(fullCatalog(toolsets, source), payload, auth, lanes, async (call) => {
-          const tool = developerMcpTool(call.name, lanes, features)
+        const nameStyle = requestedToolNameStyle(source)
+        return handleMcpPayload(fullCatalog(toolsets, source, nameStyle), payload, auth, lanes, async (call) => {
+          const tool = developerMcpTool(call.name, lanes, features, nameStyle)
           if (tool === undefined) return rpcError(call.id, { code: -32_601, message: `Unknown tool: ${call.name}` })
           await recordAccessEvent(audit, auth, { action: call.name, resourceKind: "tool" })
           return tool.call({ id: call.id, app, source, auth, guide, libraryCounts, hasSpaces, spaceOf }, call.arguments, mcpProtocolFeatures(call.protocolVersion))
-        }, developerMcpInstructions(lanes, features, toolsets, omitted, directory), undefined, protocolVersion, resources === undefined ? undefined : readResource)
+        }, developerMcpInstructions(lanes, features, toolsets, omitted, directory, nameStyle), undefined, protocolVersion, resources === undefined ? undefined : readResource)
       },
       negotiation: DEVELOPER_MCP_NEGOTIATION,
       argumentsCheckedByTools: true,

@@ -119,6 +119,34 @@ export type DeveloperMcpToolName = (typeof DEVELOPER_MCP_TOOL_NAMES)[number] | (
 export const DEVELOPER_MCP_TOOLSETS = ["core", "history", "memory", "ingest", "answer", "knowledge"] as const
 export type DeveloperMcpToolset = (typeof DEVELOPER_MCP_TOOLSETS)[number]
 
+/**
+ * Tool naming style of the full surface, chosen with `?tool_names=underscore` on `/mcp` and `/mcp/full` for strict MCP
+ * hosts that enforce `^[a-zA-Z0-9_-]{1,64}$` and reject dots. Dotted names remain the default.
+ */
+export const DEVELOPER_MCP_TOOL_NAME_STYLES = ["dotted", "underscore"] as const
+export type DeveloperMcpToolNameStyle = (typeof DEVELOPER_MCP_TOOL_NAME_STYLES)[number]
+
+const MIRA_TOOL_NAME_MENTION = /\bmira\.[a-z]+(?:\.[a-z]+)*/gu
+
+/** Formats one tool name for `tools/list` (`mira.files.write` -> `mira_files_write` in underscore mode). */
+export function formatDeveloperMcpToolName(name: string, style: DeveloperMcpToolNameStyle): string {
+  return style === "underscore" ? name.replaceAll(".", "_") : name
+}
+
+/** Rewrites `mira.*` tool mentions in prose while leaving paths such as `/.mirabase/...` untouched. */
+export function rewriteMiraToolNames(text: string, style: DeveloperMcpToolNameStyle): string {
+  return style === "underscore" ? text.replace(MIRA_TOOL_NAME_MENTION, (match) => match.replaceAll(".", "_")) : text
+}
+
+function rewriteSchemaToolNames(value: unknown): unknown {
+  if (typeof value === "string") return rewriteMiraToolNames(value, "underscore")
+  if (Array.isArray(value)) return value.map(rewriteSchemaToolNames)
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rewriteSchemaToolNames(item)]))
+  }
+  return value
+}
+
 /** Separately switched features of the developer API (part of `DeveloperFeatures`). All are off by default. */
 export type DeveloperMcpFeatures = {
   readonly memoryDreaming: boolean
@@ -1784,11 +1812,18 @@ export function availableDeveloperMcpTools(
   auth: AuthContext, lanes: CloudApiLanes, features: DeveloperMcpFeatures = NO_FEATURES, protocolVersion?: string,
   /** The toolsets asked for with `?toolsets=`; every toolset when omitted. */
   toolsets?: readonly DeveloperMcpToolset[],
+  /** Tool naming style asked for with `?tool_names=`; dotted by default. */
+  nameStyle: DeveloperMcpToolNameStyle = "dotted",
 ) {
   const scoped = keyMetadataScope(auth) !== undefined
   const structured = mcpProtocolFeatures(protocolVersion).structuredOutput
   const listing = ({ name, title, description, inputSchema, outputSchema, annotations }: DeveloperMcpTool<string>) => ({
-    name, title, description, inputSchema, ...(structured && outputSchema !== undefined ? { outputSchema } : {}), annotations,
+    name: formatDeveloperMcpToolName(name, nameStyle),
+    title,
+    description: rewriteMiraToolNames(description, nameStyle),
+    inputSchema: nameStyle === "underscore" ? rewriteSchemaToolNames(inputSchema) as Readonly<Record<string, unknown>> : inputSchema,
+    ...(structured && outputSchema !== undefined ? { outputSchema } : {}),
+    annotations,
   })
   const builtIn = toolsFor(features)
     .filter((candidate) => toolsets === undefined || candidate.group === undefined || toolsets.includes(candidate.group))
@@ -1845,9 +1880,13 @@ export const DEVELOPER_MCP_NEGOTIATION: McpProtocolNegotiation = {
  * A tool outside the lanes is treated as nonexistent, for the reason given at `cloudMcpToolDefinition`. So is a tool
  * whose feature is off.
  */
-export function developerMcpTool(name: string, lanes: CloudApiLanes, features: DeveloperMcpFeatures = NO_FEATURES): DeveloperMcpTool<string> | undefined {
+export function developerMcpTool(
+  name: string, lanes: CloudApiLanes, features: DeveloperMcpFeatures = NO_FEATURES, nameStyle: DeveloperMcpToolNameStyle = "dotted",
+): DeveloperMcpTool<string> | undefined {
+  const matches = (candidate: DeveloperMcpTool<string>): boolean =>
+    candidate.name === name || (nameStyle === "underscore" && formatDeveloperMcpToolName(candidate.name, "underscore") === name)
   // Built-in names are looked up first; a plugin cannot take one (`mira.` is reserved at registration).
-  const found = toolsFor(features).find((candidate) => candidate.name === name) ?? pluginTools().find((candidate) => candidate.name === name)
+  const found = toolsFor(features).find(matches) ?? pluginTools().find(matches)
   return found !== undefined && servesLane(lanes, found.lane) ? found : undefined
 }
 
@@ -1888,14 +1927,27 @@ export function requestedToolsets(source: Request, features: Pick<DeveloperMcpFe
   return accepted.filter((name) => names.includes(name))
 }
 
-export function developerToolCatalog(features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[], env: HintEnv = {}): McpToolCatalog<string> {
+/**
+ * Reads `?tool_names=` of an MCP request: `"dotted"` when absent. An unknown value is a 422 with the accepted values.
+ */
+export function requestedToolNameStyle(source: Request): DeveloperMcpToolNameStyle {
+  const raw = new URL(source.url).searchParams.get("tool_names")
+  if (raw === null) return "dotted"
+  const style = raw.trim()
+  if ((DEVELOPER_MCP_TOOL_NAME_STYLES as readonly string[]).includes(style)) return style as DeveloperMcpToolNameStyle
+  throw new EngineError("validation_error", 422, `tool_names: unknown style ${style === "" ? "(empty)" : style}; use ${DEVELOPER_MCP_TOOL_NAME_STYLES.join(", ")}`, "tool_names")
+}
+
+export function developerToolCatalog(
+  features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[], env: HintEnv = {}, nameStyle: DeveloperMcpToolNameStyle = "dotted",
+): McpToolCatalog<string> {
   return {
-    list: (auth, lanes, protocolVersion) => availableDeveloperMcpTools(auth, lanes, features, protocolVersion, toolsets),
-    definition: (name, lanes) => developerMcpTool(name, lanes, features),
+    list: (auth, lanes, protocolVersion) => availableDeveloperMcpTools(auth, lanes, features, protocolVersion, toolsets, nameStyle),
+    definition: (name, lanes) => developerMcpTool(name, lanes, features, nameStyle),
     // Delegation tokens are rejected at the transport, so every identity that reaches this point is one `/v2` accepts.
     allows: () => true,
     capabilityDenied: (id, capability, auth) => developerScopeDenied(id, capability, auth, env),
     negotiation: DEVELOPER_MCP_NEGOTIATION,
-    prompts: { list: listMcpPrompts, get: (auth, name, args) => getMcpPrompt(auth, "full", name, args) },
+    prompts: { list: listMcpPrompts, get: (auth, name, args) => getMcpPrompt(auth, "full", name, args, nameStyle) },
   }
 }

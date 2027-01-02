@@ -33,6 +33,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   read-only identity endpoint. Members can opt in to saving decisions for a specific project and Space.
 - The MCP installer adds a Mirabase skill for Codex and Claude Code. It preserves existing skills and supports
   `--no-skills`, project scope and dry runs.
+- MCP: optional `?tool_names=underscore` query parameter on `/mcp` and `/mcp/full` (composable with `?toolsets=`) for
+  strict MCP hosts that reject dots in tool names (#736). `tools/list`, `initialize` instructions and `prompts/get`
+  render `mira_*` names (leaving file paths like `/.mirabase/...` untouched), `tools/call` maps them back to the
+  existing `/v2` bridge, and dotted names remain the default.
 
 - `@mirabase/opencode` (`integrations/js/opencode/`, in development, #423): an OpenCode plugin that gives every
   session a short, cited context pack from the repository's Space when its first prompt arrives. It waits for the pack
