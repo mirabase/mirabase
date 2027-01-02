@@ -90,8 +90,8 @@ to it yourself, or keep your own model settings.
 Then in each example: `cp .env.example .env`, put in `MIRABASE_API_URL` and `MIRABASE_API_KEY` from your shell, and
 run its command. `mcp-setup` configures MCP clients, so it takes the agent's own key in `AGENT_KEY` instead of the root
 key.
-Each example works in a Space of its own, so your default Space stays as it was (the MCP smoke test writes one file
-to the default Space). The Python examples need [uv](https://docs.astral.sh/uv/).
+The MCP smoke test writes one sample file in the single Space allowed by `AGENT_KEY`. Choose a test Space.
+The other examples work in Spaces of their own. The Python examples need [uv](https://docs.astral.sh/uv/).
 
 **About the stub model.** Answers and memory distillation need a chat model. `examples/stub-model` stands in for one
 with no key and no cost: it quotes the best matching evidence sentence, and keeps every user sentence as a memory. It

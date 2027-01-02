@@ -13,8 +13,9 @@ pnpm start                         # writes the configs here, prints the setup c
 
 `AGENT_KEY` holds the agent's own key, limited to one Space, never the root key: a client that reads
 `MIRABASE_API_KEY` from a shell where the root key is loaded would get every permission. On a self-hosted server,
-`./scripts/self-host.sh agent` issues one and writes it to `~/.config/mirabase/agent.env`; `docs/mcp.md`, "Give the agent
-its own key", has the same steps by hand.
+`./scripts/self-host.sh agent` issues one and writes it to `~/.config/mirabase/agent.env`. On Mirabase Cloud, ask an
+Owner or Admin to follow [Give the agent its own key](../../docs/mcp.md#give-the-agent-its-own-key) for a test Space.
+The smoke test rejects personal API keys.
 
 `pnpm configure` writes, for the URL in `.env`:
 
@@ -33,10 +34,18 @@ For Cursor, also add `export AGENT_AUTH="$AGENT_KEY"` to your shell profile, bel
 Agents Window on macOS and Linux does not pass a variable whose name ends in `_KEY` to MCP servers
 ([docs/mcp.md](../../docs/mcp.md#cursor)).
 
-`pnpm smoke` talks to the server the way a client does: `initialize`, `tools/list`, `mira.files.write`,
-`mira.files.read` (and a REST `HEAD` that must see the same version), and `mira.answer`, which must cite the file
-(skipped when the key does not have `knowledge:answer`). It writes `/mcp-smoke/decision.md` in your default Space, so
-the key must be able to write there. `MIRABASE_API_URL` must be https, or plain http on this machine (`localhost`,
+`pnpm smoke` initializes the connection, lists tools and calls `mira.whoami`. It stops before writing unless the
+key belongs to an agent and is limited to one Space. Having only one visible Space is insufficient because
+membership can change. The check uses that Space ID for the file, the REST request and the optional question.
+
+Use a test Space where the agent can create `/mcp-smoke/decision.md` directly. The check never replaces a file.
+On a repeat run it reuses the existing sample and checks the version reported by the create conflict. If the file
+contains different text, the check stops. Use a separate test Space to check a new write.
+
+The version must match the one in `mira.files.read` and a successful REST `HEAD`. If another writer changes the file
+in between, the check fails. With `knowledge:answer`, `mira.answer` must cite that path and version together.
+
+`MIRABASE_API_URL` must be https, or plain http on this machine (`localhost`,
 `127.0.0.0/8` or `[::1]`), and a redirect is not followed, so `AGENT_KEY` never crosses a network unencrypted.
 
 The smoke test does not start Claude Code, Cursor or VS Code (that would change their settings on your machine);

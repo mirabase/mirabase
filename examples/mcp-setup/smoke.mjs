@@ -50,11 +50,11 @@ async function rpc(method, params) {
   return message.result;
 }
 
-const tool = async (name, args) => {
-  const result = await rpc("tools/call", { name, arguments: args });
+const toolResult = (name, result) => {
   if (result.isError) throw new Error(`${name}: ${JSON.stringify(result.content)}`);
   return result.structuredContent ?? JSON.parse(result.content?.find((part) => part.type === "text")?.text ?? "{}");
 };
+const tool = async (name, args) => toolResult(name, await rpc("tools/call", { name, arguments: args }));
 
 const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mirabase-mcp-smoke", version: "0" } });
 step(`initialize: ${init.serverInfo?.name} ${init.serverInfo?.version}, protocol ${init.protocolVersion}`);
@@ -63,26 +63,45 @@ step(`tools/list: ${tools.length} tools (${tools.map((t) => t.name).filter((n) =
 for (const name of ["mira.files.write", "mira.files.read", "mira.search", "mira.whoami"]) {
   if (!tools.some((t) => t.name === name)) throw new Error(`missing tool ${name}`);
 }
-const path = "/mcp-smoke/decision.md";
-const written = await tool("mira.files.write", {
-  path,
-  content: "# Decision\n\nThe MCP smoke test decided that the team standup moves to 9:30.\n",
-  media_type: "text/markdown",
-});
-step(`mira.files.write ${path}: ${JSON.stringify(written).slice(0, 160)}`);
-const read = await tool("mira.files.read", { path });
-step(`mira.files.read: ${JSON.stringify(read).slice(0, 160)}`);
-const rest = await fetch(`${base}/v2/spaces/default/files?path=${encodeURIComponent(path)}`, { method: "HEAD", headers: { authorization: `Bearer ${key}` }, redirect: "error" });
-const restVersion = rest.headers.get("mirabase-version-id");
-if (!JSON.stringify(read).includes(restVersion)) throw new Error(`MCP and REST disagree on the version (${restVersion})`);
-step(`REST HEAD sees the same version ${restVersion}`);
-// `mira.answer` needs `knowledge:answer`, which an agent's key has only when it was issued with it (docs/mcp.md).
+// Membership can change which Space "default" selects. Check the key itself before writing the sample.
 const whoami = await tool("mira.whoami", {});
+const spaces = whoami.key?.allowed_space_ids;
+if (whoami.principal?.kind !== "agent" || !Array.isArray(spaces) || spaces.length !== 1 || typeof spaces[0] !== "string" || !spaces[0].trim()) {
+  throw new Error("Set AGENT_KEY to an agent key limited to one Space (see .env.example).");
+}
+const [spaceId] = spaces;
+const path = "/mcp-smoke/decision.md";
+const content = "# Decision\n\nThe MCP smoke test decided that the team standup moves to 9:30.\n";
+// Another client may already own this path. Never replace it, even if the Space allows unconditional writes.
+const write = await rpc("tools/call", {
+  name: "mira.files.write", arguments: { space_id: spaceId, path, content, media_type: "text/markdown", create_only: true },
+});
+const failure = write._meta?.["dev.mirabase/error"];
+const exists = write.isError && failure?.status === 412 && failure.code === "precondition_failed";
+const written = exists ? undefined : toolResult("mira.files.write", write);
+if (written?.applied === false) throw new Error("mira.files.write proposed a change. Use an agent with direct write access.");
+const version = exists ? failure.current_version_id : written.version_id;
+if (typeof version !== "string" || !version.trim()) throw new Error("mira.files.write returned no file version");
+const read = await tool("mira.files.read", { space_id: spaceId, path });
+const rest = await fetch(`${base}/v2/spaces/${encodeURIComponent(spaceId)}/files?path=${encodeURIComponent(path)}`, { method: "HEAD", headers: { authorization: `Bearer ${key}` }, redirect: "error" });
+if (!rest.ok) throw new Error(`REST HEAD: HTTP ${rest.status}`);
+if (read.version_id !== version || rest.headers.get("mirabase-version-id") !== version) {
+  throw new Error("The write, MCP read and REST HEAD must agree on the file version. Check for another writer.");
+}
+// The indexed Markdown view can omit the final newline. Do not print a file that happens to have the same path.
+if (read.content_window?.truncated || (read.text !== content && read.text !== content.trimEnd())) {
+  throw new Error(`${path} does not contain the smoke sample. No file was replaced. Use a separate test Space.`);
+}
+step(exists ? `Reused existing sample at ${path} without writing` : `mira.files.write created ${path}`);
+step(`mira.files.read and REST HEAD see the same version ${version}`);
+// `mira.answer` needs `knowledge:answer`, which an agent's key has only when it was issued with it (docs/mcp.md).
 if (whoami.effective_capabilities?.includes("knowledge:answer")) {
   if (!tools.some((t) => t.name === "mira.answer")) throw new Error("missing tool mira.answer");
-  const answer = await tool("mira.answer", { question: "When is the team standup?" });
-  step(`mira.answer: ${JSON.stringify(answer).slice(0, 240)}`);
-  if (!JSON.stringify(answer).includes(path)) throw new Error("the answer does not cite the file");
+  const answer = await tool("mira.answer", { question: "When is the team standup?", space_ids: [spaceId] });
+  if (answer.status !== "answered" || !answer.citations?.some((cite) => cite.path === path && cite.version_id === version)) {
+    throw new Error("The answer must cite the checked file version.");
+  }
+  step(`mira.answer cites ${path} at ${version}`);
 } else {
   step("mira.answer: skipped, the key does not have knowledge:answer");
 }
