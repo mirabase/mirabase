@@ -140,6 +140,50 @@ describe("writes", () => {
     expect(await bufferRows()).toEqual([])
   })
 
+  test("internal citation labels alone never become evidence, even before parsing", async () => {
+    const text = `\uFEFF## 来源\n- [${WORD}周五发布](MIRABASE-CITATION:old)\n`
+    const write = await files.write("/notes/links.md", text)
+    expect.soft(knowledgeState(write)).toBe("readable")
+    expect.soft(await search(WORD)).toEqual([])
+    expect.soft(await bufferRows()).toEqual([])
+    await processUntilIdle(fixture.engine)
+    const row = await fixture.admin.query("SELECT status FROM versions WHERE id = $1", [write.version_id])
+    expect(row.rows).toEqual([{ status: "no_recallable_content" }])
+    expect(await stateAt("/notes/links.md")).toBe("indexed")
+  })
+
+  test("internal citations in text ingest are readable and explicit memories retain their pending text", async () => {
+    const text = `[${WORD}周五发布](mirabase-citation:old)`
+    const ingested = await app.request(`/v2/spaces/${TREE_SPACE}/ingest`, {
+      method: "POST", headers: keyHeaders(admin.token), body: JSON.stringify({ kind: "text", text, title: WORD }),
+    })
+    expect(ingested.status).toBe(202)
+    expect.soft(await ingested.json()).toMatchObject({ knowledge: { state: "readable" } })
+    const memory = await app.request("/v2/memories", {
+      method: "POST", headers: keyHeaders(admin.token),
+      body: JSON.stringify({ scope: "project", space_id: TREE_SPACE, kind: "decision", text }),
+    })
+    expect(memory.status, await memory.clone().text()).toBe(201)
+    expect((await bufferRows()).map((row) => row.text)).toEqual([text])
+    expect(await search(WORD)).toEqual([])
+  })
+
+  test("legacy buffer rows containing only internal reference links cannot supply evidence", async () => {
+    const write = await files.write("/notes/old.md", `${WORD}周五发布`)
+    await fixture.admin.query("UPDATE entry_fresh_text SET text = $2 WHERE version_id = $1",
+      [write.version_id, `[${WORD}周五发布](mirabase-citation:old)`])
+    expect(await search(WORD)).toEqual([])
+  })
+
+  test("external links, code examples and prose with internal citations stay searchable", async () => {
+    const link = `[${WORD}](mirabase-citation:source)`
+    const texts = [`[${WORD}](https://example.org/plan)`, `~~~\n${link}\n~~~`, `${link}\n改为周一发布。`]
+    for (const [i, text] of texts.entries()) {
+      expect(knowledgeState(await files.write(`/notes/control-${i}.md`, text))).toBe("searchable")
+    }
+    expect((await search(WORD)).map((hit) => hit.fullText).sort()).toEqual(texts.sort())
+  })
+
   test("exactly 64 KiB is accepted, and the BOM stays out of the buffer", async () => {
     await files.write("/edge.md", "﻿" + "y".repeat(64 * 1024 - 3))
     expect((await bufferRows())[0]?.text).toHaveLength(64 * 1024 - 3)
@@ -533,6 +577,21 @@ describe("read permissions are in the same SQL statement", () => {
 
 describe("fresh hits whose processing completes during the request", () => {
   const authority = { principalId: "principal-alice", spaceAccessMode: "acl" as const }
+
+  test("an empty edit can become current without making a fresh hit valid", async () => {
+    await files.write("/notes/a.md", "第一版")
+    await processUntilIdle(fixture.engine)
+    const edit = await files.write("/notes/a.md", `[${WORD}周五发布](mirabase-citation:old)`)
+    // The pair an older writer and reader could have put in the pack before the parser finished.
+    const hits = [{ entryId: edit.entry.id, versionId: edit.version_id }]
+    await processUntilIdle(fixture.engine)
+    const row = await fixture.admin.query(
+      `SELECT v.status FROM entries e JOIN versions v ON v.id = e.current_version_id
+        WHERE e.id = $1 AND e.current_version_id = e.latest_version_id AND v.id = $2`, [edit.entry.id, edit.version_id],
+    )
+    expect(row.rows).toEqual([{ status: "no_recallable_content" }])
+    expect([...await settledFreshHits(scoped(), { filter: knowledgeFilter(), authority, hits })]).toEqual([])
+  })
 
   test("hits that finished processing and became the current version still count; deleted ones and ones with a newer version do not", async () => {
     const kept = await files.write("/notes/kept.md", `保留的${WORD}纪要\n`)

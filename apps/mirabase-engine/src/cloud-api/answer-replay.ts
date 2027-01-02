@@ -91,6 +91,7 @@ export async function answerReplayStillValid(
     const within = params.push([...spaces])
     const clauses = [
       ...scope.where, "e.deleted = FALSE", "e.superseded_by IS NULL", `ver.id = ANY($${String(versions)}::text[])`, `e.id = ANY($${String(entries)}::text[])`,
+      "ver.status = 'published'",
       "e.current_version_id = ver.id", `NOT ${replacedTextSql("e")}`, `e.collection_id = ANY($${String(within)}::text[])`, visibleVersionSql(params, auth),
     ]
     const found = (await db.query<{ readonly version_id: string; readonly entry_id: string }>(

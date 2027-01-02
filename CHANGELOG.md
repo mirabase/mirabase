@@ -79,6 +79,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   names the client that connected and, for a sign-in, what it may do, when the API reports them.
 - Console: the Memory page reads replaced, rejected and other past memories only when a view needs them.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
+- A short text write containing only internal citation links now returns `readable` instead of `searchable`.
+  Retrieval skips those labels while indexing. A version with no recallable content cannot validate a pending hit
+  or an answer replay (#697).
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.12.0`.

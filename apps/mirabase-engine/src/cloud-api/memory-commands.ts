@@ -203,7 +203,7 @@ async function createEntryMemory(
   const spaceId = request.space_id
   const memoryScope = entryMemoryScope(auth, request.scope)
   const scoped = scopeEngine(engine, auth)
-  const plan = textPlan({ kind: "text", text }, scoped.env)
+  const plan = textPlan({ kind: "text", text }, scoped.env, "memory")
   const ledger = {
     key: idempotencyKey, operation: "v2:memories:create", input: request, responseSchema: DeveloperMemorySchema,
   }

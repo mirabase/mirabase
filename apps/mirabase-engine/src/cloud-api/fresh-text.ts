@@ -3,6 +3,7 @@ import { chunkIndexText, ftsDocument } from "@mirabase/lexical"
 import { classifyFile, pluginParserFor } from "../adapters/parsers.js"
 import { hookRegistry } from "../adapters/registry/hooks.js"
 import { FRESH_TEXT_MAX_BYTES, type FreshText } from "../fresh-text/buffer.js"
+import { isCitationReferenceText } from "../processing/source-quality.js"
 import { decodeEditableText } from "./file-edits.js"
 
 const BYTE_ORDER_MARK = "\uFEFF"
@@ -25,12 +26,15 @@ export function freshTextOf(input: {
   readonly mediaType: string
   readonly title: string
   readonly env: Readonly<Record<string, string | undefined>>
-}): FreshText | undefined {
+}, tier: "knowledge" | "memory" = "knowledge"): FreshText | undefined {
   if (input.bytes.byteLength > FRESH_TEXT_MAX_BYTES) return undefined
   if (classifyFile(input.fileName, input.mediaType, input.env) !== "text") return undefined
   if (hookRegistry.has("beforeIngest") || pluginParserFor(input.fileName, input.mediaType) !== undefined) return undefined
   const decoded = decodeEditableText(input.bytes)
   if (decoded === undefined || decoded.trim() === "") return undefined
   const text = decoded.startsWith(BYTE_ORDER_MARK) ? decoded.slice(BYTE_ORDER_MARK.length) : decoded
+  // Match runParse before indexing the title or link label. Explicit memories also use this buffer for immediate
+  // reads and deduplication, independently of knowledge retrieval.
+  if (tier === "knowledge" && isCitationReferenceText(text.trim())) return undefined
   return { text, document: ftsDocument(chunkIndexText(input.title, text)) }
 }

@@ -199,7 +199,7 @@ async function correctFact(
   if (visible === undefined) throw memoryNotFound()
   const { spaceId } = visible
   const scoped = scopeEngine(engine, auth)
-  const plan = textPlan({ kind: "text", text }, scoped.env)
+  const plan = textPlan({ kind: "text", text }, scoped.env, "memory")
 
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => withPreparedMemory(scoped, auth, context.limits, plan, (preparation) =>
     retryWhileRowBusy(() => spaceWriteTransaction(scoped, async (tx) => {
@@ -247,7 +247,7 @@ async function correctMemoryEntry(
   if (visible === undefined) throw memoryNotFound()
   const { spaceId } = visible
   const scoped = scopeEngine(engine, auth)
-  const plan = textPlan({ kind: "text", text }, scoped.env)
+  const plan = textPlan({ kind: "text", text }, scoped.env, "memory")
 
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => withPreparedMemory(scoped, auth, context.limits, plan, (preparation) =>
     retryWhileRowBusy(() => spaceWriteTransaction(scoped, async (tx) => {

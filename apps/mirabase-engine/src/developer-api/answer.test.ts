@@ -95,6 +95,38 @@ async function answerEvents(): Promise<number> {
 }
 
 describe("answering", () => {
+  test("a withdrawn date in an internal citation alone never reaches the answerer", async () => {
+    await files.remove("/notes/plan.md")
+    await files.remove("/notes/other.md")
+    await files.write("/notes/links.md", "[蓝莓协议定在周五发布](mirabase-citation:old)\n")
+    const askAgain = async () => ok<AnswerBody>(await app.request(ANSWER, {
+      method: "POST", headers: keyHeaders(admin.token, { "idempotency-key": "links" }), body: JSON.stringify(QUESTION),
+    }))
+    expect.soft(await askAgain()).toMatchObject({ status: "abstained", reason: "no_evidence", citations: [] })
+    await processUntilIdle(fixture.engine)
+    expect(await askAgain()).toMatchObject({ status: "abstained", reason: "no_evidence", citations: [] })
+    expect(calls).toHaveLength(0)
+  })
+
+  test("a legacy replay citing an edit that settled without evidence is invalid", async () => {
+    await files.remove("/notes/other.md")
+    const retry = async () => ok<AnswerBody>(await app.request(ANSWER, {
+      method: "POST", headers: keyHeaders(admin.token, { "idempotency-key": "old-replay" }), body: JSON.stringify(QUESTION),
+    }))
+    expect((await retry()).answer).toContain("周五")
+    const edit = await files.write("/notes/plan.md", "[蓝莓协议定在周五发布](mirabase-citation:old)\n")
+    await processUntilIdle(fixture.engine)
+    // Reproduce a replay saved by an older engine while this edit was still in the buffer.
+    const changed = await fixture.admin.query(
+      `UPDATE cloud_idempotency_ledger
+          SET response_body = jsonb_set(response_body, '{refs,versions,0,version_id}', to_jsonb($1::text))
+        WHERE response_body #>> '{refs,versions,0,entry_id}' = $2 RETURNING 1`,
+      [edit.version_id, edit.entry.id],
+    )
+    expect(changed.rows).toHaveLength(1)
+    expect(await retry()).toMatchObject({ status: "abstained", reason: "no_evidence", citations: [] })
+  })
+
   test("the answer carries citations and lists only cited evidence; the trace records the answer and pack_id can be reported back", async () => {
     const body = await ok<AnswerBody>(await ask(QUESTION))
     expect(body).toMatchObject({ status: "answered", partial: expect.any(Boolean) })

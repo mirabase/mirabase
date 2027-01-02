@@ -4,6 +4,7 @@ import { entrySpaceAccessPredicate, type SpaceAccessMode } from "../access/space
 import type { Engine } from "../engine.js"
 import { agentMemoryVisibilitySql, contextContentKindsSql } from "../entries/agent-memory-policy.js"
 import { failedButServedSql, PENDING_VERSION_STATUSES } from "../fresh-text/buffer.js"
+import { isCitationReferenceText } from "../processing/source-quality.js"
 import { compileLexicalCoverage } from "./lexical-coverage.js"
 import { isStrongLexicalMatch } from "./recall-candidates.js"
 import { compileCandidateFilter, type CandidateFilter } from "./recall-scope.js"
@@ -149,7 +150,10 @@ export async function freshTextBranch(
       LIMIT $${String(params.push(limit))}`,
     params,
   )
-  return result.rows.map((row) => ({
+  // An older writer can leave a citation-only row in the buffer, including after an interrupted indexing job.
+  // Test the whole body before making a snippet, which could omit the independent prose around a link.
+  const evidence = result.rows.filter((row) => !isCitationReferenceText(row.text.trim()))
+  return evidence.map((row) => ({
     entryId: row.entry_id,
     versionId: row.version_id,
     spaceId: row.space_id,
@@ -168,7 +172,7 @@ export async function freshTextBranch(
 /**
  * Returns the fresh hits that finished processing during the request: the version left the buffer and became the
  * entry's current version. The content did not change, so such a hit still counts at the final check. The criterion is
- * the same scope and access as `freshTextBranch`, plus that this version is the current version. Without it, a caller
+ * the same scope and access as `freshTextBranch`, plus that this version is current and published. Without it, a caller
  * that searches right after a write would intermittently miss the new entry, and a context pack would return 409
  * `evidence_changed`.
  *
@@ -194,6 +198,8 @@ export async function settledFreshHits(
   const result = await engine.db.query<{ readonly entry_id: string; readonly version_id: string }>(
     `SELECT en.id AS entry_id, en.current_version_id AS version_id
        FROM entries en
+       -- An emptied edit can become current even though parsing found no evidence.
+       JOIN versions v ON v.entry_id = en.id AND v.id = en.current_version_id AND v.status = 'published' AND v.index_state = 'indexed'
       WHERE ${[...scope.clauses, access, visible, contextContentKindsSql("en")].join(" AND ")}
         -- A newer version accepted after it (latest ahead of current) makes the settled one stale too.
         AND en.latest_version_id = en.current_version_id

@@ -256,7 +256,11 @@ function occurredAtOf(value: string | undefined): { readonly occurredAt?: string
   return value === undefined ? {} : { occurredAt: normalizedInstant(value) }
 }
 
-export function textPlan(input: Extract<IngestRequest, { kind: "text" }>, env: Engine["env"]): IngestPlan {
+export function textPlan(
+  input: Extract<IngestRequest, { kind: "text" }>,
+  env: Engine["env"],
+  tier: "knowledge" | "memory" = "knowledge",
+): IngestPlan {
   // When redaction is requested, text and title are redacted before anything is stored: the original, the fresh buffer,
   // the title and distillation all see the redacted copy.
   const body = input.redact_secrets === true ? redactContentSecrets(input.text) : { text: input.text, redacted: 0 }
@@ -265,7 +269,7 @@ export function textPlan(input: Extract<IngestRequest, { kind: "text" }>, env: E
   if (firstLine === undefined) throw new EngineError("validation_error", 422, "text is blank", "text")
   const bytes = Buffer.from(body.text, "utf8")
   const title = named.text ?? [...firstLine].slice(0, DERIVED_TITLE_CHARS).join("")
-  const fresh = freshTextOf({ bytes, fileName: TEXT_FILE_NAME, mediaType: "text/plain", title, env })
+  const fresh = freshTextOf({ bytes, fileName: TEXT_FILE_NAME, mediaType: "text/plain", title, env }, tier)
   return {
     capture: { kind: "bytes", body: bytes, sha256: fileBytesDigest(bytes), fileName: TEXT_FILE_NAME, mediaType: "text/plain" },
     sourceType: TEXT_SOURCE_TYPE,
