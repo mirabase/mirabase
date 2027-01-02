@@ -33,6 +33,110 @@ function props(api: unknown, entry: unknown, change: Props = {}): Props {
   }
 }
 
+const sentence = "Launch 🗓 is on Monday."
+const archived = "# Archived 🗂\n\n" + sentence + "\n\n"
+const prefix = archived + "# Approved ✅\n\n"
+
+async function previewQuote(body: string, quote: string, evidence: Props, markdown = true, change: Props = {}) {
+  const type = markdown ? "text/markdown" : "text/plain"
+  const entry = markdown ? MD : { ...MD, file: { ...MD.file, path: "/launch.txt", media_type: type } }
+  const { api, requests } = kit.engine({ routes: {
+    "GET /v2/entries/ent_a/content": raw(body, type),
+    "GET /v2/knowledge/items/fact%3Am1": () => json({
+      memory_id: "m1", text: "Approved date", status: "confirmed", kind: "decision",
+      evidence: [{ evidence_id: "ev_1", entry_id: "ent_a", version_id: "ver_3", quote, stale: false, ...evidence }],
+    }),
+  } })
+  const host = await kit.mount("en", ContentTab, props(api, entry, { mapped: true, at: "m1", ...change }))
+  await until("the citation", () => host.querySelector("[data-mark-note]") !== null)
+  if (Object.keys(change).length === 0) assert.ok(requests.some((request) => request.includes("version=ver_3")))
+  return host
+}
+
+test("Markdown cites the approved occurrence after emoji without highlighting the archive", async () => {
+  const start = [...prefix].length
+  const host = await previewQuote(prefix + sentence, sentence, { char_start: start, char_end: start + [...sentence].length })
+  assert.equal(host.querySelectorAll("mark").length, 1)
+  assert.equal(host.querySelector("mark")?.textContent, sentence)
+  assert.equal(host.querySelector(".x-f-ln")?.textContent, "7")
+})
+
+test("a repeated quote without a location does not highlight either section", async () => {
+  const host = await previewQuote(prefix + sentence, sentence, {})
+  assert.equal(host.querySelectorAll("mark").length, 0)
+  assert.match(host.querySelector("[data-mark-note]")?.textContent ?? "", /location/i)
+})
+
+test("plain text uses the cited code-point offset even after emoji", async () => {
+  const start = [...prefix].length
+  const host = await previewQuote(prefix + sentence, sentence, { char_start: start, char_end: start + [...sentence].length }, false)
+  assert.equal(host.querySelector(".x-f-ln")?.textContent, "7")
+})
+
+test("a range from another version cannot highlight even a single match in the current file", async () => {
+  const host = await previewQuote(sentence, sentence, { version_id: "ver_2", char_start: 0, char_end: [...sentence].length })
+  assert.equal(host.querySelectorAll("mark").length, 0)
+})
+
+test("a quote with different line breaks can still be located if it is unique", async () => {
+  const host = await previewQuote("Launch 🗓 is\non Monday.", sentence, {}, false)
+  assert.equal(host.querySelectorAll("mark").length, 2)
+  assert.equal(host.querySelector(".x-f-ln")?.textContent, "1")
+})
+
+test("overlapping matches and reflowed repeats cannot supply a missing location", async () => {
+  const overlap = await previewQuote("aaaa", "aaa", {}, false)
+  assert.equal(overlap.querySelectorAll("mark").length, 0)
+  await kit.unmount()
+  const reflowed = await previewQuote("Launch 🗓 is\non Monday.\n" + sentence, sentence, {}, false)
+  assert.equal(reflowed.querySelectorAll("mark").length, 0)
+})
+
+test("rendering a Markdown entity cannot add a second highlight for a literal quote", async () => {
+  const quote = "Launch Monday."
+  const text = "# Archived\n\nLaunch &#77;onday.\n\n# Approved\n\n"
+  const host = await previewQuote(text + quote, quote, { char_start: text.length, char_end: text.length + quote.length })
+  assert.equal(host.querySelectorAll("mark").length, 1)
+  assert.equal(host.querySelector(".x-f-ln")?.textContent, "7")
+})
+
+test("case folding before a Markdown quote cannot shift the highlighted text", async () => {
+  const host = await previewQuote("İ Launch Monday.", "Launch Monday.", { char_start: 2, char_end: 16 })
+  assert.equal(host.querySelector("mark")?.textContent, "Launch Monday.")
+})
+
+test("an old quote is located only when its cited version is selected", async () => {
+  const historical = { version_id: "ver_2", stale: true }
+  const current = await previewQuote(sentence, sentence, historical)
+  assert.equal(current.querySelectorAll("mark").length, 0)
+  await kit.unmount()
+  const past = await previewQuote(sentence, sentence, historical, true, { version: "ver_2" })
+  assert.equal(past.querySelector("mark")?.textContent, sentence)
+})
+
+test("a missing version list cannot verify an occurrence in the file", async () => {
+  const host = await previewQuote(sentence, sentence, {}, true, { versions: [] })
+  assert.equal(host.querySelectorAll("mark").length, 0)
+})
+
+test("a code-point position from trimmed text cannot select the earlier occurrence in the original", async () => {
+  const host = await previewQuote("   OK\nOK", "OK", { char_start: 3, char_end: 5 }, false)
+  assert.equal(host.querySelectorAll("mark").length, 0)
+})
+
+test("a quote made ambiguous by removal of a NUL cannot move to the archive", async () => {
+  const before = "x".repeat(8192) + "\n# Archived\nOK\n# Approved\n"
+  const host = await previewQuote(before + "O\0K", "OK", { char_start: before.length, char_end: before.length + 2 }, false)
+  assert.equal(host.querySelectorAll("mark").length, 0)
+})
+
+test("lone CR and CRLF each count as one line break in the original", async () => {
+  const before = "# Archived\rLaunch Monday.\r\n# Approved\r"
+  const start = before.replace("\r\n", "\n").length
+  const host = await previewQuote(before + "Launch Monday.", "Launch Monday.", { char_start: start, char_end: start + 14 }, false)
+  assert.equal(host.querySelector(".x-f-ln")?.textContent, "4")
+})
+
 test("Markdown is rendered: a heading is a heading, a script is text", async () => {
   const { api } = kit.engine({ routes: { "GET /v2/entries/ent_a/content": raw("# Pricing\n\nPro costs **29 USD**.\n\n<script>window.hacked = true</script>\n", "text/markdown") } })
   const host = await kit.mount("en", ContentTab, props(api, MD))

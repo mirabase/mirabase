@@ -190,6 +190,10 @@ A confirmed write is never replaced by older text because processing failed. Bet
 
 A write is committed before processing finishes. To wait for processing, send `Prefer: wait=N` on the write request (see `PUT /v2/spaces/{space_id}/files`). `N` is at most 10 seconds, or 30 with `for=memories` on a conversation `ingest`; a larger value is `422 validation_error` ([Waiting for processing](api.md#waiting-for-processing)).
 
+When you open a quote in a text or Markdown file, the console checks the cited position against the file.
+It shows source lines for citations so that only the cited occurrence is marked. If it cannot verify a
+single location, it keeps the fact visible without highlighting a line.
+
 ## Memory
 
 A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).

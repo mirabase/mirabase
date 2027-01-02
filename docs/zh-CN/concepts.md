@@ -193,6 +193,8 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 
 写入在处理完成之前就已提交。需要等待处理完成时，在写入请求中传入 `Prefer: wait=N`（见 `PUT /v2/spaces/{space_id}/files`）。`N` 最多 10 秒；对话 `ingest` 带 `for=memories` 时最多 30 秒；超出返回 `422 validation_error`（见 [Waiting for processing](../api.md#waiting-for-processing)）。
 
+在文本或 Markdown 文件中打开引文时，控制台会对照文件核对引用位置。查看引用时会显示源文件的行号，只标出引用的那一处。无法确定唯一位置时，保留事实说明，不标出具体行。
+
 <a id="memory"></a>
 ## 记忆
 

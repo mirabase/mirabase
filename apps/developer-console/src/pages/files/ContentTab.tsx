@@ -84,16 +84,39 @@ export function marksOfFact(fact: FactDetail, entryId: string): readonly Mark[] 
   }))
 }
 
-/** Where a mark's quote is in a text: its offsets where they still hold the quote, else the first place the quote stands. */
-export function locate(text: string, mark: Pick<Mark, "quote" | "start" | "end">): { readonly start: number; readonly end: number } | undefined {
-  if (mark.start !== undefined && mark.end !== undefined && text.slice(mark.start, mark.end) === mark.quote) return { start: mark.start, end: mark.end }
-  const at = text.indexOf(mark.quote)
-  if (at >= 0) return { start: at, end: at + mark.quote.length }
-  // The text as written may break a line where the extracted text has one space.
-  const loose = mark.quote.trim().split(/\s+/)
-  if (loose.length < 2) return undefined
-  const found = new RegExp(loose.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).exec(text)
-  return found === null ? undefined : { start: found.index, end: found.index + found[0].length }
+/** API positions count Unicode code points. The preview slices and numbers lines in UTF-16 units. */
+function atOffset(text: string, start: number): number | undefined {
+  // normalizeDocumentText can shift the extracted position onto another copy in the original.
+  // For such files rely only on the unique-match fallback.
+  if (/^\s|\r|\n{4}/u.test(text)) return undefined
+  let index = 0
+  let points = 0
+  for (const point of text) {
+    if (points === start) return index
+    points += 1
+    index += point.length
+  }
+  return undefined
+}
+
+/** Verify the cited position first. The extracted text may have different line breaks from the original file. */
+export function locate(text: string, mark: Pick<Mark, "quote" | "start" | "end" | "stale">): { readonly start: number; readonly end: number } | undefined {
+  const { start, end, quote } = mark
+  // Removing NUL during extraction may have joined a second, otherwise invisible match.
+  if (mark.stale || quote.trim() === "" || text.includes(String.fromCharCode(0))) return undefined
+  if (start !== undefined && end !== undefined && end - start === [...quote].length) {
+    const index = atOffset(text, start)
+    if (index !== undefined && text.startsWith(quote, index)) return { start: index, end: index + quote.length }
+  }
+
+  // A fallback must identify a single location, including overlapping and reflowed matches.
+  const words = quote.trim().split(/\s+/)
+  const pattern = new RegExp(words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g")
+  const first = pattern.exec(text)
+  if (first === null) return undefined
+  pattern.lastIndex = first.index + 1
+  if (pattern.test(text)) return undefined
+  return { start: first.index, end: first.index + first[0].length }
 }
 
 /** The line (from 1) an offset of a text is on. */
@@ -235,7 +258,7 @@ function Extracted({ transport, entry, version, onRefused, label }: Shared & { r
 }
 
 /** The note of a mark: what was learned, its state, and the way to the memory. */
-function MarkNote({ mark, line, found, fileId, keep }: { readonly mark: Mark; readonly line: number | undefined; readonly found: boolean; readonly fileId: string; readonly keep: URLSearchParams }) {
+function MarkNote({ mark, found, fileId, keep }: { readonly mark: Mark; readonly found: boolean; readonly fileId: string; readonly keep: URLSearchParams }) {
   const s = useStrings(FILES_STRINGS)
   const { t, language } = useI18n()
   const state = mark.status === "candidate" ? t("x.status.toReview") : mark.status === "confirmed" ? t("x.status.confirmed") : lookup(language, `status.${mark.status}`, mark.status)
@@ -244,7 +267,7 @@ function MarkNote({ mark, line, found, fileId, keep }: { readonly mark: Mark; re
       <div className="x-f-marknote-head"><span className="x-tag">{lookup(language, `mkind.${mark.kind}`, mark.kind)}</span><span className="x-f-marknote-text">{mark.text}</span></div>
       <div className="x-f-marknote-foot">
         <span className="x-muted">
-          {joinParts([line === undefined ? undefined : s("f.mark.line", { n: line }), state, !found ? s("f.mark.stale") : undefined, mark.servedAt === undefined ? undefined : s("f.mark.served", { time: ageText(mark.servedAt, language) })], language)}
+          {joinParts([state, !found ? s("f.mark.stale") : undefined, mark.servedAt === undefined ? undefined : s("f.mark.served", { time: ageText(mark.servedAt, language) })], language)}
         </span>
         <a className="x-link" href={hrefOf("/files", { kind: "memory", id: mark.memoryId, from: `file:${fileId}` }, keep)} onClick={onLinkClick}>{s("f.openMemory")}</a>
       </div>
@@ -268,7 +291,7 @@ function Source({ text, marks, at, fileId, keep, label }: { readonly text: strin
   const lost = marks.flatMap((mark, index) => (ranges[index] === undefined ? [mark] : []))
   return (
     <div ref={box} className="x-f-src" data-marked={marks.length > 0 ? "true" : undefined} role="group" aria-label={label}>
-      {lost.map((mark) => <MarkNote key={mark.evidenceId} mark={mark} line={undefined} found={false} fileId={fileId} keep={keep} />)}
+      {lost.map((mark) => <MarkNote key={mark.evidenceId} mark={mark} found={false} fileId={fileId} keep={keep} />)}
       {pieces.map((piece, index) => {
         if (piece.kind === "run") return <div key={index} className="x-f-run">{piece.text === "" ? "\n" : piece.text}</div>
         const shown = piece.marks.filter((mark) => open.has(mark))
@@ -284,7 +307,7 @@ function Source({ text, marks, at, fileId, keep, label }: { readonly text: strin
             <div className="x-f-run">{piece.parts.length === 0 ? "\n" : piece.parts.map((part, at2) => (part.mark === undefined ? part.text : <mark key={at2}>{part.text}</mark>))}</div>
             {shown.filter((mark) => { const range = ranges[mark]; return range !== undefined && lineOf(text, range.start) === piece.n }).map((mark) => {
               const found = marks[mark]
-              return found === undefined ? null : <MarkNote key={found.evidenceId} mark={found} line={undefined} found fileId={fileId} keep={keep} />
+              return found === undefined ? null : <MarkNote key={found.evidenceId} mark={found} found fileId={fileId} keep={keep} />
             })}
           </div>
         )
@@ -299,36 +322,19 @@ function TextFile({ transport, entry, version, onRefused, download, kind, marks,
   const key = `${entry.id}\n${version ?? ""}`
   const read = useRead(key, async (signal) => {
     const raw = await readRaw(transport, entry.id, version, PREVIEW_TEXT_MAX_BYTES, entry.file?.media_type ?? "", signal)
-    return decodePreviewText(raw.bytes)
+    // Count each line break once, including classic Mac exports, as normalizeDocumentText does.
+    return decodePreviewText(raw.bytes)?.replace(/\r\n?/g, "\n")
   })
-  const box = useRef<HTMLDivElement>(null)
   const text = read.now.state === "ready" ? read.now.value : undefined
-  const rendered = kind === "markdown"
-  const target = marks.find((mark) => mark.evidenceId === at || mark.memoryId === at)
-  useEffect(() => {
-    if (!rendered || target === undefined || text === undefined) return
-    const start = target.quote.trim().slice(0, 24).toLowerCase()
-    const hit = [...(box.current?.querySelectorAll("mark") ?? [])].find((mark) => (mark.textContent ?? "").toLowerCase().startsWith(start) || start.startsWith((mark.textContent ?? "").toLowerCase()))
-    hit?.scrollIntoView?.({ block: "center" })
-  }, [rendered, target, text])
   if (read.now.state === "loading") return <Lines />
   // Too large to read whole, or not text after all: the extracted text, a window at a time.
   if (read.now.state === "error" && read.now.error instanceof TooLarge) return <Extracted transport={transport} entry={entry} version={version} onRefused={onRefused} download={download} label={s("f.extracted")} />
   if (read.now.state === "error") return <Failed error={read.now.error} retry={read.retry} onRefused={onRefused} download={download} />
   if (text === undefined) return <Extracted transport={transport} entry={entry} version={version} onRefused={onRefused} download={download} label={s("f.extracted")} />
   if (text.trim() === "") return <p className="x-f-note" role="status">{s("f.noText")}</p>
-  return (
-    <div ref={box}>
-      {rendered
-        ? (
-          <>
-            {marks.map((mark) => { const range = locate(text, mark); return <MarkNote key={mark.evidenceId} mark={mark} line={range === undefined ? undefined : lineOf(text, range.start)} found={range !== undefined} fileId={entry.id} keep={keep} /> })}
-            <Markdown text={text} terms={marks.map((mark) => mark.quote)} className="x-f-md" />
-          </>
-        )
-        : <Source text={text} marks={marks} at={at} fileId={entry.id} keep={keep} label={nameOf(entry)} />}
-    </div>
-  )
+  // Markdown can turn distinct source strings into identical text. Draw citations on the source lines.
+  if (kind === "markdown" && marks.length === 0) return <Markdown text={text} className="x-f-md" />
+  return <Source text={text} marks={marks} at={at} fileId={entry.id} keep={keep} label={nameOf(entry)} />
 }
 
 /** A CSV or TSV as rows and columns. */
@@ -576,7 +582,11 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
   const old = shown !== undefined && shown.id !== current?.id
   const read = picked === undefined || (picked === current && !moved) ? pin.id : picked.id
   const marks = useMarks(api, entry.id, at, mapped && !diff && (kind === "markdown" || kind === "text"))
-  const visible = useMemo(() => marks.filter((mark) => !old || mark.versionId === shown.id), [marks, old, shown])
+  // Staleness is relative to the newest version. An old quote can still be located in its cited version.
+  const visible = useMemo(() => {
+    if (old) return marks.filter((mark) => mark.versionId === shown.id).map((mark) => ({ ...mark, stale: false }))
+    return marks.map((mark) => mark.versionId !== shown?.id ? { ...mark, stale: true } : mark)
+  }, [marks, old, shown])
   const shared: Shared = { transport, entry, version: read, onRefused, download }
   const format = officeFormatOf(entry.file?.media_type ?? "", entry.file?.path ?? "")
 
@@ -586,7 +596,7 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
   else if (diff) body = <p className="x-f-note" role="status">{s("f.changesFirst")}</p>
   // A file that could not be read has no document to draw: a frame would show the browser's own error. The banner above says why.
   else if (!old && entry.knowledge.state === "failed" && (kind === "pdf" || kind === "office")) body = null
-  else if (kind === "markdown" || kind === "text") body = <TextFile {...shared} kind={kind} marks={visible} at={at} keep={keep} />
+  else if (kind === "markdown" || kind === "text") body = <TextFile {...shared} version={visible.length > 0 ? shown?.id : read} kind={kind} marks={visible} at={at} keep={keep} />
   else if (kind === "table") body = <Delimited {...shared} />
   else if (kind === "office" && embeds && format !== undefined) body = <Office {...shared} format={format} tables={tables} />
   else if (kind === "office") body = format === "xlsx" ? <SheetText {...shared} tables={tables} /> : <Extracted {...shared} label={s("f.extracted")} />

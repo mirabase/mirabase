@@ -213,6 +213,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   Before, it passed over them, and the messages of all users became one conversation without a user. If you already
   imported a file like this, undo that import with `mirabase-migrate undo --state <file> --apply` before you import it
   again. Otherwise, rows can be written a second time, now under their users, and the first copies stay.
+- Console: file previews use the cited occurrence of a repeated sentence, even after emoji. When the location
+  is ambiguous the preview leaves the text unmarked instead of picking the first match (#671).
 - Parser version 6 → 7 (`PARSER_VERSION` in `@mirabase/document-parsing`), for text files saved as windows-1252 ("ANSI"
   on Windows) without a declared charset. When the only non-ASCII characters were apostrophes, bullets or letters next to
   ASCII letters, the file could be read as Shift_JIS or Big5, so `don’t` was stored and searched as `don稚`. Existing
