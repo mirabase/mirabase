@@ -34,7 +34,7 @@ import { durableEpisodeRelations } from "./episode-relations.js"
 import { isPrivateMemoryScope, withoutSuppressedFacts } from "./fact-suppressions.js"
 import { applyUserDirectives } from "./directive-retirement.js"
 import { pairEditReplacements, pairUnchangedRestatements } from "./edit-pairing.js"
-import { SUPERSEDED_STATE_PREFIX, standingFactSql } from "./fact-links.js"
+import { SUPERSEDED_STATE_PREFIX, closedFactSql, standingFactSql } from "./fact-links.js"
 
 export {
   CANDIDATE_REVIEW_STATE, DISTILLED_FACT_ID_PREFIX, distilledFactId, entryIdOfDistilledFact, liveFactSql,
@@ -882,6 +882,9 @@ async function versionText(engine: Engine, versionId: string): Promise<string | 
  * marked them stale), is written under a new id derived from the version, so the old fact is dropped and paired with
  * it by `editReplacements`. A fact whose quote still stands keeps its id (a rewording of a sentence that did not
  * change), and so does one `withCarriedIdentities` paired by its unchanged quotes (`restated`).
+ *
+ * A closed id can be absent from the previous distillation and still identify a historical decision. A correction
+ * also needs that row to undo its suppression. Pending candidates stay eligible for review under their existing ids.
  */
 async function withFreshIdentitiesForRewrites(
   engine: Engine,
@@ -891,22 +894,27 @@ async function withFreshIdentitiesForRewrites(
   batch: DurableExtractionBatch,
   restated: ReadonlySet<string> = new Set(),
 ): Promise<DurableExtractionBatch> {
-  const reused = batch.facts.filter((fact) => fact.status !== "deleted" && previousIds.includes(fact.id) && !restated.has(fact.id))
-  if (reused.length === 0) return batch
-  const rows = await engine.db.query<{ readonly id: string; readonly statement: string }>(
-    `SELECT f.id, f.statement FROM facts f
-      WHERE f.tenant = $1 AND f.id = ANY($2::text[]) AND f.status <> 'deleted'
-        AND NOT EXISTS (SELECT 1 FROM memory_provenance p
-                         WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
-                           AND p.entry_id = $3 AND p.state = 'live')`,
-    [engine.tenant, reused.map((fact) => fact.id), entryId],
+  const candidates = batch.facts.filter((fact) => fact.status !== "deleted")
+  if (candidates.length === 0) return batch
+  const previous = previousIds.filter((id) => !restated.has(id))
+  const rows = await engine.db.query<{ readonly id: string; readonly statement: string; readonly closed: boolean }>(
+    `SELECT f.id, f.statement, f.status = 'deleted' AS closed FROM facts f
+      WHERE f.tenant = $1 AND f.id = ANY($2::text[])
+        AND ((f.status = 'deleted' AND ${closedFactSql("f")})
+          OR (f.status <> 'deleted' AND f.id = ANY($4::text[])
+            AND NOT EXISTS (SELECT 1 FROM memory_provenance p
+                             WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
+                               AND p.entry_id = $3 AND p.state = 'live')))`,
+    [engine.tenant, candidates.map((fact) => fact.id), entryId, previous],
   )
-  const stored = new Map(rows.rows.map((row) => [row.id, normalizeMemoryText(row.statement)]))
+  const stored = new Map(rows.rows.map((row) => [row.id, row]))
   const suffix = hashParts(["edit-identity", versionId]).slice(0, 10)
   const renamed = new Map<string, string>()
-  for (const fact of reused) {
+  for (const fact of candidates) {
     const before = stored.get(fact.id)
-    if (before !== undefined && before !== normalizeMemoryText(fact.statement)) renamed.set(fact.id, `${fact.id}~${suffix}`)
+    if (before !== undefined && (before.closed || normalizeMemoryText(before.statement) !== normalizeMemoryText(fact.statement))) {
+      renamed.set(fact.id, `${fact.id}~${suffix}`)
+    }
   }
   if (renamed.size === 0) return batch
   return {
@@ -1150,8 +1158,11 @@ export async function writeEntryDistillation(
   // is recorded as replaced by it (`editReplacements`), so the old value stays listable as superseded with a link to
   // the new one instead of vanishing.
   const edited = input.keepEditHistory === true && previous.rows[0] !== undefined && previous.rows[0].content_hash !== input.contentHash
+  // A file written through MCP needs review. Close the old, confirmed value even while the new one waits.
+  // The reader follows the edit link only to a confirmed successor. Pending facts never enter `retired`.
+  const editFacts = input.candidate === true ? kept : facts
   const replacements = edited
-    ? editReplacements(retired, facts.filter((fact) => fact.status !== "deleted" && !previousIds.includes(fact.id)), await editTexts(engine, previous.rows[0]?.version_id, input.versionId))
+    ? editReplacements(retired, editFacts.filter((fact) => fact.status !== "deleted" && !previousIds.includes(fact.id)), await editTexts(engine, previous.rows[0]?.version_id, input.versionId))
     : new Map<string, string>()
   const superseded = retired.filter((fact) => replacements.has(fact.id))
     .map((fact) => ({ ...fact, reviewState: `${SUPERSEDED_STATE_PREFIX}${EDIT_SUPERSEDE_SUFFIX}${replacements.get(fact.id) ?? ""}` }))

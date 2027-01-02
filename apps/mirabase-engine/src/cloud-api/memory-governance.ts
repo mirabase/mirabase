@@ -9,7 +9,7 @@ import {
   relinkRetractedAttributeCells, retractAttributeEdgesOf, settleAttributeRevisions,
 } from "../consolidation/attribute-revision.js"
 import {
-  CANDIDATE_REVIEW_STATE, DISTILLED_FACT_ID_PREFIX, dropRelationsTouching, entryIdOfDistilledFact, liveFactSql, tombstones,
+  CANDIDATE_REVIEW_STATE, DISTILLED_FACT_ID_PREFIX, EDIT_SUPERSEDE_SUFFIX, dropRelationsTouching, entryIdOfDistilledFact, liveFactSql, tombstones,
 } from "../consolidation/entry-distillation.js"
 import {
   isPrivateMemoryScope, lockSuppressionScopeExclusive, suppressFact, suppressionScopes,
@@ -609,6 +609,7 @@ export type StillCorrected = { readonly entry: readonly FactText[]; readonly sha
  * Facts in the same suppression scope that another correction still keeps closed. The fingerprint they share must
  * survive an undo; see `liftCorrectionSuppression`. `except` is the `review_state` of the undo in progress. Dreaming
  * supersedes (`superseded:dream:<run>`) take the same path as corrections, so neither lifts the other.
+ * A file edit preserves history without writing a suppression. It must not keep a later correction in effect.
  */
 export async function stillCorrected(
   tx: Transaction,
@@ -628,6 +629,7 @@ export async function stillCorrected(
        JOIN entries e ON e.tenant = f.tenant AND e.id = split_part(f.id, ':', 2)
       WHERE f.tenant = $1 AND f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%'
         AND (f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' OR f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%')
+        AND NOT starts_with(f.review_state, '${SUPERSEDED_STATE_PREFIX}${EDIT_SUPERSEDE_SUFFIX}')
         AND f.review_state <> ALL($2::text[]) ${notRestoring}
         AND (e.id = $3 OR (e.collection_id IS NOT DISTINCT FROM $4 AND ${scope}))`,
     params,

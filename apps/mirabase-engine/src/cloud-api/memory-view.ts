@@ -525,12 +525,14 @@ function withForgottenBy(memory: DeveloperMemory, row: OutputRow, auth: AuthCont
 }
 
 function viewOf(row: OutputRow): DeveloperMemory {
+  // A proposed file edit is not a replacement until the candidate has been confirmed.
+  const unapprovedEdit = row.id.startsWith(DISTILLED_FACT_ID_PREFIX) && (row.status === "candidate" || row.status === "rejected")
   return {
     id: row.id,
     ...(row.entry_id === null ? {} : { entry_id: row.entry_id }),
     ...(row.space_id === null ? {} : { space_id: row.space_id }),
     scope: row.scope, kind: row.kind, status: row.status, text: row.text, pinned: row.pinned,
-    ...(row.supersedes === null ? {} : { supersedes: row.supersedes }),
+    ...(row.supersedes === null || unapprovedEdit ? {} : { supersedes: row.supersedes }),
     ...(row.valid_from === null ? {} : { valid_from: row.valid_from }),
     ...(row.valid_to === null ? {} : { valid_to: row.valid_to }),
     created_at: row.created_text,

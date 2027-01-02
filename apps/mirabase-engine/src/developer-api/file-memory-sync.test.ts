@@ -449,6 +449,53 @@ describe("replaced_by on a fact an edit of its file superseded", () => {
   const byId = async (o: Opened, id: string, query = ""): Promise<Replaced> =>
     await ok(o, "GET", `/v2/memories/${encodeURIComponent(id)}${query}`) as unknown as Replaced
 
+  test.each(["confirm", "reject"] as const)("MCP reschedule: a reviewed edit preserves the old decision (%s)", async (decision) => {
+    const o = await open(EVIDENCE)
+    const path = "/decisions/release.md"
+    const friday = "The release is on Friday."
+    const monday = "The release is on Monday."
+    const tuesday = "The release is on Tuesday."
+    const initial = await sync(o, path, friday)
+    const first = (await current(o, friday))?.id ?? ""
+    expect(await byId(o, first)).toMatchObject({ status: "confirmed", text: friday })
+
+    // Even with memory:confirm an MCP edit yields a candidate. Neither side can name it as a replacement yet.
+    const move = async (from: string, to: string, version: string, previous: string) => {
+      const response = await ok(o, "POST", "/mcp/full", {
+        jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mira.files.edit",
+          arguments: { space_id: TREE_SPACE, path, if_match: JSON.stringify(version), edits: [{ old_text: from, new_text: to }] } },
+      })
+      const result = response["result"] as { isError: boolean; content: { text: string }[] }
+      expect(result.isError, JSON.stringify(result)).toBe(false)
+      const saved = JSON.parse(result.content[0]?.text ?? "") as { version_id: string }
+      await processUntilIdle(o.fixture.engine)
+      const candidate = await current(o, to)
+      expect(candidate).toMatchObject({ status: "candidate", text: to })
+      expect(candidate?.supersedes).toBeUndefined()
+      const next = candidate?.id ?? ""
+      const old = await byId(o, previous)
+      expect(old).toMatchObject({ status: "superseded", text: from })
+      expect(old.replaced_by).toBeUndefined()
+      await ok(o, "POST", `/v2/memories/${encodeURIComponent(next)}/review`, { decision })
+      await processUntilIdle(o.fixture.engine)
+      return { version: saved.version_id, id: next }
+    }
+
+    const second = await move(friday, monday, initial.version, first)
+    if (decision === "reject") {
+      expect((await byId(o, first)).replaced_by).toBeUndefined()
+      expect((await byId(o, second.id)).supersedes).toBeUndefined()
+      expect(await current(o, monday)).toBeUndefined()
+      return
+    }
+    expect(await byId(o, second.id)).toMatchObject({ status: "confirmed", supersedes: first })
+    expect((await byId(o, first)).replaced_by).toMatchObject({ id: second.id, text: monday })
+    const third = await move(monday, tuesday, second.version, second.id)
+    expect(new Set([first, second.id, third.id]).size).toBe(3)
+    expect(await byId(o, first)).toMatchObject({ status: "superseded", text: friday, replaced_by: { id: third.id, text: tuesday } })
+    expect(await byId(o, third.id)).toMatchObject({ status: "confirmed", text: tuesday, supersedes: second.id })
+  }, 120_000)
+
   test("the old value names the new one in the list and by id; the new one names nothing", async () => {
     const o = await open(EVIDENCE)
     const { entry } = await sync(o, "/docs/plan.md", PLAN(300))
@@ -480,8 +527,7 @@ describe("replaced_by on a fact an edit of its file superseded", () => {
 
   test("edited twice: both old values name the current one, through the value in between", async () => {
     const o = await open(EVIDENCE)
-    // The stand-in derives the id from the subject; a subject that changes with each revision gives each value its own
-    // id, so the chain is 300 → 90 → 60 (with the same id each time the model would overwrite the first value in place).
+    // Changing the subject makes the stand-in return a different id for each revision.
     const plan = (revision: number, ttl: number) => `# Cache plan\n\nThe Redis cache TTL of revision ${String(revision)} is ${String(ttl)} seconds.\n`
     const { entry } = await sync(o, "/docs/plan.md", plan(1, 300))
     await sync(o, "/docs/plan.md", plan(2, 90))
@@ -493,6 +539,59 @@ describe("replaced_by on a fact an edit of its file superseded", () => {
       ["The Redis cache TTL of revision 1 is 300 seconds.", { id: now?.id, text: now?.text }],
       ["The Redis cache TTL of revision 2 is 90 seconds.", { id: now?.id, text: now?.text }],
     ])
+  }, 120_000)
+
+  test.each(["Tuesday", "Friday"])("Friday → Monday → %s with the same model id preserves both earlier decisions", async (day) => {
+    const o = await open(EVIDENCE)
+    const path = "/decisions/release.md"
+    const friday = "The release is on Friday."
+    const monday = "The release is on Monday."
+    const final = `The release is on ${day}.`
+    const { entry } = await sync(o, path, friday)
+    const first = await current(o, friday)
+    await sync(o, path, monday)
+    const second = await current(o, monday)
+    await sync(o, path, final)
+    const latest = await current(o, final)
+
+    expect(await texts(o, entry)).toEqual([final])
+    expect(latest?.supersedes).toBe(second?.id)
+    const replacement = { id: latest?.id, text: final }
+    expect(await byId(o, first?.id ?? "")).toMatchObject({ text: friday, status: "superseded", replaced_by: replacement })
+    expect(await byId(o, second?.id ?? "")).toMatchObject({
+      text: monday, status: "superseded", supersedes: first?.id, replaced_by: replacement,
+    })
+    expect(new Set([first?.id, second?.id, latest?.id]).size).toBe(3)
+    expect(await texts(o, entry, "superseded")).toEqual([friday, monday])
+  }, 120_000)
+
+  test.each([false, true])("an edit preserves the corrected fact for undo (earlier identical decision: %s)", async (repeated) => {
+    const o = await open(EVIDENCE)
+    const path = "/decisions/release.md"
+    const friday = "The release is on Friday."
+    const monday = "The release is on Monday."
+    const tuesday = "The release is on Tuesday."
+    const { entry } = await sync(o, path, friday)
+    if (repeated) {
+      await sync(o, path, monday)
+      await sync(o, path, friday)
+    }
+    const original = (await current(o, friday))?.id ?? ""
+    const correction = await ok(o, "POST", `/v2/memories/${encodeURIComponent(original)}/correct`, { text: monday })
+    const id = correction["id"] as string
+    await processUntilIdle(o.fixture.engine)
+
+    await sync(o, path, tuesday)
+    expect(await texts(o, entry)).toEqual([tuesday])
+    expect(await byId(o, original)).toMatchObject({ text: friday, status: "superseded" })
+    expect(await byId(o, id)).toMatchObject({ text: monday, supersedes: original })
+
+    // The file has moved on. Undo permits a later Friday without reinstating it over Tuesday.
+    expect(await ok(o, "POST", `/v2/memories/${encodeURIComponent(id)}/undo`)).toMatchObject({ status: "undone" })
+    await processUntilIdle(o.fixture.engine)
+    expect(await texts(o, entry)).toEqual([tuesday])
+    await sync(o, path, friday)
+    expect(await texts(o, entry)).toEqual([friday])
   }, 120_000)
 
   test("the new value forgotten: the old one no longer names it", async () => {

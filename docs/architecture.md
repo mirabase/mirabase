@@ -45,6 +45,15 @@ There is no separate message broker: jobs are rows in the main database. Workers
 - **Purge.** Purging the file removes its provenance rows. A memory only this file supported is deleted; one another file still supports stays, without this source.
 - **Forgetting.** A sweep runs in the background (every minute; the two reporting rules every hour) and never calls a model. A row that stayed stale past the grace period (`MIRABASE_MEMORY_STALE_GRACE_MINUTES`, 6 hours by default) retires its memory, keeping it as history. A memory whose sources are all gone is reported, and deleted only with `MIRABASE_MEMORY_FORGETTING=apply`. A memory nobody has used for a long time is reported only, and only with `MIRABASE_MEMORY_FORGET_UNUSED=report`; it is never deleted for that reason. A memory forgotten through the API (`DELETE /v2/memories/{memory_id}`) is hidden at once and can be restored for 30 days (`MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS`); the sweep checks that the original forget is still due in the erase transaction. A restore cancels that erase, and forgetting the same memory again starts a new retention period.
 
+An edit that replaces a decision preserves the superseded memory under its original ID. If a release moves
+from Friday to Monday and then back to Friday, the original Friday decision stays superseded and the new one has its own ID.
+With memory evidence enabled, `replaced_by` on either earlier decision leads to the current one while the chain
+remains readable. A later file edit also preserves the original ID of a manually corrected fact. Undoing that
+correction lets a future extraction record the old wording again without replacing a newer decision in the file.
+If the new value needs review, the earlier confirmed value remains in history. The pending or rejected value
+does not appear as its replacement. Once confirmed, the new value names the old one in `supersedes` and the
+old one can point to the new one in `replaced_by`.
+
 ### A search or an answer
 
 ```mermaid
