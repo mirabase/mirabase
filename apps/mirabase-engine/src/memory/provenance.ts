@@ -495,6 +495,57 @@ function plainHeading(content: string): string {
                          FROM '^ {0,3}#{1,6} ([^#[:space:]]+(?: [^#[:space:]]+)*)$'))`
 }
 
+// Only compare versions that resolve to a single short document of this entry.
+function singleDocument(version: string, entry: string): string {
+  return `(
+    SELECT content FROM (
+      SELECT o.content, count(*) OVER () AS documents_found
+        FROM documents o JOIN versions v ON v.id = o.version_id
+       WHERE v.id = ${version} AND v.entry_id = ${entry}
+    ) matches
+    WHERE documents_found = 1 AND octet_length(content) <= ${FRESH_TEXT_MAX_BYTES}
+  )`
+}
+
+const unlocated = "p.span_method IS NULL AND p.byte_start IS NULL AND p.byte_end IS NULL AND p.written_version_id <> p.version_id"
+
+// A short section can come back without its label. While both copies match, leave the
+// span unknown. A later edit can rule out the remaining copy if it replaces just the
+// line under the original heading. Require the other section, including the label,
+// to be intact. Return the byte offset in the *previous* document for a stale window.
+// Paragraphs are separated by a blank line. Try both orders without interpreting titles.
+function replacedUnlabeledLine(next: string): string {
+  return `(
+    SELECT CASE WHEN cited = 1 THEN octet_length(heading) + 2
+                ELSE octet_length(d.content) - octet_length(quote) END
+      FROM ${singleDocument("p.written_version_id", "p.entry_id")} original
+      CROSS JOIN ${singleDocument("p.version_id", "p.entry_id")} d
+      CROSS JOIN LATERAL (
+        SELECT string_to_array(original.content, chr(10)) AS lines,
+               string_to_array(d.content, repeat(chr(10), 2)) AS prior,
+               string_to_array(${next}, repeat(chr(10), 2)) AS edited
+        OFFSET 0
+      ) sections
+      CROSS JOIN (VALUES (1, 3), (3, 1)) AS pair(cited, other)
+      CROSS JOIN LATERAL (
+        SELECT lines[1] AS heading, lines[4] AS quote, edited[cited + 1] AS replacement
+      ) passage
+     WHERE ${QUOTE_HASH("d.content")} = p.document_hash
+       AND cardinality(lines) = 4 AND lines[2] = '' AND lines[3] ~ '^[^#[:space:]:：]+[:：]$'
+       AND quote ~ '[^[:space:]]' AND quote !~ '^ {0,3}#' AND ${QUOTE_HASH("quote")} = p.quote_hash
+       AND strpos(original.content, quote) = length(original.content) - length(quote) + 1
+       AND cardinality(prior) = 4 AND prior[cited] = heading AND prior[cited + 1] = quote
+       AND ${plainHeading("heading")} <> ${plainHeading("prior[other]")}
+       AND strpos(prior[other], chr(10)) = 0 AND strpos(prior[other], quote) = 0
+       AND prior[other + 1] = lines[3] || chr(10) || quote
+       AND cardinality(edited) = 4 AND edited[cited] = heading
+       AND edited[other] = prior[other] AND edited[other + 1] = prior[other + 1]
+       AND replacement ~ '[^[:space:]]' AND replacement !~ '^ {0,3}#'
+       AND strpos(replacement, chr(10)) = 0
+       AND strpos(replacement, quote) = 0
+  )`
+}
+
 // A first match can outlive its original version. Before following it past a new duplicate,
 // check the written version too. A previously ambiguous quote can become unique merely by
 // losing the cited copy. Require one document with one hit and its whole introduction.
@@ -644,8 +695,10 @@ const displacedInBuffer = `EXISTS (
     ) l
    WHERE fresh.tenant = p.tenant AND fresh.entry_id = p.entry_id
      AND fresh.version_id = current_entry.latest_version_id
-     AND p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(d.content)
-     AND CASE WHEN l.pos >= 0 AND encode(sha256(prev.body), 'hex') = p.document_hash
+     AND CASE WHEN p.span_method IS NULL THEN
+           ${replacedUnlabeledLine("convert_from(doc.body, 'UTF8')")} IS NOT NULL
+         WHEN p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(d.content)
+               AND l.pos >= 0 AND encode(sha256(prev.body), 'hex') = p.document_hash
                AND encode(sha256(cited.quote), 'hex') = p.quote_hash THEN
            ${outsideCitedRange("position(l.quote IN substr(doc.body, l.pos + 2)) > 0", retainedPassage)}
          ELSE FALSE END
@@ -657,9 +710,10 @@ export function displacedQuoteSql(fact: string, entry: string): string {
     SELECT 1 FROM memory_provenance p
       JOIN entries current_entry ON current_entry.tenant = p.tenant AND current_entry.id = p.entry_id
      WHERE p.tenant = ${fact}.tenant AND p.memory_kind = 'fact' AND p.memory_id = ${fact}.id
-       AND p.origin = 'source' AND p.entry_id = ${entry}.id AND p.span_method = 'window'
-       AND CASE WHEN p.state = 'stale' THEN p.version_id <> current_entry.current_version_id
+       AND p.origin = 'source' AND p.entry_id = ${entry}.id
+       AND CASE WHEN p.state = 'stale' AND p.span_method = 'window' THEN p.version_id <> current_entry.current_version_id
                 WHEN p.state = 'live' AND current_entry.source_type = 'file'
+                 AND (p.span_method = 'window' OR (${unlocated}))
                  AND p.version_id = current_entry.current_version_id
                  AND p.version_id <> current_entry.latest_version_id THEN ${displacedInBuffer}
                 ELSE FALSE END
@@ -725,6 +779,10 @@ export async function reanchorEntryProvenance(
        SELECT p.memory_id, p.quote_hash, p.version_id, p.document_hash, p.byte_start, p.byte_end, p.state,
               p.origin = 'source' AND p.span_method = 'window' AS anchored,
               p.written_version_id,
+              CASE WHEN p.origin = 'source' AND p.state = 'live' AND ${unlocated}
+                     AND ${QUOTE_HASH("COALESCE(q.quote, o.quote)")} = p.quote_hash
+                   THEN (SELECT ${replacedUnlabeledLine("doc.content")} FROM doc
+                          WHERE octet_length(doc.body) <= ${FRESH_TEXT_MAX_BYTES}) END AS replaced_at,
               p.origin = 'source' AND p.state = 'live' AND p.span_method = 'first_match'
                 AND p.written_version_id IS NOT NULL AS first_match,
               convert_to(NULLIF(COALESCE(q.quote, o.quote), ''), 'UTF8') AS quote
@@ -736,9 +794,16 @@ export async function reanchorEntryProvenance(
        SELECT s.*, octet_length(s.quote) AS width, NULLIF(position(s.quote IN doc.body), 0) - 1 AS pos
          FROM sources s LEFT JOIN doc ON TRUE
      ), checked AS MATERIALIZED (
-       SELECT l.memory_id, l.quote_hash, l.pos, l.width, hits.repeated,
-              CASE WHEN prev.body IS NULL THEN
+       SELECT l.memory_id, l.quote_hash, l.pos, l.width, hits.repeated, l.replaced_at,
+              CASE WHEN l.replaced_at IS NOT NULL THEN 'displaced'
+                   WHEN prev.body IS NULL THEN
                      CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced' END
+                   -- A quick revert can also restore the missing label. An exact copy of the written
+                   -- document with one hit identifies it even when neither edge of the stale window matches.
+                   WHEN l.anchored AND l.state = 'stale' AND l.written_version_id = $4
+                    AND l.pos IS NOT NULL AND NOT hits.repeated
+                    AND doc.content = (SELECT content FROM ${singleDocument("l.written_version_id", "$2")} written)
+                   THEN 'written'
                    WHEN prev.restored_at IS NOT NULL THEN 'passage'
                    -- Check for the other copy first. At a file edge the suffix or prefix can be just the quote.
                    WHEN edges.other_copy AND (l.pos IS NULL OR ${outsideCitedRange("hits.repeated", "local_hit.pos")})
@@ -804,7 +869,7 @@ export async function reanchorEntryProvenance(
          ) local_hit
          LEFT JOIN LATERAL (
            SELECT position(doc.body IN prev.body) - 1 AS pad
-            WHERE $4 AND l.pos IS NOT NULL AND octet_length(prev.body) > octet_length(doc.body)
+            WHERE $4::text IS NOT NULL AND l.pos IS NOT NULL AND octet_length(prev.body) > octet_length(doc.body)
             OFFSET 0
          ) restored ON TRUE
          LEFT JOIN LATERAL (
@@ -815,7 +880,7 @@ export async function reanchorEntryProvenance(
          ) wrapped ON TRUE
      ), target AS (
        -- A hit can support the quote without identifying a particular passage.
-       SELECT memory_id, quote_hash, width, anchor,
+       SELECT memory_id, quote_hash, width, anchor, replaced_at,
               pos IS NOT NULL AND anchor IS DISTINCT FROM 'displaced' AS present,
               CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted
                           WHEN 'contained' THEN unwrapped WHEN 'wrapped' THEN enclosed
@@ -826,8 +891,8 @@ export async function reanchorEntryProvenance(
      UPDATE memory_provenance p
         SET version_id = CASE WHEN t.anchor = 'displaced' THEN p.version_id ELSE $3 END,
             document_hash = CASE WHEN t.anchor = 'displaced' THEN p.document_hash ELSE (SELECT document_hash FROM doc) END,
-            byte_start = CASE WHEN t.anchor = 'displaced' THEN p.byte_start ELSE t.start_at END,
-            byte_end = CASE WHEN t.anchor = 'displaced' THEN p.byte_end ELSE t.start_at + t.width END,
+            byte_start = CASE WHEN t.anchor = 'displaced' THEN coalesce(t.replaced_at, p.byte_start) ELSE t.start_at END,
+            byte_end = CASE WHEN t.anchor = 'displaced' THEN coalesce(t.replaced_at + t.width, p.byte_end) ELSE t.start_at + t.width END,
             span_method = CASE WHEN t.anchor IS NOT NULL THEN 'window' WHEN t.start_at IS NOT NULL THEN 'first_match' END,
             state = CASE WHEN t.present THEN 'live' ELSE 'stale' END,
             reason = CASE WHEN t.present THEN 'reanchored' ELSE 'version_switched' END,
@@ -836,7 +901,7 @@ export async function reanchorEntryProvenance(
        FROM target t
       WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
         AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
-    [tenant, input.entryId, input.versionId, input.unchangedFrom !== undefined],
+    [tenant, input.entryId, input.versionId, input.unchangedFrom ?? null],
   )
   // Account memories carry no quote to verify against an ordinary document: their rows only follow the entry.
   await db.query(

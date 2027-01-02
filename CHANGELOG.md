@@ -113,6 +113,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   or after the original section, leaving that section and its own heading intact.
   If the heading itself changed, a citation can follow the complete original section when
   it and the renamed copy occupy opposite ends of the file and the quote occurs only twice.
+  For a short decision under a heading, the original section may return without its one-line
+  label. If a later edit replaces just its decision line and leaves the labeled copy intact under
+  a different heading, the copy no longer keeps the old decision current. Restoring the original
+  file before extraction runs can bring the decision back.
   Rerunning extraction with a new prompt preserves the verified position of an unchanged fact and quote
   when any new extraction window still contains it.
   A second upload that reuses the facts also keeps their verified positions on its own version.

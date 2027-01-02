@@ -149,6 +149,56 @@ describe("knowledge items in the context pack", () => {
   })
 
   test.each([
+    ["approved", "first"], ["approved", "last"], ["archived", "first"], ["archived", "last"],
+  ])("a repeated line loses its label before the %s date changes (approval %s)", async (changed, order) => {
+    const at = await open(ON)
+    const path = "/decisions/release.md"
+    const original = "# ✅ " + labeled
+    const archive = "# 📝 " + otherLabel
+    const entry = await write(at, path, original)
+    const client = fileClient(at.app, () => at.admin.token)
+    const read = await decisionReader(at)
+    const publish = async () => {
+      while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* No further extraction. */ }
+    }
+    const span = async () => (await at.fixture.admin.query(
+      "SELECT version_id, state, span_method, byte_start, byte_end FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
+    )).rows
+    await client.write(path, archive)
+    await publish()
+    const approval = original.replace("Date:\n", "")
+    const plan = (a: string, b: string) => (order === "first" ? [a, b] : [b, a]).join("\n\n")
+    const duplicate = plan(approval, archive)
+    const copy = await client.write(path, duplicate)
+    await publish()
+    expect(await span()).toEqual([{ version_id: copy.version_id, state: "live", span_method: null, byte_start: null, byte_end: null }])
+
+    const approved = changed === "approved"
+    const edit = await client.write(path, approved
+      ? plan(approval.replace("10-03", "10-06"), archive)
+      : plan(approval, archive.replace("10-03", "10-07")))
+    for (const phase of ["pending", "published"]) {
+      if (phase === "published") await publish()
+      for (const q of [undefined, releaseLine]) {
+        expect.soft((await read(q)).map(row => [row.status, row.quote])).toEqual(approved ? [] : [["confirmed", releaseLine]])
+      }
+    }
+    const start = Buffer.byteLength(duplicate.slice(0, duplicate.indexOf(releaseLine, duplicate.indexOf(approval))))
+    expect(await span()).toEqual([{
+      version_id: approved ? copy.version_id : edit.version_id, state: approved ? "stale" : "live",
+      span_method: approved ? "window" : "first_match", byte_start: start, byte_end: start + Buffer.byteLength(releaseLine),
+    }])
+    if (approved) {
+      const reverted = await client.write(path, original)
+      await publish()
+      expect(await read(releaseLine)).toMatchObject([{ status: "confirmed", quote: releaseLine }])
+      expect(await span()).toMatchObject([{
+        version_id: reverted.version_id, state: "live", byte_start: Buffer.byteLength(original) - Buffer.byteLength(releaseLine),
+      }])
+    }
+  })
+
+  test.each([
     ["Approved plan", "first"], ["Approved plan", "last"],
     ["Archived plan", "first"], ["Archived plan", "last"],
     ["Approved plan", "first with two archived copies"], ["Archived plan", "first with two archived copies"],
