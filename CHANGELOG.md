@@ -99,6 +99,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   The check ignores the same surrounding whitespace as
   the text parser. It tracks citations across quick reverts, additions
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
+  When an approved date changes and the text between sections shrinks, several archived copies
+  of the old date no longer keep the approval current if the unchanged edges account for every copy.
+  A unique line introducing the quote can keep a valid approval in place when the last archive is removed.
   If the old file appears exactly once between a new preface and footer, citations follow it even
   when the footer repeats the last sentence.
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,

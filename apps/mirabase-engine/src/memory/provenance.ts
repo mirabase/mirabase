@@ -416,21 +416,70 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 // always refer to the exact bytes of each document.
 const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
 
-// The suffix after the cited quote can shift when the replacement has a different byte length.
-const suffixStart = "(octet_length(doc.body) - prev.tail + l.width)"
-const sameSuffix = `substr(doc.body, ${suffixStart} + 1) = substr(prev.body, l.byte_end + 1)`
+// A shortened comparison must not mistake an intact approval at EOF for a
+// removed footer. Match its exact lead-in on a line boundary, including every
+// intervening newline. Try the last nonblank line and its paragraph (a label
+// like "Date:" may repeat). Require the lead-in itself, without the quote, to be
+// unique in each version. Prefix both files with LF to include their first line.
+const retainedPassage = `(
+  SELECT hit + octet_length(preamble) - 2
+    FROM (
+      SELECT convert_from(substr(prev.body, 1, l.byte_start), 'UTF8') AS lead,
+             convert_to(chr(10), 'UTF8') AS lf
+      OFFSET 0
+    ) parts
+    CROSS JOIN LATERAL (SELECT rtrim(lead, chr(10)) AS trimmed OFFSET 0) lines
+    CROSS JOIN LATERAL (VALUES (split_part(trimmed, chr(10), -1)),
+                               (split_part(trimmed, chr(10) || chr(10), -1))) labels(intro)
+    CROSS JOIN LATERAL (
+      SELECT lf || convert_to(intro || substr(lead, length(trimmed) + 1), 'UTF8') AS preamble,
+             lf || convert_to(intro, 'UTF8') || CASE WHEN lead = trimmed THEN ''::bytea ELSE lf END AS marker
+      OFFSET 0
+    ) block_text
+    CROSS JOIN LATERAL (
+      SELECT position(marker IN lf || doc.body) AS hit, position(marker IN lf || prev.body) AS old_hit
+      OFFSET 0
+    ) positions
+   WHERE btrim(intro) <> '' AND hit > 0 AND old_hit > 0
+     AND old_hit + octet_length(preamble) - 2 = l.byte_start
+     AND position(marker IN substr(lf || prev.body, old_hit + 1)) = 0
+     AND position(marker IN substr(lf || doc.body, hit + 1)) = 0
+     AND substr(lf || doc.body, hit, octet_length(preamble) + l.width) = preamble || l.quote
+   LIMIT 1
+)`
 
-// If the first hit is in the unchanged prefix, look for any hit outside it. We can also
-// exclude the unchanged suffix when the two regions do not overlap. Include width - 1
-// bytes on each boundary so even a quote spanning a deletion counts as a possible hit.
-const copiesOutsideRange = `(
-  (l.pos + l.width <= l.byte_start
-    AND substr(doc.body, 1, l.byte_start) = substr(prev.body, 1, l.byte_start)
-    AND position(l.quote IN substr(doc.body, l.byte_start - l.width + 2,
-      CASE WHEN ${suffixStart} >= l.byte_start AND ${sameSuffix}
-           THEN ${suffixStart} - l.byte_start + 2 * (l.width - 1)
+// Look for hits outside the unchanged edges. First compare up to the cited range.
+// If neither edge still contains the citation, a second edit in the gap can shorten
+// the comparison to the nearest other quote on each side. Reverse complete UTF-8
+// text to find the last preceding hit, then measure the retained prefix in bytes.
+// A missing hit gives a NULL boundary, so only the other edge can prove displacement.
+// Exclude both edges only when they do not overlap. Keep width - 1 bytes on
+// each boundary so a quote spanning a deletion still counts as a possible hit.
+const copiesOutsideRange = (retained: string): string => `EXISTS (
+  SELECT 1 FROM (
+    SELECT l.byte_start AS prefix_end, substr(prev.body, l.byte_end + 1) AS suffix
+    UNION ALL
+    SELECT octet_length(substr(lead_text, NULLIF(strpos(lead_text, reverse(convert_from(l.quote, 'UTF8'))), 0))),
+           substr(tail_bytes, NULLIF(position(l.quote IN tail_bytes), 0))
+      FROM (
+        SELECT reverse(convert_from(substr(prev.body, 1, l.byte_start), 'UTF8')) AS lead_text,
+               substr(prev.body, l.byte_end + 1) AS tail_bytes
+        OFFSET 0
+      ) parts
+     WHERE substr(doc.body, 1, l.byte_end) <> substr(prev.body, 1, l.byte_end)
+       AND ${retained} IS NULL
+       AND substr(doc.body, octet_length(doc.body) - prev.tail + 1) <> substr(prev.body, l.byte_start + 1)
+    OFFSET 0
+  ) bounds
+  CROSS JOIN LATERAL (SELECT octet_length(doc.body) - octet_length(suffix) AS suffix_start) shifted
+  CROSS JOIN LATERAL (SELECT substr(doc.body, suffix_start + 1) = suffix AS same_suffix) matched
+  WHERE (l.pos + l.width <= prefix_end
+    AND substr(doc.body, 1, prefix_end) = substr(prev.body, 1, prefix_end)
+    AND position(l.quote IN substr(doc.body, prefix_end - l.width + 2,
+      CASE WHEN suffix_start >= prefix_end AND same_suffix
+           THEN suffix_start - prefix_end + 2 * (l.width - 1)
            ELSE octet_length(doc.body) END)) = 0)
-  OR (l.pos >= ${suffixStart} AND ${sameSuffix})
+    OR (l.pos >= suffix_start AND same_suffix)
 )`
 
 // A first match can outlive its original version. Before following it past a new duplicate,
@@ -531,7 +580,7 @@ const displacedInBuffer = `EXISTS (
      AND CASE WHEN l.pos >= 0 AND encode(sha256(prev.body), 'hex') = p.document_hash
                AND encode(sha256(cited.quote), 'hex') = p.quote_hash THEN
            CASE WHEN position(l.quote IN substr(doc.body, l.pos + 2)) = 0
-                THEN ${singleCopyOutsideRange} ELSE ${copiesOutsideRange} END
+                THEN ${singleCopyOutsideRange} ELSE ${copiesOutsideRange(retainedPassage)} END
          ELSE FALSE END
 )`
 
@@ -628,7 +677,7 @@ export async function reanchorEntryProvenance(
                       OR position(l.quote IN substr(prev.body, l.byte_end + 1)) > 0)
                     AND (l.pos IS NULL OR CASE WHEN NOT hits.repeated THEN
                       ${singleCopyOutsideRange}
-                    ELSE ${copiesOutsideRange} END) THEN 'displaced'
+                    ELSE ${copiesOutsideRange("local_hit.pos")} END) THEN 'displaced'
                    -- The footer can repeat the exact suffix starting at the citation. Prefer
                    -- the whole old document when it occurs only once, even for a verified window.
                    -- Search one byte past its start to include overlapping copies.
@@ -643,9 +692,10 @@ export async function reanchorEntryProvenance(
                    WHEN restored.pad > 0 AND l.byte_start >= restored.pad
                     AND l.byte_end <= restored.pad + octet_length(doc.body)
                     AND position(doc.body IN substr(prev.body, restored.pad + 2)) = 0 THEN 'contained'
+                   WHEN local_hit.pos IS NOT NULL THEN 'passage'
                    WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped,
-              l.byte_start + wrapped.pad AS enclosed
+              l.byte_start + wrapped.pad AS enclosed, local_hit.pos AS retained
          FROM located l LEFT JOIN doc ON TRUE
          -- A second hit can overlap the first. The byte offset is zero-based.
          CROSS JOIN LATERAL (
@@ -673,6 +723,11 @@ export async function reanchorEntryProvenance(
            SELECT substr(doc.body, 1, l.byte_end) = substr(prev.body, 1, l.byte_end) AS same_prefix,
                   substr(doc.body, octet_length(doc.body) - prev.tail + 1) = substr(prev.body, l.byte_start + 1) AS same_suffix
          ) edges
+         CROSS JOIN LATERAL (
+           SELECT CASE WHEN l.anchored AND l.state = 'live' AND hits.repeated AND NOT edges.same_prefix AND NOT edges.same_suffix
+                       THEN ${retainedPassage} END AS pos
+           OFFSET 0
+         ) local_hit
          LEFT JOIN LATERAL (
            SELECT position(doc.body IN prev.body) - 1 AS pad
             WHERE $4 AND l.pos IS NOT NULL AND octet_length(prev.body) > octet_length(doc.body)
@@ -690,6 +745,7 @@ export async function reanchorEntryProvenance(
               pos IS NOT NULL AND anchor IS DISTINCT FROM 'displaced' AS present,
               CASE anchor WHEN 'displaced' THEN NULL WHEN 'prefix' THEN byte_start WHEN 'suffix' THEN shifted
                           WHEN 'contained' THEN unwrapped WHEN 'wrapped' THEN enclosed
+                          WHEN 'passage' THEN retained
                           ELSE CASE WHEN NOT repeated THEN pos END END AS start_at
          FROM checked
      )

@@ -141,6 +141,10 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first with two archived copies"], ["Archived plan", "first with two archived copies"],
     ["Approved plan", "last with two archived copies"], ["Archived plan", "last with two archived copies"],
     ["Approved plan", "on both sides"], ["Archived plan", "on both sides"],
+    ["Approved plan", "first with two archived copies and less text"], ["Archived plan", "first with two archived copies and less text"],
+    ["Approved plan", "last with two archived copies and less text"], ["Archived plan", "last with two archived copies and less text"],
+    ["Approved plan", "on both sides and less text"], ["Archived plan", "on both sides and less text"],
+    ["Approved plan", "on both sides before removing the last archive"],
     ["Approved plan", "first with intervening edit"],
     ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
     ["Approved plan", "first with preface and footer revert"], ["Archived plan", "first with preface and footer revert"],
@@ -199,13 +203,14 @@ describe("knowledge items in the context pack", () => {
     const intro = (wrap ? "前言 🪐.\n\n" : "") + progress
     const shorten = order.includes("after shortening")
     const shorter = addCopy || order.endsWith("one prompt") ? 21 : 80
-    const repeated = order.endsWith("two archived copies")
-    const plan = (archive: string, release: string, lines = 118) => {
+    const repeated = order.includes("two archived copies")
+    const bothSides = order.startsWith("on both sides")
+    const plan = (archive: string, release: string, lines = 118, withLast = bothSides) => {
       const background = Array.from({ length: lines }, (_, i) => `Background for the release team with neutral observations ${i}.\n`).join("")
       const a = `# Archived plan 📝\n\n${archive}` + (repeated ? `\n\nPrevious release: ${archive}` : "")
       const b = `# Approved plan ✅\n\n${release}` + (shorten ? "\n\nRelease owner signs off." : "")
       // The last archive stays untouched even when the first one changes.
-      if (order === "on both sides") return [a, b, `# Earlier plan 📁\n\n${old}`].join(`\n\n${background}\n`)
+      if (withLast) return [a, b, `# Earlier plan 📁\n\n${old}`].join(`\n\n${background}\n`)
       return (order.startsWith("last") ? [b, a] : [a, b]).join(`\n\n${background}\n`)
     }
     const path = "/decisions/release.md"
@@ -279,7 +284,7 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const checkPending = appended || simultaneous || repeated || order === "on both sides" || reflow || compact
+    const checkPending = appended || simultaneous || repeated || bothSides || reflow || compact
     const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
@@ -313,6 +318,24 @@ describe("knowledge items in the context pack", () => {
       await confirm()
       expect(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
     }
+    if (readDecision && order.endsWith("removing the last archive")) {
+      // Remove the trailing archive and shorten the first gap. The last match is now the approval.
+      const kept = plan(old, old, 110, false)
+      const saved = await client.write(path, kept)
+      expect.soft(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
+      await publish()
+      expect.soft(await readDecision()).toMatchObject([{ quote: old, status: "confirmed" }])
+      expect.soft(await location()).toMatchObject([{
+        state: "live", version_id: saved.version_id, span_method: "window",
+        byte_start: Buffer.byteLength(kept.slice(0, kept.lastIndexOf(old))),
+      }])
+      await client.write(path, plan(old, approved, 110, false))
+      expect.soft(await readDecision(old)).toEqual([])
+      await publish()
+      expect.soft(await readDecision()).toEqual([])
+      expect(extractions).toBe(calls)
+      return
+    }
     const interim = gap ? await client.write(path, plan("Ship March 7.", "Ship March 6."))
       : note && !simultaneous ? await client.write(path, preface + original + note) : undefined
     if (interim) await publish()
@@ -326,10 +349,11 @@ describe("knowledge items in the context pack", () => {
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data).toEqual([])
     }
-    const updated = preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : footer(archived))
+    const lines = shorten || addCopy ? shorter : order.endsWith("less text") ? 110 : 118
+    const updated = preface + intro + plan(archived, approved, lines) + (reflow ? "\n\nReviewed today." : footer(archived))
     // The buffer retains the ideographic space and NBSP that parsing trims.
     const saved = padded ? "\u3000" + updated + "\u00a0"
-      : order === "on both sides" ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated
+      : bothSides ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated
     const edit = await client.write(path, saved)
     // No processing job has run. Only the latest file text can distinguish these two edits.
     if (readDecision && checkPending) {
