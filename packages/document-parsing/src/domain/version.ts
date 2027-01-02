@@ -19,5 +19,8 @@
  *
  * "7": windows-1252 text whose only non-ASCII bytes are marks or letters next to ASCII letters (`don’t`, `¡Hola`) is no
  * longer decoded as Shift_JIS or Big5.
+ *
+ * "8": XLSX durations in the formats `[hh]:mm`, `[mm]:ss` and the like show the whole time; the hours of a day or the
+ * month stood there.
  */
-export const PARSER_VERSION = "7"
+export const PARSER_VERSION = "8"

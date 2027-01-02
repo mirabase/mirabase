@@ -16,6 +16,8 @@ export const MAX_FORMAT_CODE_CHARS = 255
 const literalFree = (code: string): string => code.replace(/"[^"]*"|\\.|\[[^\]]*\]/gu, "")
 export function isDateFormat(code: string): boolean { return code.length <= MAX_FORMAT_CODE_CHARS && ( /[ymdhs]/iu.test(literalFree(code)) || /\[[hms]+\]/iu.test(code)) }
 
+const ELAPSED_MS: Readonly<Record<string, number>> = { h: 3_600_000, m: 60_000, s: 1_000 }
+
 function dateDisplay(value: number, code: string, date1904: boolean): string {
   const days = Math.floor(value)
   const fraction = Math.round((value - days) * 86_400_000)
@@ -30,12 +32,13 @@ function dateDisplay(value: number, code: string, date1904: boolean): string {
   const pad = (number: number, length: number) => String(number).padStart(length, "0")
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
   return code.replace(/\[\$[^\]]*\]|\[(?:Red|Black|Blue|Green|White|Yellow|Magenta|Cyan)\]/giu, "")
-    .replace(/"([^"]*)"|\\(.)|AM\/PM|\[h\]|y{2,4}|m{1,4}|d{1,4}|h{1,2}|s{1,2}/giu, (token, quoted: string | undefined, escaped: string | undefined, offset: number) => {
+    .replace(/"([^"]*)"|\\(.)|AM\/PM|\[(?:h+|m+|s+)\]|y{2,4}|m{1,4}|d{1,4}|h{1,2}|s{1,2}/giu, (token, quoted: string | undefined, escaped: string | undefined, offset: number) => {
       if (quoted !== undefined) return quoted
       if (escaped !== undefined) return escaped
       const lower = token.toLowerCase()
       if (lower === "am/pm") return hour < 12 ? "AM" : "PM"
-      if (lower === "[h]") return String(Math.floor(value * 24))
+      // Time in brackets runs on past a day, an hour or a minute: 26:30 in `[hh]:mm`, 90:00 in `[mm]:ss`.
+      if (lower[0] === "[") return pad(Math.floor((days * 86_400_000 + fraction) / (ELAPSED_MS[lower[1] ?? ""] ?? 1)), lower.length - 2)
       if (lower[0] === "y") return lower.length === 2 ? pad(year % 100, 2) : pad(year, 4)
       if (lower[0] === "d") return pad(day, Math.min(lower.length, 2))
       if (lower[0] === "h") return pad(twelve ? hour % 12 || 12 : hour, lower.length)
