@@ -49,8 +49,7 @@ type FactRow = VisibleFactRow & {
   readonly lifecycle: string | null
   readonly attribute: string | null
   readonly attribute_category: string | null
-  readonly live_rows: number
-  readonly stale_rows: number
+  readonly has_stale_quote: boolean
 }
 
 type EntryRow = Omit<VisibleFactRow, "cell" | "statement_key">
@@ -61,7 +60,11 @@ async function readFactRows(engine: Engine, auth: AuthContext, query: ProfileQue
   const tenant = `$${params.push(auth.tenant_id)}`
   return (await scopeEngine(engine, auth).db.query<FactRow>(
     `SELECT m.*, f.status AS lifecycle, attr.name AS attribute, attr.category AS attribute_category,
-            COALESCE(own.live_rows, 0) AS live_rows, COALESCE(own.stale_rows, 0) AS stale_rows
+            EXISTS (
+              SELECT 1 FROM memory_provenance p
+               WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
+                 AND p.origin = 'source' AND p.entry_id = m.entry_id AND p.state = 'stale'
+            ) AS has_stale_quote
        FROM (${visible}) AS m
        JOIN facts f ON f.tenant = ${tenant} AND f.id = m.id
        JOIN entries src ON src.tenant = f.tenant AND src.id = m.entry_id AND src.source_type <> $${params.push(WEB_PAGE_SOURCE_TYPE)}
@@ -73,12 +76,6 @@ async function readFactRows(engine: Engine, auth: AuthContext, query: ProfileQue
             AND c.predicate ->> 'name' IS NOT NULL
           ORDER BY c.recorded_from DESC, c.id LIMIT 1
        ) AS attr ON TRUE
-       LEFT JOIN LATERAL (
-         SELECT count(*) FILTER (WHERE p.state = 'live')::int AS live_rows, count(*) FILTER (WHERE p.state = 'stale')::int AS stale_rows
-           FROM memory_provenance p
-          WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id AND p.origin = 'source'
-            AND p.entry_id = m.entry_id
-       ) AS own ON TRUE
       WHERE m.scope = $${params.push(query.scope)} AND m.status = ANY($${params.push(query.candidates ? ["confirmed", "candidate"] : ["confirmed"])}::text[])
         AND m.kind <> $${params.push(DIRECTIVE_KIND)}
         AND (m.kind = ANY($${params.push([...PROFILE_KINDS])}::text[]) OR attr.name IS NOT NULL)
@@ -183,7 +180,8 @@ export async function readSpaceProfile(engine: Engine, auth: AuthContext, query:
       ...(lead.valid_from === null ? {} : { valid_from: lead.valid_from }),
       ...(replaced === undefined ? {} : { replaces: replaced }),
       sources: new Set(members.map((member) => member.entry_id)).size,
-      ...(members.every((member) => member.live_rows === 0 && member.stale_rows > 0) ? { stale: true as const } : {}),
+      // One quote can name the commitment and another its date. A separate readable fact may still support both.
+      ...(members.every((member) => member.has_stale_quote) ? { stale: true as const } : {}),
       section, created_at: lead.created_text, updated_at: members.map((member) => member.updated_text).sort().at(-1) ?? lead.updated_text,
     })
   }

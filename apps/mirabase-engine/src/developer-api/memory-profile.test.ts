@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { LLMS_TXT_LINKING, LLMS_TXT_PROFILE } from "../cloud-api/resources/developer-llms-memory-graph.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, requestStatementsOf } from "../testing/round-trips.js"
 import { resolveDeveloperApiConfig } from "./config.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
-import { FILE_ENV } from "./file-test-support.js"
+import { FILE_ENV, fileClient } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
 // The profile of a Space (`MIRABASE_MEMORY_PROFILE`) and, on the same fixture, the attribute revision edge read as
@@ -98,10 +98,10 @@ afterEach(async () => {
   opened = undefined
 })
 
-async function open(env: Readonly<Record<string, string>> = ON): Promise<Opened> {
+async function open(env: Readonly<Record<string, string>> = ON, extractor: FactExtractor = distiller): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: env, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
-    parsers: textParsers(), classifier: scriptedClassifier(), engineOverrides: { distiller },
+    parsers: textParsers(), classifier: scriptedClassifier(), engineOverrides: { distiller: extractor },
   })
   await fixture.admin.query("UPDATE principals SET roles = ARRAY['tenant_admin'] WHERE id = 'principal-alice'")
   opened = { fixture, app: fixture.appWithEnv(env), admin: await fixture.seedKey({ principalId: "principal-alice" }) }
@@ -316,6 +316,60 @@ describe("the profile follows its sources", () => {
     const item = itemOf(await profile(at), "User prefers short answers")
     await at.fixture.admin.query("UPDATE memory_provenance SET state = 'stale' WHERE memory_id = $1", [item.id])
     expect(itemOf(await profile(at), "User prefers short answers").stale).toBe(true)
+  })
+
+  test("a date lost from one of two quotes marks the profile stale unless another readable file supports it", async () => {
+    const action = "I will launch the product."
+    const date = "The date is March 3."
+    const statement = "The user will launch the product on March 3."
+    const at = await open(ON, {
+      configured: true,
+      extractFacts: (prompt) => {
+        const event = promptEvent(prompt)
+        const memoryFacts = event.text.includes(date) ? [{
+          id: "release", kind: "commitment", statement, polarity: "positive", modality: "stated", explicitness: "explicit",
+          sources: [action, date].map((quote) => ({ rawEventId: event.id, quote })),
+        }] : []
+        return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) })
+      },
+    })
+    const files = fileClient(at.app, () => at.admin.token)
+    const path = "/team/commitment.md"
+    const { entry } = await files.write(path, action + "\n" + date)
+    await processUntilIdle(at.fixture.engine)
+    await files.write("/calendar.md", "# Calendar\n\n" + action + "\n" + date)
+    await processUntilIdle(at.fixture.engine)
+    await ok(await send(at, "PUT", `/v2/spaces/${TREE_SPACE}/members/principal-carol`, { role: "viewer", read_root: "/team" }))
+    const carol = await at.fixture.seedKey({ principalId: "principal-carol" })
+    const before = await profile(at, "", carol.token)
+    const item = itemOf(before, statement)
+    expect(item).toMatchObject({ status: "confirmed", sources: 1 })
+    expect(item).not.toHaveProperty("stale")
+
+    // Publish the file without running the next distillation.
+    const edit = await files.write(path, action + "\nThe date is April 8.")
+    const ready = async () => (await at.fixture.admin.query(
+      "SELECT 1 FROM entries WHERE id = $1 AND current_version_id = $2", [entry.id, edit.version_id],
+    )).rows.length > 0
+    for (let step = 0; step < 30 && !await ready(); step += 1) {
+      expect(await processOneJob(at.fixture.engine, undefined, { classes: [0] })).toBe(true)
+    }
+    expect(await ready()).toBe(true)
+    const quotes = await at.fixture.admin.query(
+      `SELECT state FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact' AND origin = 'source'
+         AND version_id = $2 ORDER BY state`, [entry.id, edit.version_id],
+    )
+    expect(quotes.rows).toEqual([{ state: "live" }, { state: "stale" }])
+    // The owner's other complete source must neither warn the owner nor conceal the change from Carol.
+    const owner = itemOf(await profile(at), statement)
+    expect(owner.sources).toBe(2)
+    expect(owner).not.toHaveProperty("stale")
+    const after = await profile(at, "", carol.token)
+    expect.soft(itemOf(after, statement)).toMatchObject({ id: item.id, status: "confirmed", sources: 1, stale: true })
+    expect.soft(after.etag).not.toBe(before.etag)
+    const conditional = await send(at, "GET", PROFILE_FILE, undefined, carol.token, { "if-none-match": before.etag })
+    expect.soft(conditional.status).toBe(200)
+    expect.soft(await conditional.text()).toContain(statement + " (source changed)")
   })
 })
 
