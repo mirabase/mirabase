@@ -1,6 +1,6 @@
 ---
 site: concepts
-description: "The data model behind the API: Spaces, Entries and versions, files, knowledge, memory, branches, and access control."
+description: "How Spaces, versioned files, knowledge and memory fit together, and how to check the sources in an agent's context."
 ---
 
 # Core concepts
@@ -186,7 +186,7 @@ Knowledge is not a separate resource. It is the processing state of an Entry. Af
 | `indexed` | Processing finished | Full-text, vector, and reranked search |
 | `failed` | Processing failed; the bytes remain readable | Read the original, or call `reprocess`. Text that was `searchable` stays found by its words when a service failed (`embedding_unavailable`, `indexing_interrupted`, `processing_interrupted`), and processing is started again automatically |
 
-A confirmed write is never replaced by older text because processing failed. Between a write and the end of its processing, search returns the previous version. Once a processing step of the new version has failed, search no longer returns the text it replaced, also while the step is tried again; it returns the new version when it is `indexed`.
+A confirmed write is never replaced by older text because processing failed. While indexing is pending, search can still return the previous version. A lexical match in the freshness buffer can already bring the new text into search or context with `freshness: pending_index`. Once a processing step of the new version has failed, search no longer returns the text it replaced, also while the step is tried again; it returns the new version when it is `indexed`.
 
 A write is committed before processing finishes. To wait for processing, send `Prefer: wait=N` on the write request (see `PUT /v2/spaces/{space_id}/files`). `N` is at most 10 seconds, or 30 with `for=memories` on a conversation `ingest`; a larger value is `422 validation_error` ([Waiting for processing](api.md#waiting-for-processing)).
 
@@ -195,6 +195,27 @@ A write is committed before processing finishes. To wait for processing, send `P
 A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).
 
 Writing a memory does not compare it with the memories already there. Two memories that contradict each other (a short English reply, then a long Chinese one) are both in effect, and both can reach context. To replace a memory, correct it with `POST /v2/memories/{memory_id}/correct`: the old statement stops being in effect and the new one takes its place.
+
+### How does memory enter an agent's context?
+
+Memory is one source of context. For each task, the Context Compiler selects memories and passages within a token budget. Request a pack with `POST /v2/retrieval/context` or `mira.context` on full MCP. Look up compact labels in the same response’s JSON or MCP `structuredContent`. For a text-only full MCP client, request `render: "json"`.
+
+<!-- table: Sources in a context pack -->
+
+| Label | Where to look | What to keep |
+| --- | --- | --- |
+| `[m1]` | First section of `memory_view.sections`, the standing memory view | Its `source_ref`, such as a memory ID or an Entry and version |
+| `[t1]` | First section of `memory_for_task.sections`, selected for this task | Its `source_ref` even when you reuse the standing view |
+| `[c1]` | The item in `items` with `citation_id` equal to `c1` | Its `entry_id`, `version_id` and Space. A passage can also carry an extracted fact in `memory` |
+
+On lean MCP, `mira_search` can find a passage through an extracted fact even when `memories` is empty. In `structuredContent`, match `[c1]` to the item with `citation` equal to `c1`. Pass its versioned `uri` as `ref` to `mira_read`.
+
+### How do I check whether a remembered decision is current?
+
+Suppose the release moves from Friday to Monday. The file can already say Monday while the Friday memory still has status `confirmed`. Indexing and memory extraction finish separately.
+
+1. **Check the original sentence.** A passage can cover both the release date and test progress. If `item.memory.text` concerns the date, URL-encode `item.memory.id` and call `GET /v2/memories/{memory_id}/provenance`. For each source, use its IDs to read `GET /v2/entries/{entry_id}/content?view=text&version={version_id}`. Only cite a `quote` you can match to the relevant paragraph.
+2. **Check the current decision.** Read `GET /v2/spaces/{space_id}/files?path={path}&view=text` in the same Space without specifying a version. A different `entry_id` means the path now names another file. For the same Entry, verify the release date in the latest text and cite the sentence and `version_id`. If you cannot verify it, say so.
 
 ### Extraction settings
 

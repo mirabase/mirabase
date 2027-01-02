@@ -33,11 +33,12 @@
     "install-link.txt"
   ],
   "rules": [
-    "For a task, call POST /v2/retrieval/context (mb.context in the Python and TypeScript SDKs, mira.context over MCP) with a token budget, and give the model the pack it returns instead of raw search results.",
+    "For a context pack within a token budget, use POST /v2/retrieval/context (mb.context in Python and TypeScript) or mira.context on full MCP. On lean MCP use mira_search and open a cited version with mira_read(ref=item.uri).",
     "Give each end user a Space of their own: mb.space_for(user_id) in Python, mb.spaceFor(userId) in TypeScript.",
     "When you overwrite a file, send If-Match with the version ID you read. On 412 precondition_failed, read the file again and apply your change to the new version.",
     "A write returns before processing ends. Send Prefer: wait=10 with the write when the next step has to find the new text.",
-    "When a fact is in a file, change the file: the memories extracted from it follow the new version. Save a memory yourself only for a fact that no file states.",
+    "Change facts in their source file. Save a memory yourself only for a fact that no file states.",
+    "Extraction runs in the background. Before acting on a decision from a file, read the latest file by path in the same Space and check the exact sentence and version.",
     "Over MCP, sign in at /mcp for six simpler tools, or connect to /mcp/full for every mira.* tool."
   ]
 }

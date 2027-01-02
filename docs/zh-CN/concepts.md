@@ -1,6 +1,6 @@
 ---
 site: concepts
-description: "API 背后的数据模型：Space、Entry 与版本、文件、知识、记忆、分支和访问控制。"
+description: "了解 Space、文件版本、知识和记忆之间的关系，以及如何核对 Agent 上下文中的来源。"
 ---
 
 # 核心概念
@@ -189,7 +189,7 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 | `indexed` | 处理完成 | 全文检索、向量检索和重排检索 |
 | `failed` | 处理失败，字节仍可读 | 读取原件，或调用 `reprocess`。若因服务故障而失败（`embedding_unavailable`、`indexing_interrupted`、`processing_interrupted`），原本 `searchable` 的文本仍可按字词搜到，并会自动重新处理 |
 
-已确认的写入不会因为处理失败而被旧文本取代。从写入到处理完成之前，检索返回上一个版本。新版本的某个处理步骤一旦失败，检索就不再返回被它替换的文本，重试期间也是如此；新版本变为 `indexed` 后，检索返回新版本。
+已确认的写入不会因为处理失败而被旧文本取代。索引完成前，检索仍可能返回上一个版本。若在新鲜缓冲中按字词命中，检索结果或上下文包里就可能已有新正文，标记为 `freshness: pending_index`。新版本的某个处理步骤一旦失败，检索就不再返回被它替换的文本，重试期间也是如此；新版本变为 `indexed` 后，检索返回新版本。
 
 写入在处理完成之前就已提交。需要等待处理完成时，在写入请求中传入 `Prefer: wait=N`（见 `PUT /v2/spaces/{space_id}/files`）。`N` 最多 10 秒；对话 `ingest` 带 `for=memories` 时最多 30 秒；超出返回 `422 validation_error`（见 [Waiting for processing](../api.md#waiting-for-processing)）。
 
@@ -199,6 +199,27 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 记忆是一条有范围、状态和来源的陈述：账号记忆、以 Entry 写入的记忆，或从 Entry 提炼出的事实。提炼出的事实不是 Entry，它的 id 也不是 Entry id；范围、状态和有效期见 [记忆模型](https://mirabase.io/zh/developers/memory#model)。
 
 写入记忆时不会与已有的记忆比对。两条互相矛盾的记忆（例如先要简短的英文回复、后要详细的中文回复）都会生效，也都可能进入上下文。要替换一条记忆，请用 `POST /v2/memories/{memory_id}/correct` 更正它：旧的陈述不再生效，由新的陈述取代。
+
+### 记忆如何进入 Agent 的上下文？
+
+记忆是上下文的来源之一。对于每个任务，Context Compiler 会在 token 预算内选取记忆和原文段落。调用 `POST /v2/retrieval/context` 或完整 MCP 的 `mira.context` 获取上下文包。紧凑文本里的引用编号要在同一次响应的 JSON 或 MCP 的 `structuredContent` 中查找。若完整 MCP 客户端只显示文本，可请求 `render: "json"`。
+
+<!-- table: 上下文包中的来源 -->
+
+| 编号 | 在哪里查找 | 保留哪些依据 |
+| --- | --- | --- |
+| `[m1]` | 常用记忆视图 `memory_view.sections` 中的第一项 | 该项的 `source_ref`，例如记忆 ID 或 Entry 及其版本 |
+| `[t1]` | 为本次任务选取的 `memory_for_task.sections` 中的第一项 | 该项的 `source_ref`，复用常用记忆视图时也要保留 |
+| `[c1]` | `items` 中 `citation_id` 为 `c1` 的条目 | 对应的 `entry_id`、`version_id` 和 Space。段落还可以在 `memory` 中附带提炼出的事实 |
+
+使用精简版 MCP 时，即使 `memories` 为空，`mira_search` 也可能通过提炼出的事实找到段落。在 `structuredContent` 里，`[c1]` 对应 `citation` 为 `c1` 的条目。把该项带版本的 `uri` 作为 `ref` 传给 `mira_read`。
+
+### 如何确认记忆里的决定仍然有效？
+
+假设发布日期从周五改到周一。文件可能已经写明周一，周五的记忆却仍标为 `confirmed`。索引和记忆提炼会分别完成。
+
+1. **核对当时的原句。** 同一段可能同时提到发布日期和测试进展。先看 `item.memory.text` 是否涉及日期。若涉及，将 `item.memory.id` 做 URL 编码后调用 `GET /v2/memories/{memory_id}/provenance`。用各个来源的 ID 读取 `GET /v2/entries/{entry_id}/content?view=text&version={version_id}`。只引用能在相关段落中逐字核实的 `quote`。
+2. **核对当前决定。** 在同一 Space 调用 `GET /v2/spaces/{space_id}/files?path={path}&view=text`，省略版本参数。若 `entry_id` 改变，该路径已指向其他文件。若仍为同一 Entry，在最新正文中核实发布日期，引用原句和 `version_id`。无法核实时，应明确说明。
 
 ### 提炼设置
 
