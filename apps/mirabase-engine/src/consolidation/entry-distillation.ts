@@ -1172,7 +1172,9 @@ export async function writeEntryDistillation(
     .map((fact) => ({ ...fact, reviewState: `${SUPERSEDED_STATE_PREFIX}${EDIT_SUPERSEDE_SUFFIX}${replacements.get(fact.id) ?? ""}` }))
   const plainRetired = retired.filter((fact) => !replacements.has(fact.id))
   let windows: readonly ProvenanceAnchor[] = anchors
-  if (edited) {
+  // A prompt change can run extraction again on the same file version. The previous
+  // window still identifies the cited copy when the fact and its source match.
+  if (input.keepEditHistory === true && previousIds.length > 0) {
     const retained = await narrowReanchoredWindows(
       engine.db, engine.tenant, input.entryId, input.versionId, input.reused ? [] : anchors,
       facts.filter((fact) => previousIds.includes(fact.id)),

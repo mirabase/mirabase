@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
+import { runDistillBackfill } from "../consolidation/distill-backfill.js"
 import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
@@ -146,6 +147,7 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first with simultaneous edits"], ["Archived plan", "first with simultaneous edits"],
     ["Approved plan", "last with simultaneous edits"], ["Archived plan", "last with simultaneous edits"],
     ["Approved plan", "first with both edges added"], ["Archived plan", "first with both edges added"],
+    ["Approved plan", "first with appended archive"], ["Archived plan", "first with appended archive"],
     ["Approved plan", "first with early review"], ["Archived plan", "first with early review"],
     ["Approved plan", "first with late review"], ["Archived plan", "first with late review"],
     ["Approved plan", "first after restore"], ["Archived plan", "first after restore"],
@@ -230,8 +232,12 @@ describe("knowledge items in the context pack", () => {
       while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     }
     const simultaneous = order.endsWith("simultaneous edits")
-    const preface = simultaneous || order.endsWith("both edges added") ? "前言 🪐.\n\n" : ""
-    const note = preface !== "" || order === "first with intervening edit" ? "\n\nNotes." : ""
+    const appended = order.endsWith("appended archive")
+    const preface = appended || simultaneous || order.endsWith("both edges added") ? "前言 🪐.\n\n" : ""
+    // A third copy at EOF has exactly the same suffix as the cited approval.
+    const footer = (date: string) => appended ? "\n\n# Earlier plan 📁\n\n" + date
+      : preface !== "" || order === "first with intervening edit" ? "\n\nNotes." : ""
+    const note = footer(old)
     const gap = order.endsWith("after both changed")
     if (shorten || addCopy) {
       // The approval stays in an unchanged prefix or suffix. The next prompt sees both copies.
@@ -273,7 +279,7 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const checkPending = simultaneous || repeated || order === "on both sides" || reflow || compact
+    const checkPending = appended || simultaneous || repeated || order === "on both sides" || reflow || compact
     const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
@@ -320,7 +326,7 @@ describe("knowledge items in the context pack", () => {
       const listed = await ok<{ data: Memory[] }>(await send(at, "GET", `/v2/memories?space_id=${TREE_SPACE}`))
       expect.soft(listed.data).toEqual([])
     }
-    const updated = preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : note)
+    const updated = preface + intro + plan(archived, approved, shorten || addCopy ? shorter : 118) + (reflow ? "\n\nReviewed today." : footer(archived))
     // The buffer retains the ideographic space and NBSP that parsing trims.
     const saved = padded ? "\u3000" + updated + "\u00a0"
       : order === "on both sides" ? updated.replaceAll("\n", "\r\n") + "\r\n" : updated
@@ -388,7 +394,10 @@ describe("knowledge items in the context pack", () => {
     await check("distilled")
   })
 
-  test.each(["Approved", "Archived"])("a reused approval follows the copy when %s changes after a progress edit", async (changed) => {
+  test.each([
+    ["Approved", "a progress edit"], ["Archived", "a progress edit"],
+    ["Approved", "a prompt change"], ["Archived", "a prompt change"],
+  ])("a reused approval follows the copy when %s changes after %s", async (changed, after) => {
     let calls = 0
     const at = await open(ON, {
       configured: true,
@@ -413,6 +422,15 @@ describe("knowledge items in the context pack", () => {
     )).rows
     const second = [{ byte_start: Buffer.byteLength(both.slice(0, both.lastIndexOf(quote))), span_method: "window", current: true }]
     expect(await location(source)).toEqual(second)
+    if (after === "a prompt change") {
+      // A new prompt sees the two copies together. The unchanged fact still has its original window.
+      const initial = calls
+      await at.fixture.admin.query("UPDATE entry_distillations SET fingerprint = 'older-prompt' WHERE entry_id = $1", [source])
+      await runDistillBackfill(at.fixture.engine, { limit: 10, ratePerMinute: 600, apply: true, redistillDocumentFiles: true })
+      await processUntilIdle(at.fixture.engine)
+      expect(calls).toBe(initial + 1)
+      expect.soft(await location(source)).toEqual(second)
+    }
     const before = calls
     const path = "/decisions/copy.md"
     const entry = await write(at, path, both)

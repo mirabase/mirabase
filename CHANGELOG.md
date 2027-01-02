@@ -99,8 +99,12 @@ Template for each release. Keep the headings in this order and leave out the emp
   The check ignores the same surrounding whitespace as
   the text parser. It tracks citations across quick reverts, additions
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
+  If the old file appears exactly once between a new preface and footer, citations follow it even
+  when the footer repeats the last sentence.
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,
   even if someone added a progress note in between.
+  Rerunning extraction with a new prompt preserves the verified position of an unchanged fact and quote
+  when any new extraction window still contains it.
   A second upload that reuses the facts also keeps their verified positions on its own version.
   Changing the approved date in the copy can then hide the old decision from recall even if an archive repeats it (#713).
   If several matches remain and none can be singled out, evidence keeps the quote and version without

@@ -629,10 +629,11 @@ export async function reanchorEntryProvenance(
                     AND (l.pos IS NULL OR CASE WHEN NOT hits.repeated THEN
                       ${singleCopyOutsideRange}
                     ELSE ${copiesOutsideRange} END) THEN 'displaced'
-                   -- A short file may end at the quote. A new copy at EOF can then match the
-                   -- entire suffix even when the original file survives intact elsewhere.
-                   WHEN l.first_match AND wrapped.pad >= 0 THEN
-                     CASE WHEN position(prev.body IN substr(doc.body, wrapped.pad + 2)) = 0 THEN 'wrapped' END
+                   -- The footer can repeat the exact suffix starting at the citation. Prefer
+                   -- the whole old document when it occurs only once, even for a verified window.
+                   -- Search one byte past its start to include overlapping copies.
+                   WHEN wrapped.pad >= 0 AND position(prev.body IN substr(doc.body, wrapped.pad + 2)) = 0 THEN 'wrapped'
+                   WHEN l.first_match AND wrapped.pad >= 0 THEN NULL
                    -- Both edges match different copies and the whole file did not survive.
                    WHEN NOT l.anchored AND edges.same_prefix AND edges.same_suffix THEN NULL
                    WHEN edges.same_prefix THEN 'prefix'
@@ -642,9 +643,6 @@ export async function reanchorEntryProvenance(
                    WHEN restored.pad > 0 AND l.byte_start >= restored.pad
                     AND l.byte_end <= restored.pad + octet_length(doc.body)
                     AND position(doc.body IN substr(prev.body, restored.pad + 2)) = 0 THEN 'contained'
-                   -- One edit can also add both ends. Only the whole old document locates the original
-                   -- window inside the new one. Search again one byte later to catch overlapping copies.
-                   WHEN wrapped.pad > 0 AND position(prev.body IN substr(doc.body, wrapped.pad + 2)) = 0 THEN 'wrapped'
                    WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped,
               l.byte_start + wrapped.pad AS enclosed
