@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import type { VerifiedMcpDelegation } from "../access/auth/index.js"
 import { METADATA_SCOPE_MCP_TOOLS } from "../cloud-api/mcp/developer-register.js"
@@ -877,11 +877,18 @@ describe("audit and rate limiting", () => {
   test("the outer layer counts as a read and the inner as `/v2` counts it: a read tool takes two read tokens and the handshake one", async () => {
     const remaining = async (body: unknown): Promise<number> => Number((await mcp(body)).headers.get("ratelimit-remaining"))
     const list = { jsonrpc: "2.0", id: 1, method: "tools/list" }
-    const first = await remaining(list)
-    expect(await remaining(list)).toBe(first - 1)
-    const whoami = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mira.whoami", arguments: {} } }
-    expect(await remaining(whoami)).toBe(first - 2)
-    expect(await remaining(list)).toBe(first - 4)
+    // This test counts charges. At 1,200 reads/minute even 50 ms of work can refill a token.
+    const now = performance.now()
+    const clock = vi.spyOn(performance, "now").mockReturnValue(now)
+    try {
+      const first = await remaining(list)
+      expect(await remaining(list)).toBe(first - 1)
+      const whoami = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mira.whoami", arguments: {} } }
+      expect(await remaining(whoami)).toBe(first - 2)
+      expect(await remaining(list)).toBe(first - 4)
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   test("an empty bucket is 429 over HTTP, not inside JSON-RPC", async () => {
