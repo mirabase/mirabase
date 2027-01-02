@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { parseTextFile } from "../adapters/parsers.js"
 import { tableChunks } from "./chunks.js"
 import { narrowTable, narrowTableLocator, tableSnippet, wholeSheetSnippet } from "./locator.js"
@@ -211,7 +211,13 @@ function narrowed(lines: readonly string[], query: string, today = "2026-12-24")
   const { sheet, grid, window } = tableFrom(lines)
   const result = narrowTable(query, sheet, grid, window, undefined, today)
   expect(EvidenceLocatorSchema.parse(result.locator)).toEqual(result.locator)
-  expect(result.locator).toEqual(narrowTableLocator(query, sheet, grid, window))
+  // The locator wrapper reads the UTC date from the clock. Compare the same day on both paths.
+  vi.setSystemTime(new Date(today))
+  try {
+    expect(result.locator).toEqual(narrowTableLocator(query, sheet, grid, window))
+  } finally {
+    vi.useRealTimers()
+  }
   return { ...result, snippet: tableSnippet(sheet, grid, result.locator, 3, result.rows) }
 }
 
@@ -275,6 +281,9 @@ describe("more equally matching rows than are shown", () => {
       expect(result.rows?.[0]).toBe(2)
       expect(result.snippet).toContain("一号")
     }
+    const current = "德玛机床目前的合同有哪些？"
+    expect(narrowed(contracts, current, "2027-01-01").rows).toEqual([2, 3, 4])
+    expect(narrowed(contracts, current, "2027-01-02").rows).toEqual([2, 4, 5])
   })
   test("digits inside a number are not a year", () => {
     const lines = ["备注,供应商,开始日期,结束日期", "一,德玛机床,2023-01-01,2023-12-31", "二,德玛机床,2024-01-01,2024-12-31", "三,德玛机床,2026-01-01,2026-12-31", "四,德玛机床,2025-01-01,2025-12-31"]
