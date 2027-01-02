@@ -768,7 +768,21 @@ type TreeListParams struct {
 	Snapshot string
 }
 
+// TreeSnapshot is a whole directory listing and the change feed cursor taken before its first page was read.
+type TreeSnapshot struct {
+	Nodes []TreeNode
+	// ChangesCursor continues Changes.List from before the listing was read: changes made while the listing was
+	// paged are in the feed, and events the listing already showed may repeat. Empty when the server sent none.
+	ChangesCursor string
+	// Meta is the first page's response metadata.
+	Meta ResponseMeta `json:"-"`
+}
+
 // List lists a directory, by default the root ("" or "/"). params may be nil.
+//
+// Each yielded Page carries ChangesCursor when the server sends one: the change feed's position before that page
+// was read. Keep the first page's ChangesCursor to pass to Changes.List after the walk; Snapshot returns that
+// cursor together with every node.
 func (s *TreeService) List(path string, params *TreeListParams, opts ...RequestOption) *Pager[TreeNode] {
 	p := TreeListParams{}
 	if params != nil {
@@ -785,4 +799,23 @@ func (s *TreeService) List(path string, params *TreeListParams, opts ...RequestO
 		}
 		return getPage[TreeNode](ctx, s.c.t, opTreeList, map[string]string{"space_id": spaceID}, query, cursor, opts)
 	})
+}
+
+// Snapshot lists every node under path, like List(path, params).Collect, and returns the first page's
+// changes_cursor. Use ChangesCursor with Changes.List to pick up writes made during or after the listing; events
+// the listing already showed may repeat, so apply events by EntryID. params may be nil.
+func (s *TreeService) Snapshot(ctx context.Context, path string, params *TreeListParams, opts ...RequestOption) (*TreeSnapshot, error) {
+	out := &TreeSnapshot{Nodes: []TreeNode{}}
+	first := true
+	for page, err := range s.List(path, params, opts...).Pages(ctx) {
+		if err != nil {
+			return nil, err
+		}
+		if first {
+			out.ChangesCursor, out.Meta = page.ChangesCursor, page.Meta
+			first = false
+		}
+		out.Nodes = append(out.Nodes, page.Data...)
+	}
+	return out, nil
 }

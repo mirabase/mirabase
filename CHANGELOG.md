@@ -85,6 +85,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Go SDK: `Tree.List` pages keep the server's `changes_cursor` in `Page.ChangesCursor` instead of dropping it, so a
+  listing's first-page cursor can be passed to `Changes.List` to resume the change feed. `Tree.Snapshot` returns all
+  nodes with the first page's cursor.
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was
