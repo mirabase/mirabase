@@ -1,0 +1,1649 @@
+{
+ "entries": [
+  {
+   "id": "e001",
+   "kind": "file",
+   "path": "/inbox/回家路上.txt",
+   "title": "回家路上.txt",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "这周面了四个人，晚上回家路上在想一件事。\n\n前两位我按表格上的问题一条一条问，答得都很顺，像背过的一样，出了门我什么都没记住。后两位我把表格收起来，从他带的那本书、她上份工作的厨房聊起，聊着聊着就聊到了怎么和难缠的客户打交道，人一下子就清楚了。\n\n想看准一个人，随意聊一场比照着固定问题挨个问要准得多。我打算以后都这么来。\n\n另外两件小事：会议室的椅子吱呀响，要换；水要提前倒好，今天有一位咳了半天才好意思开口要。周四前给四个人回复。"
+  },
+  {
+   "id": "e002",
+   "kind": "file",
+   "path": "/work/people/first-weeks.md",
+   "title": "first-weeks.md",
+   "occurred_at": "2025-04-07T08:30:00Z",
+   "author": "you",
+   "topic": "Team management",
+   "text": "How I look after somebody new, so I do it the same way each time.\n\nDuring somebody's first month I check in with them every single day. Ten minutes, usually at eleven, no agenda. What was confusing, who haven't you met, what are you waiting for. In the second month it's twice a week, and after that we fall into the normal rhythm.\n\nThey get a buddy who isn't me. Their first change goes live in week one, even if it's a comma. I tell them which three things can wait, because everybody new thinks everything is urgent.\n\nI write down what surprised them. Half of our handbook came from those notes. Kuan's list, for example, had \"nobody told me the door locks at six\", which is now on page one."
+  },
+  {
+   "id": "e003",
+   "kind": "text",
+   "title": "Kettle, again",
+   "author": "you",
+   "topic": "Coffee brewing",
+   "text": "The kettle has started to sound like a small aeroplane, and my morning pour-over takes forever to get going, so today was descaling day. Our water is hard, and there was a white crust around the element as thick as an eggshell. I boiled it with two spoons of citric acid, let it stand for twenty minutes, and scrubbed the spout with an old toothbrush. Then three full boils of plain water, poured down the sink.\n\nIt now takes about a minute less to boil a full litre. I have put a reminder in the calendar for the first Sunday of every third month, because I know I won't notice until it roars again. The spare gasket for the lid is in the drawer with the batteries, for some reason."
+  },
+  {
+   "id": "e004",
+   "kind": "text",
+   "title": "Fifteen minutes",
+   "author": "you",
+   "topic": "Team management",
+   "text": "Somebody at the meetup last night said standups are for managers who don't trust people. I've been arguing with him in my head since.\n\nFor my team, the standup is the most useful quarter of an hour in the day. That's where Tomas hears that Kuan has been stuck on the thing Tomas wrote. That's where Cen says \"I can't test this\" before it is too late to matter. No other habit of ours gives so much for so little.\n\nWe stand, we go round, everybody says what they need from someone else and not what they did. Long topics go to the corner afterwards with the two people they concern. Whoever's late waters the plants, and so far nobody has complained."
+  },
+  {
+   "id": "e005",
+   "kind": "file",
+   "path": "/work/2025/0515会议.md",
+   "title": "0515会议.md",
+   "occurred_at": "2025-05-15T12:00:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "2025 年 5 月 15 日，Fernway 短信提醒功能的定价会。Priya、Odile、我。\n\n先看数据：试用的十二家修理厂，客户爽约从百分之十四降到百分之六，没有一家关掉这个功能。短信成本每家每月大约两块多。\n\n会上的决定：短信提醒免费提供给所有套餐，一分钱都不加。\n\n上线时间六月中旬，先给老客户。Priya 负责设置页面，默认提前一天发，客户自己可以改成两小时。Odile 做一张图，看上线以后爽约率怎么变。帮助文档我来写，要配三张截图。\n\n没讨论完的：客户回复短信的话，内容显示在哪里。下周再说。"
+  },
+  {
+   "id": "e006",
+   "kind": "text",
+   "title": "分期付款的小字",
+   "author": "saved",
+   "topic": "Personal finance",
+   "text": "钱包医生 · 第 9 讲\n主讲：詹若水\n\n商场的店员说\"免息分十二期\"，听上去是白占便宜。请先问三个问题。\n\n第一，有没有手续费？很多所谓免息，每期要收百分之零点六，因为本金在一期期减少，而手续费一直按最初的总额算，折合成年利率大约是百分之十三。第二，提前还清，剩下的手续费还收不收？第三，退货的时候，已经交的手续费退不退？\n\n三个答案都满意，再签字。真正零费用的分期是有的，一般由厂家补贴，这种可以用，前提是这笔钱你本来就拿得出来。\n\n有个简单的判断：如果不分期你就不会买，那多半是不该买。"
+  },
+  {
+   "id": "e007",
+   "kind": "file",
+   "path": "/work/support/tickets-week-37.md",
+   "title": "tickets-week-37.md",
+   "occurred_at": "2024-09-13T16:40:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "Sat with support all Friday and read 118 tickets, a full week. Tally marks on paper, the old way.\n\n31 are about printing. Printing! Half of those are one printer model that cuts off the last line. 22 can't find how to move a visit to another day, so the drag gesture isn't obvious to anybody but us. 17 are about our own bills, wrong address, which customers could fix themselves if the field weren't hidden under \"Company\". 9 are thank-you notes, which I didn't expect at all. The rest is a long tail.\n\nTwo things I'd do before anything on the plan: a \"move\" button on the visit, and a test page for printers. Asked Priya to look at the first on Monday. Bring cake to support, they are saints."
+  },
+  {
+   "id": "e008",
+   "kind": "file",
+   "path": "/2024/量房.md",
+   "title": "量房.md",
+   "occurred_at": "2024-12-07T14:20:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "今天带着激光尺把整套房子重新量了一遍，中介给的图纸有好几处不对。\n\n客厅是二十四平方米，比图纸上写的少了一点。窗户那面墙不是直的，中间往里凹了三厘米，做书架的时候要留意。层高两米七八，厨房吊顶以后会低十厘米。走廊最窄的地方八十八厘米，冰箱要卸了门才进得来。\n\n小卧室的门现在往里开，正好打到床头，考虑改成推拉门。浴室的下水管在东北角，位置动不了，淋浴只能围着它安排。\n\n尺寸都标在打印的图上了，贴在走廊。红笔是我量的，蓝笔是原来的数字，以红笔为准。"
+  },
+  {
+   "id": "e009",
+   "kind": "text",
+   "title": "我们俩的花钱约定",
+   "occurred_at": "2024-08-18T19:30:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "结婚两年，关于钱只吵过三次，三次都是因为\"我以为你知道\"。今天写几条，贴在冰箱里面，不是外面，省得客人看。\n\n一，各人有各人的零花钱，每月二百，买什么都不用解释，包括第五个咖啡壶。二，五百欧以上的东西，我们没有谁会不和对方商量就下单。三，借钱给亲戚朋友要两个人都点头。四，每个月底一起看一次账，二十分钟，边吃东西边看。\n\n礼物不受第二条约束？讨论了一下，结论是也算，惊喜可以小一点。\n\nLotte 加了第五条：谁先发火谁洗碗。我签了字，有点后悔。"
+  },
+  {
+   "id": "e010",
+   "kind": "text",
+   "title": "Read the sum insured",
+   "occurred_at": "2024-07-04T06:15:00Z",
+   "author": "saved",
+   "topic": "Personal finance",
+   "text": "Penny & Plain, a weekly letter on household money\nBy Theodora Vance\n\nWhen did you last look at your contents insurance? Most people pick a sum on the day they move in and never open the letter again. Ten years later there's a piano.\n\nWalk through the rooms with your phone and film everything, cupboards open. Add it up roughly. If your things are worth twice the sum in the contract, many insurers will pay only half of any damage, even a small one. This surprises people at the worst possible time.\n\nBikes, jewellery and things in the cellar often have their own lower limits. Water damage may need an extra line. Keep the film somewhere outside the home. It takes twenty minutes and one phone call."
+  },
+  {
+   "id": "e011",
+   "kind": "file",
+   "path": "/2025/冲煮笔记_03.md",
+   "title": "冲煮笔记_03.md",
+   "occurred_at": "2025-03-22T09:05:00Z",
+   "author": "you",
+   "topic": "Coffee brewing",
+   "text": "今天同一包豆子冲了两杯给 Lotte 盲喝，记录一下。\n\n起因是午饭时又聊到这个话题。总有人说闷蒸是玄学，跳过去也喝不出区别。我不同意这种说法，而且今天有了一点证据：第一杯先倒四十克水等半分钟，第二杯直接一口气注水，其余全都一样。Lotte 不知道哪杯是哪杯，两次都挑出了没等的那杯，说它\"扁、有点酸\"。我自己喝也是一样的感觉。\n\n所以那半分钟我会继续等，正好用来把面包放进烤箱。下次想比较的是搅拌：注水以后轻轻转一下滤杯，和完全不动，差别到底在哪里。要找一个不挑剔的早上来做，周一不行。"
+  },
+  {
+   "id": "e012",
+   "kind": "text",
+   "title": "时间存成什么样",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "小步快跑技术周报\n作者：蒲一川\n\n预约系统最容易出错的地方，不是算法，是时间。\n\n已经发生的事情，比如下单、付款，用世界时间存，显示的时候再换成用户当地的钟点，这样排序和计算都不会错。还没发生的约定就不一样了：客户说\"十月三十日上午九点到店\"，指的是店门口那只钟的九点。只存世界时间的话，中间赶上夏令时调整或者当地改规定，就会差一个小时。所以未来的约会要把当地时间和时区名字一起存下来。\n\n时区要存名字，不要只存差几个小时，因为差多少会随季节变。\n\n测试的时候，记得挑夏令时切换的那个星期天，再挑一次二月二十九日。"
+  },
+  {
+   "id": "e013",
+   "kind": "file",
+   "path": "/work/sales/offer-template.txt",
+   "title": "offer-template.txt",
+   "occurred_at": "2025-11-18T08:50:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "Text blocks for quotes. Copy, change the names, read it once more before sending.\n\nBlock 1, subscription: see the price page, two months' notice, no minimum term.\n\nBlock 2, onboarding. Most workshops start on their own. For those who'd rather have help there is Fernway Go-Live: we bring over the customer list from the old system, train the front desk for half a day, and stay on the phone in the first week. Fernway Go-Live costs 900 euros per workshop, once. Travel is extra beyond 100 kilometres.\n\nBlock 3, what we need from them: one contact person, an export from the old system, a date when the shop is quiet. Mondays are bad and so is the week of the first snow."
+  },
+  {
+   "id": "e014",
+   "kind": "text",
+   "title": "Say it on the same day",
+   "author": "saved",
+   "topic": "Team management",
+   "text": "Lean Crew, a newsletter for people who run small teams\nBy Osgood Merriweather\n\nFeedback has the shelf life of fish. If you noticed on Tuesday that somebody was talked over in a meeting, Tuesday afternoon is the time to mention it, and not the yearly review.\n\nDescribe what you saw, say what it did, then stop. \"You answered for Hanna twice, and she didn't speak again after that.\" No adjectives about character. Then let the other person talk, for longer than feels comfortable.\n\nGood news follows the same recipe. \"Nice work\" slides off. \"The way you wrote that error message saved us thirty calls\" sticks for years. If you find you only ever have one kind to give, look harder, since the other kind is there too."
+  },
+  {
+   "id": "e015",
+   "kind": "file",
+   "path": "/flat/walls.txt",
+   "title": "walls.txt",
+   "occurred_at": "2025-07-01T20:00:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "Small bedroom, wall diary.\n\nSunday I did the finishing coat myself, ordinary gypsum, two millimetres, on the wall where the old wardrobe stood. It went on better than the ceiling did. Kept the window on tilt, no heater.\n\nA thin gypsum coat like this one is ready for paint after three days. So Wednesday evening I roll on the first layer, Thursday the second, and the bed goes back on Friday. The colour is the grey-green from the sample card, number 14, and it needs two tins, I've measured.\n\nLesson from the ceiling: clean the bucket right after each mix. Yesterday's crumbs end up as scratches in today's wall. And put tape on the skirting before starting, not when it's already dotted."
+  },
+  {
+   "id": "e016",
+   "kind": "text",
+   "title": "Ask about last Tuesday",
+   "occurred_at": "2026-11-18T07:20:00Z",
+   "author": "saved",
+   "topic": "Product and customers",
+   "text": "The Quiet Product Letter\nBy Jerome Castellane\n\n\"Would you use a feature that did this?\" People are kind, so they say yes, and you go away and build it for nobody.\n\nAsk about the past. When did this last happen to you? What did you do then? What did you try before that, and what did it cost? If they can't remember a single occasion, the problem isn't big enough, whatever they tell you about it. If they show you a home-made spreadsheet with colours in it, sit up.\n\nGo in pairs, one to talk and one to write. Leave silences alone, because the good part often comes after them. Five conversations with the same sort of customer usually show the pattern. Send a thank-you note the same day."
+  },
+  {
+   "id": "e017",
+   "kind": "file",
+   "path": "/misc/before-i-go-out.md",
+   "title": "before-i-go-out.md",
+   "author": "you",
+   "topic": "Running",
+   "text": "My routine before every run, written down because Kuan asked for it at work.\n\nLay out the clothes the evening before. Glass of water when I get up. Keys on the left wrist, phone in the belt. Then five minutes of holding calf and hamstring stretches while still cold, since that is what keeps a runner from getting hurt. It works for me and it would work for anybody. After that I walk to the bridge and start jogging there, so the first minute is always flat.\n\nFor cold days there is a second list on the hook by the door: gloves, the thin hat, the lamp if it's before seven. I stopped carrying water for anything shorter than an hour because the bottle sloshes and it annoys me more than being thirsty does."
+  },
+  {
+   "id": "e018",
+   "kind": "file",
+   "path": "/inbox/kitchen-stuff-jan.md",
+   "title": "kitchen-stuff-jan.md",
+   "occurred_at": "2024-01-14T10:20:00Z",
+   "author": "you",
+   "topic": "Coffee brewing",
+   "text": "New toy on the counter. After two years of borrowing Lotte's electric thing I finally have a hand grinder of my own, the Kestrel, picked up on Saturday from the little shop on the corner of Alder Street. The Kestrel set me back 118 euros, paid in cash. The man there let me grind a handful of beans before I decided, which sold me on it.\n\nFirst impressions: the handle is longer than I expected, the catch cup screws on with half a turn, and it takes about forty seconds for one cup. The burrs wobble less than on the one we have at work. I wrote the click count for my usual filter on a bit of tape and stuck it inside the cupboard door. I still need a small brush, the grounds cling to the rim."
+  },
+  {
+   "id": "e019",
+   "kind": "file",
+   "path": "/money/snapshot-jan26.md",
+   "title": "snapshot-jan26.md",
+   "occurred_at": "2026-01-31T16:00:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "Where everything is on 31 January 2026. Took an hour, mostly looking for passwords.\n\nThe whole emergency fund is locked into a twelve-month deposit, and I can't get at it before it matures. It's still the 9,000 we agreed on, three months of living costs. The renovation account has enough for the balcony door. The current account is thin after Christmas, as always, and recovers in February.\n\nDebts: the mortgage, nothing else. The card was paid off on the 28th. Lotte's pension statement hasn't come yet.\n\nTo do before the next snapshot: cancel the magazine nobody reads, ask the bank why there are two fees of 1.50 every month, and move the car insurance to yearly payment since it's cheaper that way."
+  },
+  {
+   "id": "e020",
+   "kind": "file",
+   "path": "/work/hiring/午饭争论.txt",
+   "title": "午饭争论.txt",
+   "occurred_at": "2025-02-20T13:10:00Z",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "中午和隔壁公司的两位经理吃饭，为了招人的事差点吵起来。\n\n他们一口咬定，让候选人回家做题纯粹是浪费大家的时间。我觉得他们错了。他们说的那种题要做一整个周末，还不给钱，那当然讨人嫌。我们的题两小时，付钱，做完一起聊半小时，去年做过的人里没有一个抱怨，有两位没录取的还写信来说学到了东西。更要紧的是，有一位话很少的候选人，光看面试我们肯定会错过，是那份作业让大家改了主意。\n\n不过他们有一点说得对，题目用久了会在网上流传，今年该换新的了。让 Odile 出一道关于数据清理的。"
+  },
+  {
+   "id": "e021",
+   "kind": "file",
+   "path": "/flat/site-visit-6mar.md",
+   "title": "site-visit-6mar.md",
+   "occurred_at": "2025-03-06T19:15:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "Walk-through with Benno, Thursday 6 March 2025, bathroom and hall. Forty minutes, he brought his own coffee.\n\n- Pipes behind the basin are copper and in good shape, they stay.\n- Benno's crew knocks the old bathroom tiles off in the first week, and that work is in his price.\n- New shower tray goes in the corner by the window. The door will open outwards.\n- He needs a parking permit for the van, five weekdays. I'll get it from the city office.\n- Dust sheets for the hall are his, the hoover is ours.\n\nStart date is 24 March. He wants a third of the money on the first day, a third when the tiling is done, the rest after we've used the shower for a week. Seems fair. He thinks it's a five-week job and I think it's seven."
+  },
+  {
+   "id": "e022",
+   "kind": "file",
+   "path": "/work/2024/双选会.md",
+   "title": "双选会.md",
+   "occurred_at": "2024-11-08T19:00:00Z",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "在大学的招聘双选会站了一整天，脚疼，嗓子哑。\n\n来我们摊位的大概六十个人，认真聊的有二十来个。隔壁是一家大银行，送保温杯，队伍排到门口；我们只有贴纸和 Cen 烤的饼干，饼干赢了一局，两点以前就没了。\n\n印象深的有两位：一个女生把我们的预约页面用手机打开，当场指出日期选错以后回不去，她说得对；还有一个男生问我们最近一次搞砸的事情是什么，我讲了，他听得很认真。两个人的联系方式都记下了，春天的实习可以先问他们。\n\n明年再来的话，带两把高凳子，海报上的字放大一倍，别带那么多宣传册。"
+  },
+  {
+   "id": "e023",
+   "kind": "text",
+   "title": "Mattress saga",
+   "occurred_at": "2025-08-03T12:35:00Z",
+   "author": "you",
+   "topic": "Sleep",
+   "text": "The new mattress is here and it's the third attempt, so let me write down how we got here.\n\nNumber one was too soft. I rolled into the middle and Lotte rolled on top of me. Number two was firm and smelled of glue for two weeks, and they took it back without a fuss. This one is in two halves with different firmness, medium for her and firm for me, zipped together under one cover. After five nights my lower back has stopped complaining in the morning.\n\nIt came rolled up like a carpet and grew while we watched. Turn it head to foot every three months, says the leaflet. Ten years of guarantee, as long as we keep the label. The label is in the blue folder."
+  },
+  {
+   "id": "e024",
+   "kind": "text",
+   "title": "新年的跑步本子，第一页",
+   "occurred_at": "2025-01-01T09:30:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "新本子，新的一年。字写得很整齐，估计撑到二月。\n\n2025 年我打算跑满一千五百公里。平均下来一周不到三十公里，听上去不难，难的是出差和下雨的那些周。去年记录得乱七八糟，有的在手机里，有的在便条上，今年统一写在这里，每周日晚上补齐。\n\n另外三个小目标：每周做一次力量，十五分钟就够；鞋跑到八百公里就换，不要舍不得；跑步的时候少听播客，至少有一次什么都不听。\n\n秋天报一场半马，具体哪一场等四月日程出来再看。Lotte 说她想一起跑五公里，先从隔天走路开始。"
+  },
+  {
+   "id": "e025",
+   "kind": "text",
+   "title": "滤杯冲煮答疑（论坛存档）",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "豆友论坛 › 器具与冲煮 › 新人提问\n\n提问：新买的滤杯，配一包浅焙的水洗豆，每次喝都涩，舌头两边发紧，怎么办？\n\n最佳回答（用户 石磨旧事，37 人赞同）：\n先别急着换磨豆机。浅焙豆子上滤杯，水温八十五度就到顶了，再烫一点只会冲出涩味和尖酸。我自己的办法是水开以后打开壶盖等上几分钟，插根温度计看着。\n\n另外检查两件事。一是研磨，细粉太多也会堵，可以筛一下对比；二是注水高度，壶嘴离粉面太远，水柱会把粉床砸出坑。先只改一样，喝三天再改下一样，不然你永远不知道是哪一步起了作用。\n\n补充：杯子也要洗干净，洗洁精的味道很容易被当成豆子的问题。"
+  },
+  {
+   "id": "e026",
+   "kind": "text",
+   "title": "今年想做到的三件事",
+   "occurred_at": "2025-01-07T09:50:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "新年第一次坐下来想产品的事，不写长，只写三条。\n\n第一，希望到年底能把每月流失的客户压到百分之二以下。现在走掉的多数是用了不到三个月的，说明不是功能少，是没学会用。第二，新客户从注册到排进第一单，时间减一半，现在平均要六天。第三，每个月我自己至少去一家修理厂坐半天，不带幻灯片。\n\n不做的事也写一条：今年不做发票，不管谁来问。\n\n三条都贴在显示器旁边。年底拿出来看，不许改字。Odile 帮我把前两条做成一张图，每月一号自动更新。"
+  },
+  {
+   "id": "e027",
+   "kind": "text",
+   "title": "Fewer connections, please",
+   "occurred_at": "2026-09-02T07:15:00Z",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "Plain Queries, a blog about boring databases\nBy Ansel Whitcombe\n\nWhen a site gets slow under load, somebody always suggests raising the connection limit. Try lowering it.\n\nA database server with eight cores can really work on something like eight to twenty things at once. Let two hundred connections in and they spend their time taking turns. A pool in front of the database keeps a short queue and hands each request a connection when one comes free. The queue feels like a delay, but the total time goes down.\n\nStart with a pool of about twice the number of cores, measure, and adjust in small steps. Set a time limit on waiting, so that a stuck request fails with a clear message. And give the nightly reports a small pool of their own, or they'll eat everybody's lunch."
+  },
+  {
+   "id": "e028",
+   "kind": "text",
+   "title": "芦苇湖那天",
+   "occurred_at": "2026-05-02T21:10:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "朋友问我四月那场比赛怎么样，写了一段，也存一份在这里。\n\n比赛就是 Reed Lake 的半程，绕湖一圈多一点，赛道很平，只有第十三公里有一座小木桥，人多的时候要排队。那次我从起点到终点一共花了一百一十二分半。全程没有走，最后三公里还有力气加速，过线的时候居然在笑。\n\n天气帮了大忙，阴天，九度，湖面没有风。沿途的小学生举着自己画的牌子，有一块写着\"叔叔你的鞋带开了\"，我低头看，真的开了。\n\n如果你想报，早点订住宿，镇上只有两家旅馆，剩下的都在二十公里以外。"
+  },
+  {
+   "id": "e029",
+   "kind": "file",
+   "path": "/money/2026/月底.md",
+   "title": "月底.md",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "2026 年 1 月 31 日，照例坐下来看一遍账户，顺便把数字写在这里。\n\n应急用的那九千块全部放在活期里，哪天急用，当天就能拿到手。这是三个月的生活费，不动它。装修账户还剩一些，够换阳台门。工资卡过完节照例见底，二月会好起来。\n\n信用卡二十八号还清了，除了房贷没有别的欠款。\n\n这个月花得最冤的一笔：为了一个充电头付了十二块运费。花得最值的一笔：给 Lotte 妈妈买的那张长途车票。\n\n下个月要办：退掉没人看的杂志，问银行那两笔一块五到底是什么。水电的年度结算应该快寄来了，留意信箱。"
+  },
+  {
+   "id": "e030",
+   "kind": "file",
+   "path": "/inbox/闭水试验.txt",
+   "title": "闭水试验.txt",
+   "author": "saved",
+   "topic": "Flat renovation",
+   "text": "老房新居 · 施工避坑系列\n作者：俞守拙\n\n卫生间贴砖之前，有一道工序千万不能省，就是蓄水试验。\n\n防水层干透以后，把地漏堵上，门口砌一道小坎，放水，最浅的地方也要有两厘米深。在水面边缘的墙上画一条线，然后等满两天。时间到了先看线，水位明显下降就有问题；再去楼下邻居家看天花板，角落和管道根部最容易渗。\n\n没问题，再放水、贴砖。有问题，现在补一遍只要半天，等砖贴好再补，就得全部砸掉重来。\n\n淋浴区的墙面防水要做到一米八。门槛石下面也要刷到，很多漏水就是从那里跑进走廊木地板的。验收时拍照留底，将来装挂件的时候也用得上。"
+  },
+  {
+   "id": "e031",
+   "kind": "file",
+   "path": "/money/standing-orders.txt",
+   "title": "standing-orders.txt",
+   "occurred_at": "2025-03-02T10:45:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "All the automatic payments that leave my account, collected in one place at last.\n\nOn the first of each month 400 euros goes to the joint house account. Lotte sends the same. That covers electricity, internet, the building fee, and whatever breaks. On the third the mortgage is taken. On the fifth, 35 for the gym and 12 for the music thing. On the fifteenth, 60 to my niece's savings book until she turns eighteen.\n\nOnce a year: liability insurance in May, bike insurance in June, the allotment association in September.\n\nNot automatic, and it should be: the donation to the lifeboat people. I forget it every December and then feel bad. Set that up for the tenth."
+  },
+  {
+   "id": "e032",
+   "kind": "text",
+   "title": "倒时差流水账",
+   "occurred_at": "2024-06-09T03:50:00Z",
+   "author": "you",
+   "topic": "Sleep",
+   "text": "凌晨三点五十，醒着。从东京开完会回来第三天，身体还以为是中午。\n\n这次试了 Odile 教的办法：上飞机就把表调成目的地的时间，按那边的钟点吃饭，不该睡的时候硬撑着看电影，看了三部，一部都不记得。落地以后下午出去走了一个小时，天很亮，走到公园长椅上差点睡过去。\n\n结果比上次好，上次折腾了一个多星期。第一晚醒了四次，昨晚两次，今天到现在一次。\n\n记几条下次用：回程别订晚上到的航班；第二天不要安排要做决定的会；冰箱里提前放点能直接吃的东西，凌晨四点真的很饿。"
+  },
+  {
+   "id": "e033",
+   "kind": "file",
+   "path": "/running/2025/year-in-numbers.csv.txt",
+   "title": "year-in-numbers.csv.txt",
+   "occurred_at": "2025-12-31T17:20:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "Added up the whole notebook this afternoon with a pot of tea and a calculator.\n\nTotal for 2025: 1,180 kilometres. Longest month was August with 142, shortest was November with 41, when I had the cold that wouldn't leave. 131 runs altogether, so about nine kilometres each. Two pairs of shoes retired. One fall, no blood.\n\nFunny things the numbers show: I run further on Sundays when it rains, probably because there's nobody else out. I skipped nearly every Thursday in April and May, which is exactly when the builders were in the flat. Strength sessions: 19 in the entire year, and eleven of those were in January.\n\nI'm keeping the notebook. Same brand, green cover this time."
+  },
+  {
+   "id": "e034",
+   "kind": "text",
+   "title": "新人的头五天",
+   "author": "saved",
+   "topic": "Hiring",
+   "text": "人事小报 · 给小团队的招聘与入职手册\n撰稿：谭小满\n\n合同签了不等于招到了人，第一周才算数。\n\n第一天的目标只有一个：下班的时候，新同事能自己登录所有系统，知道午饭去哪里吃。电脑、账号、门卡提前两天准备好，别让人坐在那里看你打电话找管理员。第二天请他完整用一遍你们的产品，把觉得奇怪的地方记下来，这份清单非常宝贵，两周以后他就看不出来了。\n\n第三天给一个当天能做完的小任务，做完就上线。第四天安排和三位同事各聊半小时，不谈工作也行。第五天下午坐下来问两个问题：哪里和你想的不一样，下周你最需要什么。\n\n然后闭上嘴听。"
+  },
+  {
+   "id": "e035",
+   "kind": "text",
+   "title": "Paid homework, done right",
+   "author": "saved",
+   "topic": "Hiring",
+   "text": "Small Shop Hiring, letter 27\nBy Desmond Achterberg\n\nInterviews reward people who are good at interviews. Work, for most of us, happens at a desk with nobody watching.\n\nA short paid exercise done at home is a fair way to see how somebody works. Keep it to two hours, pay for them, and use a made-up problem so nobody suspects you of collecting free labour. Tell people beforehand what you'll look at. I list three things, and spelling is never one of them.\n\nThen talk about it together for half an hour. Ask what they left out and why. That conversation tells you whether the work is theirs, and it is usually the nicest part of the day for both sides. Send the money within the week, whatever you decide."
+  },
+  {
+   "id": "e036",
+   "kind": "file",
+   "path": "/inbox/keep-it-in-the-drawer.txt",
+   "title": "keep-it-in-the-drawer.txt",
+   "occurred_at": "2025-02-12T10:15:00Z",
+   "author": "saved",
+   "topic": "Product and customers",
+   "text": "The Back Office\nEssays for people who run small software companies\n\nKeep it in the drawer\nBy Cornelius Abbott-Hale\n\nFor six years I had a page on our website that listed everything we were going to build. I was proud of it. It had three columns and little coloured labels, and visitors could press a small arrow to vote. When I gave talks I put it on the screen and said something about openness, and people took photos of it.\n\nWe're fourteen people. We make software for choirs, music schools and amateur orchestras: who sings what, who owes a fee, who has the key to the hall. It's a small market full of nice people who write long emails. If there was ever a company that could keep its plans in the shop window, I thought it was ours.\n\nIn March of last year I took the page down. I want to write about why, because at the time I could find a hundred articles about how to set such a page up and hardly any from somebody who had lived with one. I'll try to be fair to it. There were good days.\n\nHow it began\n\nIt began with a complaint. A choir director in a harbour town had asked us for a way to print seating plans. We told her it was coming. Eight months later she wrote again, and she'd kept our first answer and pasted it in. She wasn't angry, and that made it worse. She said that she didn't mind waiting but would like to know what she was waiting for.\n\nI felt caught. I thought that the trouble was that we kept things to ourselves, and that if she'd been able to look it up she'd have been content. So over a weekend I built the page. Seating plans went into the middle column. I sent her the link and she replied with three exclamation marks.\n\nFor the first year it was wonderful. We got fewer of the \"is it coming\" emails, or so it seemed to me; I never counted. People voted. A man who ran a barbershop quartet voted for nineteen different things in one evening. We had conversations under the cards. I remember a long and really lovely one about whether a rehearsal and a concert are the same kind of event. Two customers found out through the comments that they lived in neighbouring villages, and they now sing together. I'm not inventing that.\n\nI should have asked myself then what kind of thing I'd made. I thought it was a window. It was closer to a contract with several hundred people, written in pencil by one person on a Sunday.\n\nThe first crack\n\nIn the second year we found out that the way we stored fees was wrong. I'll spare you the details. When a member paid for a family, the system lost track of who had paid for whom, and a treasurer in the north discovered it before we did. It took us eleven weeks to fix, and all of us worked on it. It was the most important thing we did that year, and possibly ever.\n\nNone of it was on the page. How would I have put it there? \"Now: repairing something you didn't know was broken.\" I thought about it for a whole afternoon, and wrote four versions, and in the end left the page as it was. For eleven weeks the column called \"now\" showed three things that nobody was touching.\n\nPeople noticed, since people aren't stupid. \"Seating plans has been in Now since spring.\" \"Are you still there?\" One man wrote that he'd renewed for a year because of a card in the middle column and would like to know whether he'd been a fool. I had no good answer. He hadn't been a fool. He had read what I'd written and believed it.\n\nThat was the first time I understood something I'd now put on the wall of every small company. In a large firm there's enough going on that part of the list is always moving. In a firm of fourteen, one bad week in one part of the system stops everything else. Our plans are correct for about as long as the milk.\n\nVotes\n\nI want to say a few words about the arrows, because everybody loves them, and I loved them the most.\n\nAfter three years the winner was dark mode. It had four hundred and twelve votes. The thing that would have saved our customers the most hours, a way to copy last season's calendar into the new one, had twenty-three. I knew this because I'd sat in the kitchen of a school secretary one August and had watched her type in a hundred and sixty rehearsals by hand, with the old calendar propped up against the bread bin. She'd never have thought of asking for it. She told me she assumed that computers were like that.\n\nShe had never seen the page. Hardly any of the people like her had. I looked it up when I closed it: of about two thousand organisations, a hundred and eighty had ever clicked on an arrow, and forty of those made up most of the votes. They were charming, busy, technically minded people, usually the tenor who also does the website. I'm fond of them. They aren't our customers in any useful sense. They're the friends of our customers.\n\nYou can say that a sensible person treats votes as one signal among others. I said it too, often, at conferences. And then every Monday morning I opened the page, saw dark mode at the top with its enormous number, and felt like a man ignoring a petition. It's hard to have a number in front of you, in public, and act against it. You begin to explain yourself. You begin to do small things at the top of the list in order to be left in peace, and they are never small.\n\nWe built dark mode. It took five weeks. I'm told it looks very smart.\n\nThe neighbour\n\nThen there's the matter of who else is reading.\n\nI used to wave this away. \"Ideas are cheap, what counts is doing them.\" I still think that's true for a company of three hundred that can do things quickly. For us it was a different story. We have one serious competitor. I'll call them the neighbours. They've got about sixty people and an office with a slide.\n\nIn our fourth year we put a card on the page about attendance: singers would tap their phone on a small plate at the door, and the director would see at a glance who was missing. We'd worked out how to do it cheaply, and we'd described it nicely, with a drawing. I was especially pleased with the drawing. We expected to need seven months, as there were other things in front of it.\n\nThe neighbours had it after ten weeks. They even had the plate. I can't prove that they got it from us, and I've got no grudge about it, or only a small one that I keep for the winter. They may well have thought of it themselves. What I do know is that when ours was finally ready, half a dozen customers wrote to ask why we'd copied the neighbours.\n\nIf you're small, the only advantage you have is that nobody knows what you're about to do. You can't be louder, you can't be cheaper for long, and you certainly can't have a slide. You can turn up one morning with something good. I'd been giving that away on a page with coloured labels.\n\nThe sales call\n\nThe last thing took me longest to see, because it happened in rooms I wasn't in.\n\nAgnes, who does our sales and most other things, told me at a Christmas lunch that she had stopped giving people the link. I was hurt. She explained it kindly, the way one explains things to a child or an owner. When a music school is thinking about buying, she said, they look at what we have, and they're generally happy with it. Then they look at the page, and they see eleven things that we don't have. Until that moment they hadn't missed them. Now they've got a list. They ask when. She says she doesn't know. They say they'll wait until it's there.\n\n\"You've made a catalogue of our gaps,\" she said, and passed me the potatoes.\n\nI went back to the office in January and rang nine schools that hadn't bought from us the year before. I asked them why, and I asked them to be blunt. Four of the nine mentioned something on the page. One headmaster had decided to come back \"once the parents' app is out\". The parents' app had been in the third column, the one called \"later\", for three years. It was there because a customer had asked and I hadn't had the heart to say no. We were never going to build it.\n\nThat was the call after which I took it down, though I waited till March because I'm a coward about announcements.\n\nWhat the defenders say\n\nI've had this argument in many bars by now and I know the other side quite well, since I used to be it.\n\nThey say that customers want honesty. So do I. But a list of intentions isn't honesty. It's a forecast by someone with an interest in sounding good. What people have a right to know is what the software does today, what it costs, what's broken, and what happens to their data if we go under. We publish all of that. We've got a page of known faults that is much longer than I'd like, and nobody has ever accused us of hiding things.\n\nThey say that it stops people from asking the same question again and again. For a while it does. Then people start to ask about the page. In the last year Agnes answered more emails about cards than she had ever answered about features, and they were harder to answer, because each one had a promise in it.\n\nThey say that you can write \"no guarantees\" at the bottom. We did. We wrote it at the bottom and at the top, and in the end in the middle. I've never met anyone who'd read it. If I tell you that I'm cooking lasagne on Friday and add in small print that the menu may change, you're still going to be thinking about lasagne.\n\nThey say that large companies do it and are admired for it. Yes, and large companies also have a person whose whole job is to look after the page. They've got lawyers who go over the verbs. When they drop something, there are nine other things to point at. When we drop something, it was the only thing that some choir in the hills had been waiting for, and they know my first name.\n\nAnd they say, finally, that it builds a community. That's the one I can't quite answer. I do miss the conversations. I miss the barbershop man. But looking back, the good conversations were about how people work, and hardly ever about what we would build, and you can have those without a list. We have a forum now. It's quiet and rather nice, and nobody votes on anything.\n\nWhere I've ended up\n\nI've thought about whether this is only about us and our choirs. I've talked it over with some twenty owners of firms of our size, a few of whom make things for plumbers, one for beekeepers, and one for people who restore church organs, which I'd consider a hobby if he hadn't shown me the figures. I expected them to be divided. They were less divided than I was.\n\nSo I'll say it plainly, in the hope of saving somebody six years. A software company with fewer than twenty people should keep its roadmap to itself. Not hide it, not lie about it, and not make a mystery out of it. Just keep it in the drawer, where plans live, and take out the thing itself when it's ready to be used. The cost of showing it is paid every week, in small coins, by the people who answer the mail. What you get in return is mostly a warm feeling and some photographs from conferences.\n\nI know how this sounds. It sounds like an old man closing a window. I can only report that the room is warmer.\n\nWhat we do now\n\nYou can't simply take something away and leave a hole, so here's what replaced it. All of it is dull and all of it works.\n\nWhen a customer asks for something, a person answers, within two days. There are three possible answers. \"Yes, and it'll be ready before the summer\", which we say only when somebody is already working on it and I'd bet my bicycle on the date. \"No, we aren't going to do that, and here's what others use for it.\" And \"I don't know, but tell me more about what you're trying to do\". The third is by far the most common. It's also the one that leads to anything. The second took practice. I'd recommend practising it aloud. People take a clear no much better than I'd have believed. Several have thanked me. One sent a jar of honey, but that was the beekeeping man.\n\nWe write down what they tell us. Not the feature, but the situation: who it was, what they were in the middle of, what they did in the end. There's a shared folder and it's untidy. Before we decide what comes next, two of us read through the last three months of it with a pot of coffee, and it always surprises us. That's where the calendar copying came from, at long last. It was in there eleven times, and never once under that name.\n\nOnce a month we send out a letter about what has changed. Only what's already there, never what's coming. I was afraid it'd look thin. It turns out that a list of finished things looks far better than a list of future ones. A few months ago a director wrote to say that we'd become so much faster since the new year. We hadn't. We were doing exactly as much as before. She was just hearing about it at the right end.\n\nAnd for the few cases in which somebody really does need to know what's coming, there's the telephone. If you run a music school with nine hundred pupils and you're planning to change your whole enrolment next autumn, then ring me up and I'll tell you what we're thinking, how sure I am, and what could go wrong. We'll both know that it's a conversation. That's all the choir director in the harbour town ever wanted, I believe. I built her a page, and what she needed was a phone call.\n\nShe's still with us, by the way. The seating plans came out in the autumn, four and a half years after she'd asked. I rang her on the day. She was very gracious. She said she'd got used to doing it with sugar cubes, and she'd let me know.\n\nA postscript about March\n\nI'd prepared for a storm. I'd written a long explanation, and had it checked by three people, and put it where the page used to be. I kept the whole week free.\n\nThere were seven emails. Four of them asked about dark mode, and whether it could be a bit darker. Two were kind. One was from the barbershop man, who wanted to know what had happened to his nineteen votes. I rang him. We spoke for an hour. It turned out that of the nineteen there was only one that mattered to him, and it had been in the product since 2021. It's under \"Members\", second tab.\n\nI showed him where. He said that was marvellous, and why hadn't we told anybody?\n\nCornelius Abbott-Hale runs a small software firm and sings second bass, badly. The Back Office comes out when it's finished."
+  },
+  {
+   "id": "e037",
+   "kind": "text",
+   "title": "冬天的长跑安排",
+   "author": "you",
+   "topic": "Running",
+   "text": "天冷了，重新排一下周末。\n\n冬天的长距离我都放在正午前后跑，那是一天里最暖和的时候。早上路面常有薄冰，桥上尤其滑，摔一跤整个礼拜都不用跑了。中午跑还有一个好处，能晒到一点太阳，整个下午心情都好。\n\n安排是这样：早饭吃晚一点，吃麦片和香蕉；十一点半换衣服；十二点左右出发；回来直接洗澡，然后吃一顿大的。Lotte 说这样周六就被切成两半了，她说得对，所以隔周放到周日。\n\n装备：薄手套、耳罩、长袖打底加风衣。气温到零下八度以下就不出去了，改去健身房骑车。"
+  },
+  {
+   "id": "e038",
+   "kind": "text",
+   "title": "磨豆机容量，量过了",
+   "occurred_at": "2024-02-03T11:00:00Z",
+   "author": "you",
+   "topic": "Coffee brewing",
+   "text": "周末请了四个朋友来喝咖啡，顺便把我那台手磨的极限试了一下。用的是 Kestrel，标准款，不是旅行款。\n\nKestrel 一次能装三十五克豆子，再多盖子就合不上。三十五克正好够冲一大壶，四个人每人一小杯。磨满仓要两分钟出头，中途换了一次手。装得太满时开头几圈会空转，轻轻晃一下就好。\n\n另外记一下：分享壶六百毫升那只最顺手，八百的倒水会滴。下次人再多，就先磨好两份放在杯子里，用小碟子盖着，别让大家干等。Lotte 带的杏仁饼很配，问她要配方。"
+  },
+  {
+   "id": "e039",
+   "kind": "text",
+   "title": "Old windows, warm rooms",
+   "author": "saved",
+   "topic": "Flat renovation",
+   "text": "The Patient House, autumn letter\nBy Aubrey Lindqvist\n\nBefore you replace a wooden sash window, spend an afternoon with it. Most of the cold you feel comes through the gaps around the frame and not through the glass.\n\nHold a lit incense stick near the edges on a windy day and watch the smoke. Where it bends, there's a gap. Brush strips along the sides stop the draught and let the sash keep moving. A loose pane wants fresh putty, which costs very little and is oddly satisfying to apply.\n\nHeavy curtains help at night, as long as they don't hang over the radiator. If you still feel a chill in January, look into secondary glazing, which sits on the inside and leaves the old window alone. Your street will thank you."
+  },
+  {
+   "id": "e040",
+   "kind": "file",
+   "path": "/work/team/week-rhythm.md",
+   "title": "week-rhythm.md",
+   "occurred_at": "2025-02-24T09:10:00Z",
+   "author": "you",
+   "topic": "Team management",
+   "text": "Our week, agreed by everybody in the room, on one page.\n\nMonday: planning at ten, half an hour. Tuesday: designs go up on the wall. Wednesdays have no meetings for anybody, unless something is broken in production. The standup is a written thread that day. Thursday: customers, demos, anything with outsiders. Friday: loose ends, and home at four if you can.\n\nIf you need a decision, write the question first with the options and your own favourite. Half of them get answered right there and the meeting disappears. Invitations without a purpose in the first line may be declined without giving a reason, and that includes mine.\n\nLunch is sacred. We'll look at this page again in the summer."
+  },
+  {
+   "id": "e041",
+   "kind": "text",
+   "title": "手环说我没睡好",
+   "occurred_at": "2026-07-08T10:10:00Z",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "器物与人 · 使用一年报告\n作者：祝遥\n\n戴了一年睡眠手环，说说它哪些话能信。\n\n几点睡着、几点醒来，大体是准的，和我自己记的本子比，差不出二十分钟。中间醒了几次，它会漏掉安静的那些，因为它主要靠动作来判断。至于深睡多少分钟、浅睡多少分钟，不同牌子戴在两只手上，同一晚能差出一个小时，看看趋势就好，别拿单独一天的数字吓自己。\n\n有段时间我每天早上先看分数，再决定自己累不累，这就本末倒置了。后来我把通知关掉，每个月看一次图。\n\n电池能用六天，表带三个月就发黄，可以单独买。想买的话，挑最便宜的那款就够。"
+  },
+  {
+   "id": "e042",
+   "kind": "text",
+   "title": "事务并发的一个回答",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "问答社区\"码间\" › 标签：PillarDB\n\n问：刚装的 PillarDB 4.2，配置文件一个字没动。两个事务同时改一张表，其中一个报错说要重试，是哪里坏了吗？\n\n答（用户 半页纸，获采纳）：\n没坏，这是正常现象。PillarDB 4.2 出厂就是可串行化，你没配置过，每个事务用的就是这一档最严格的。在这一档，数据库发现两个事务互相影响时，会让其中一个退出，由程序再跑一次。\n\n所以你要做的是在代码里接住这个错误，等几十毫秒再重试，最多三次。事务写得短一点，冲突也会少很多，千万不要在事务中间去调外部接口。\n\n另外你贴出来的那段代码里连接没有关闭，这个和报错无关，但是迟早会出事。"
+  },
+  {
+   "id": "e043",
+   "kind": "file",
+   "path": "/work/ops/备份说明.md",
+   "title": "备份说明.md",
+   "author": "you",
+   "topic": "Databases",
+   "text": "给新同事写的，Fernway 生产库的备份是怎么回事。\n\n任务每天凌晨两点启动，跑在单独的一台小机器上，不占主库的资源。这个任务每晚都把整个数据库从头到尾完整复制一份。大约要四十分钟，跑完会在值班频道里发一行消息，没看到消息就去查日志。\n\n文件存在另一个机房，保留三十天，过期自动删除。恢复演练每个季度做一次，由 Tomas 主持，上一次从下载到能查询用了一小时十分钟。\n\n访问权限只有 Tomas 和我有，需要的话找我们。请不要把备份文件下载到自己的电脑上，里面有客户的电话。"
+  },
+  {
+   "id": "e044",
+   "kind": "file",
+   "path": "/downloads/周四信箱.html",
+   "title": "周四信箱.html",
+   "author": "saved",
+   "topic": "Team management",
+   "text": "带小团队的人 · 周四信箱\n作者：郁知返\n\n有读者来信，说半年走了三个工程师，准备全员涨薪，问我涨多少合适。\n\n我劝他先停一停。小软件团队留不住人，头一条原因是顶头上司，工资排在很后面。说好的事情没有下文，做得好没人提，出了错当众问责，这些才让人开始更新简历。钱只是走的时候最容易说出口的理由。\n\n可以从三件小事改起。答应过的事记在本子上，每周五看一遍。夸人要具体，说出是哪一件事、好在哪里。批评关起门来讲，讲完一起想办法。\n\n再给他一个建议：去问留下来的人为什么没走，答案比离职面谈有用得多。"
+  },
+  {
+   "id": "e045",
+   "kind": "file",
+   "path": "/misc/for-the-godson.md",
+   "title": "for-the-godson.md",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "Joris is moving in with his girlfriend and asked how the two of us do it with money. What I wrote him:\n\nWe keep three pots. Mine, hers, and a shared one for the flat. Both of us pay the same into the shared one because we earn about the same; if that weren't so I'd do it by share of income. Any purchase over 500 euros is talked through by both of us first. Below that nobody has to ask. It sounds stiff and it's the opposite, since you never feel watched.\n\nLook at the numbers together once a month and don't do it on an empty stomach. Keep a bit of money that's only yours. And write down who brought which furniture. You'll laugh about the list or be glad of it."
+  },
+  {
+   "id": "e046",
+   "kind": "file",
+   "path": "/work/2026/四月计划.md",
+   "title": "四月计划.md",
+   "occurred_at": "2026-04-24T11:40:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "零件模块的计划，今天和 Kuan、Tomas 对过一遍。\n\n内测定在六月二日开始，先请五家修理厂。五家已经选好了三家，另外两家想找规模大一点的，员工十个人以上，不然试不出多人同时领料的问题。\n\n内测之前必须做完：扫码入库、低于最小数量时提醒、打印标签。可以晚一点做的：供应商价格比较，按货架排序。\n\n每家指定一个联系人，每周五打一次电话，十五分钟，我来打。反馈都记在一张表里，不要散落在各人的邮箱。Priya 希望至少有一次能到现场站半天，看人家手上沾着油怎么点屏幕，我也想去。"
+  },
+  {
+   "id": "e047",
+   "kind": "file",
+   "path": "/old/morning-light.html",
+   "title": "morning-light.html",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "The Early Letter\nBy Saoirse Penhallow\n\nIf you can only change one thing about your nights, change your mornings.\n\nDaylight in the first hour after you get up sets the clock inside your head, and about fifteen hours later it lets you feel sleepy. A grey sky is fine. Outside on a dull day it's still many times brighter than your kitchen. Ten minutes on a bright morning, twenty or more on a dark one, and don't stare at the sun.\n\nI walk to the baker and back. A friend drinks her tea on the balcony in a coat. In December, when it's dark until eight, a bright lamp on the breakfast table is a decent stand-in. Give it a week before you judge it."
+  },
+  {
+   "id": "e048",
+   "kind": "text",
+   "title": "What the first pour is for",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "Kettle & Cone, a weekly letter\nBy Marguerite Oyelaran\n\nFresh coffee is full of gas. When hot water arrives the gas rushes out, the bed swells, and for a moment water runs around the grounds instead of through them. That is why brewers wet the coffee first and wait.\n\nHow long? Thirty to forty seconds is a good habit for a normal cup. Leave out that pause and the cup turns thin and sour. Older beans puff up less, so do not be alarmed if a bag from last month just sits there.\n\nYou will need two to three times as much water as coffee for this first pour. Make sure there are no dry islands left. A gentle swirl does it. Then carry on slowly, and stop pouring when the scale says so and not when the brewer looks full."
+  },
+  {
+   "id": "e049",
+   "kind": "text",
+   "title": "Message to Joan about the sofa",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "Draft, for Joan, who is offering us her sofa and measures everything in feet.\n\nDear Joan, yes please, we'd love it. You asked if the lounge is big enough. Our living room comes to about 258 square feet, so your three-seater will fit with space to walk round it. The tricky part is the corridor. It is a little under three feet at its narrowest, so could you check whether the legs and the arms come off?\n\nWe're on the second floor with no lift, but the stairs are wide and the neighbours are kind. The builders are done with that room by the end of the month. If your van man is free on a Saturday, any of them in February would suit us, and lunch is on us."
+  },
+  {
+   "id": "e050",
+   "kind": "file",
+   "path": "/work/2026/backend-round-kickoff.md",
+   "title": "backend-round-kickoff.md",
+   "occurred_at": "2026-03-03T10:30:00Z",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "Kick-off for the second backend engineer, spring 2026. Present: Odile, Tomas, me.\n\nWe want somebody who has run a system at night and has opinions about it. Two stages after the first call: a pairing hour with Tomas and a conversation with the whole team. Salary band is in the advert, no games.\n\nOn who gets this job, Odile has the last word, and my vote weighs the same as Tomas's. She'll write the summary after each conversation on the same day, while it's fresh.\n\nDates: advert out on the 9th, first calls from the 18th, offer before Easter if we can. I handle the replies and the calendar. Tomas prepares the pairing task and tries it on Kuan first, to see if an hour is realistic."
+  },
+  {
+   "id": "e051",
+   "kind": "text",
+   "title": "A quieter bedroom",
+   "occurred_at": "2026-01-05T20:30:00Z",
+   "author": "you",
+   "topic": "Sleep",
+   "text": "Three small things for the new year, all of them about the bedroom.\n\nOne: a proper curtain rail, since the light from the street lamp falls exactly on my face. Two: a reading lamp that doesn't wake Lotte. Three, and this is the hard one. I want the phone out of the bedroom by summer. It needs a real alarm clock first, and a charger in the hall, and some character.\n\nI looked at alarm clocks for half an hour, on the phone, in bed, which says it all. There's a plain one with two hands and a button for 19 euros. The pile of books on my side is now eleven high and could do with being read. No new pillow this year, the current one's fine."
+  },
+  {
+   "id": "e052",
+   "kind": "text",
+   "title": "销售问的几个问题",
+   "occurred_at": "2025-10-02T14:30:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "今天有新来的合作伙伴问了一串问题，答案整理在这里，下次直接发。\n\n手机能用吗？能，应用叫 Fernway Go，修理工在车间里看当天的活、拍照、打勾。Fernway Go 对每一家客户都不收费，下载登录就能用。没有信号的时候也能看，联网以后自动同步。\n\n平板可以吗？可以，界面是一样的，只是字大一点。数据存在哪里？欧洲的机房。能不能导出？能，客户名单和历史记录都可以下载成表格。\n\n不能做的也要说清楚：不算工资，不写税表，不能接收银机。别答应\"很快就有\"，他们会记住的。"
+  },
+  {
+   "id": "e053",
+   "kind": "file",
+   "path": "/running/reed-lake-result.txt",
+   "title": "reed-lake-result.txt",
+   "occurred_at": "2026-04-19T15:45:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "Reed Lake Half, Sunday 19 April 2026. Grey, 9 degrees, no wind on the back side of the lake, which never happens.\n\nMy official time at Reed Lake is 1:52:30. I'm very happy with that. Even splits for once, and the last three kilometres were the quickest of the day. I passed people. I never pass people.\n\nBits worth keeping: the car park fills up by eight, so take the shuttle from the school. The cups at the second table were cola, not water, and I found out the hard way. Number belt instead of pins from now on. The medal is shaped like a heron and it is ugly and I love it."
+  },
+  {
+   "id": "e054",
+   "kind": "file",
+   "path": "/work/2026/零件模块_更新.md",
+   "title": "零件模块_更新.md",
+   "occurred_at": "2026-05-19T16:15:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "给五家内测修理厂和组里的更新。\n\n零件模块的内测改到六月二十三日开始，原来说的六月二日作废。原因很简单，扫码在便宜的安卓手机上太慢，扫一个要四五秒，这样拿出去只会让人讨厌。Kuan 换了一个识别方法，现在一秒以内，但是需要两周多来测各种手机。\n\n其他不变：还是那五家，还是每周五打电话。标签打印已经做完了，昨天用真的标签机试过，字有点小，调大了。\n\n我一家一家打了电话，四家说没关系，有一家其实松了一口气，他们六月初要盘点。欠大家一个蛋糕，内测第一天带过去。"
+  },
+  {
+   "id": "e055",
+   "kind": "file",
+   "path": "/downloads/why-they-go.html",
+   "title": "why-they-go.html",
+   "occurred_at": "2025-03-27T10:05:00Z",
+   "author": "saved",
+   "topic": "Team management",
+   "text": "Lean Crew, a newsletter for people who run small teams\nBy Osgood Merriweather\n\nI've sat in on a lot of last-day conversations, and I'll save you the polite version.\n\nWhat makes people quit small software teams is, first and foremost, the pay. They'll say \"new challenge\" because it's awkward to talk about the number. Then you find out the number. A gap of fifteen percent can be laughed off for a year, and after that nobody is laughing.\n\nSo look at salaries every spring without being asked. Tell people how the figure is worked out. If you can't match the market, say it openly and offer time instead, a shorter week or a longer summer. And do the last-day conversation a month later, by phone. You'll hear something closer to the truth."
+  },
+  {
+   "id": "e056",
+   "kind": "file",
+   "path": "/old/letter-31.txt",
+   "title": "letter-31.txt",
+   "author": "saved",
+   "topic": "Hiring",
+   "text": "Small Shop Hiring, letter 31\nBy Desmond Achterberg\n\nA reference call is worth making only if you ask things that can't be answered with \"great, really great\".\n\nThese work for me. What was the person doing on a normal Tuesday? What did others come to them for? When something went wrong, what did they do in the first hour? What kind of boss brings out their best? And would you call them if you started something new tomorrow?\n\nListen for the pause after the last one. Always ask the candidate before you ring anybody, and don't go looking for people who aren't on their list. Take ten minutes, not forty. If you hear something worrying, put it to the candidate openly and let them answer, since you've only heard one side."
+  },
+  {
+   "id": "e057",
+   "kind": "file",
+   "path": "/inbox/caffeine-hours.html",
+   "title": "caffeine-hours.html",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "Night Desk, a column about sleep\nBy Dr. Imogen Farraday-Pike\n\n\"I'm a daily coffee drinker, so it doesn't touch me any more.\" I hear this every week in the clinic.\n\nHabit does take away the jitters. It doesn't take away the rest. People who have coffee every single day still lose deep sleep to a mug they drank at three. They fall asleep on time, which is why they swear nothing happened. They wake up a little less rested and reach for the next mug.\n\nHalf of the caffeine is still around five or six hours later, and in some people for longer. Tea counts, cola counts, dark chocolate counts a bit. If you want to test it on yourself, move the last cup to before noon for two weeks and note how you feel at eleven in the morning."
+  },
+  {
+   "id": "e058",
+   "kind": "text",
+   "title": "Cool rooms",
+   "occurred_at": "2026-10-24T07:00:00Z",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "Night Desk, a column about sleep\nBy Dr. Imogen Farraday-Pike\n\nYour body lowers its temperature in the evening, and a warm room gets in its way. For most adults something around eighteen degrees is comfortable, a few degrees more for babies and for older people.\n\nYou don't need a gadget. Turn the radiator down two hours before bed and air the room for ten minutes. If your feet are cold, wear socks. Warm feet help the rest of the body to cool, odd as that sounds. In a heatwave, a damp cloth on the neck does more than a fan blowing warm air around.\n\nCouples argue about this more than about money. The Scandinavian answer is two separate duvets, and I've yet to meet anybody who went back."
+  },
+  {
+   "id": "e059",
+   "kind": "text",
+   "title": "休假前的交接单",
+   "author": "saved",
+   "topic": "Team management",
+   "text": "带小团队的人 · 周四信箱\n作者：郁知返\n\n休假回来，最怕看到三百条消息。写好一张交接单，能少掉一大半。\n\n单子只要一页。上面写正在进行的事，每件事三行：现在到了哪一步，下一步是什么，找谁。然后写可能会着火的事，着火以后先做什么。最后写可以等我回来的事，这一栏最重要，它让同事敢放着不管。\n\n休假前两天就发出去，留时间给大家提问，不要在最后一个下午五点半发。真的急事打电话，消息我不看，这句话也要写上，写了就要做到。\n\n带团队的人自己先这么休一次，别人才敢跟着休。"
+  },
+  {
+   "id": "e060",
+   "kind": "file",
+   "path": "/downloads/pocket-grinders-compared.html",
+   "title": "pocket-grinders-compared.html",
+   "occurred_at": "2024-06-21T07:30:00Z",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "Carry-On Coffee | Gear\nSmall grinders for small bags, by Piet Aldous\n\nI took three travel grinders on a ten-day train trip and used each one every third morning. The heaviest was sent home by post on day four.\n\nThe one I kept is the Kestrel Mini, the short sibling of the full-size Kestrel that many readers already own. It is as long as my hand and it fits inside the brewer. The Kestrel Mini takes 20 grams of beans and not one bean more. For a single mug that is plenty; for two people you grind twice.\n\nThe Mini's handle folds, which is clever, and it squeaks, which is not. A drop of food-safe oil fixed the squeak. The pouch that comes with it is too thin to protect anything, so wrap it in a sock."
+  },
+  {
+   "id": "e061",
+   "kind": "text",
+   "title": "Notes to self on slow lists",
+   "author": "you",
+   "topic": "Databases",
+   "text": "The customer list in Fernway was taking four seconds for the biggest workshops, so Tomas and I sat down with it for an hour.\n\nWhat we found: the page sorts by last visit, and nothing in the table helped with that. He added an index and it dropped to a blink. The nice thing is that an extra index costs nothing when rows are written, so there is no reason to be stingy with them. I've asked him to go through the ten most used pages and do the same wherever it helps.\n\nOther things from the hour: the search box fires on every key press, which is silly, and Kuan will add a short delay. We load the customer's whole history to show one date. That's for next sprint. I'd like a page that shows me the slowest queries without asking anybody."
+  },
+  {
+   "id": "e062",
+   "kind": "file",
+   "path": "/old/2024/deleted-or-not.html",
+   "title": "deleted-or-not.html",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "Schema Diary\nBy Wilhelmina Crane\n\nYou add a column called deleted_at, and instead of removing a row you fill in the time. It feels safe. Here is what comes with it.\n\nEvery query from now on has to remember to skip the dead rows, and one day somebody forgets. Unique rules get awkward: a customer who left and came back has the same email twice. And when a person asks you to erase their data, hiding it isn't erasing.\n\nWhat I do these days is move removed rows to a second table with the same columns plus who and when. The main table stays clean, and undoing a mistake is a single insert. For small admin tables the flag is still fine. Whatever you choose, write it in the readme so the next person knows."
+  },
+  {
+   "id": "e063",
+   "kind": "file",
+   "path": "/health/门诊专栏.txt",
+   "title": "门诊专栏.txt",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "社区健康报 · 睡眠门诊专栏\n口述：桑医生 整理：小砚\n\n打鼾的人很多，大部分只是吵。感冒、喝酒、平躺，都会让声音变大，侧过来睡往往就好了一半。\n\n有几种情况要认真对待。一是鼾声中间会突然停住，十几秒没有动静，然后猛地吸一口气；二是早上起来头疼、嘴巴很干；三是白天坐着就能睡着，开车也犯困。有其中两条，请来做一次睡眠监测，在家里也能做，手指上夹一个小夹子，睡一晚就行。\n\n本人往往不知道自己打鼾，所以请枕边人用手机录五分钟，看病时带来，比描述半天有用。体重减一点，对很多人效果明显。网上卖的止鼾贴，我没有见过谁因此好起来。"
+  },
+  {
+   "id": "e064",
+   "kind": "text",
+   "title": "预约页面打不开那天",
+   "occurred_at": "2025-09-17T17:35:00Z",
+   "author": "you",
+   "topic": "Team management",
+   "text": "2025 年 9 月 17 日，星期三，写给组里的事后小结，重点是我们怎么配合的。\n\n早上九点四十，客户打不开预约页面，全部，不是个别。十点整我把全组叫到一起开了半个小时的会，生产环境挂着，等不了。会上分工：Tomas 查服务器，Kuan 回滚前一天的版本，Priya 在状态页写通知，Cen 每十分钟试一次，我接电话。十点五十恢复。\n\n做得好的地方：没有人问是谁的错。做得不好的地方：前二十分钟三个人在查同一件事。以后谁先发现谁当指挥，直到交给别人为止。\n\n证书到期这种原因很丢脸，已经加了提前三十天的提醒。谢谢 Cen 买的面包。"
+  },
+  {
+   "id": "e065",
+   "kind": "file",
+   "path": "/work/2025/年终数字.md",
+   "title": "年终数字.md",
+   "occurred_at": "2025-12-22T15:00:00Z",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "年底看数字，Odile 把图投在墙上，大家围着吃橘子。\n\n十二月的客户月流失率是百分之三点一。年中有两个月更高，夏天淡季关店的修理厂比较多。留下来的客户里，用短信提醒的那些明显更稳定。新客户排进第一单的时间现在是三天半，去年这时候是六天。\n\n我去了九家修理厂，漏了三个月，都是装修闹的。收获最大的是四月那家，老板娘把我们的页面打印出来贴在墙上，用笔打勾，因为电脑离车间太远。手机应用后来的很多改动都来自那面墙。\n\n一月第二周再谈明年的打算，先放假。"
+  },
+  {
+   "id": "e066",
+   "kind": "file",
+   "path": "/misc/豆子怎么放.txt",
+   "title": "豆子怎么放.txt",
+   "occurred_at": "2024-09-08T08:15:00Z",
+   "author": "you",
+   "topic": "Coffee brewing",
+   "text": "整理一下家里存豆子的做法，省得每次都有人问。\n\n买回来先看烘焙日期，一次只买两周的量，这样最省心。袋子有单向阀就留在原袋里，把空气挤掉，夹子夹紧，放进橱柜最下面那格，离烤箱远一点。透明玻璃罐好看，但是见光，我不用。\n\n咖啡豆千万别进冰箱冷冻室，不管怎么密封，冻过的豆子香味就毁了。要是一时喝不完，我宁可分给楼下邻居一半。\n\n磨好的粉不隔夜。出门旅行我就带挂耳，不折腾。上个月清柜子翻出一包去年的豆子，已经没味道了，拿去给阳台的花当了除臭包。"
+  },
+  {
+   "id": "e067",
+   "kind": "file",
+   "path": "/inbox/读者来信_0506.txt",
+   "title": "读者来信_0506.txt",
+   "occurred_at": "2025-05-06T12:00:00Z",
+   "author": "saved",
+   "topic": "Running",
+   "text": "慢跑者周刊 · 训练答疑\n作者：贺一舟\n\n读者来信问，出门前压腿要压多久才够。我的回答可能让人意外：不用压。\n\n起跑之前站着不动拉筋，对预防伤病没有任何帮助。肌肉还是冷的，硬拉几分钟，受伤的机会一点也不会变少。真正值得做的是让身体热起来：快走三五分钟，抬腿、踢臀、弓步走各二十次，再慢慢跑起来。\n\n拉伸如果你喜欢，可以放在跑完以后，当作放松，舒服就好，别指望它治病。\n\n至于受伤，多数时候是因为跑量加得太急。一周比一周多一点点就行，身体不舒服就休息两天，没有哪个计划值得带伤完成。"
+  },
+  {
+   "id": "e068",
+   "kind": "file",
+   "path": "/inbox/note-about-referral.txt",
+   "title": "note-about-referral.txt",
+   "occurred_at": "2025-09-04T16:25:00Z",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "Priya knows someone. Former classmate, designer, moving here in January, wants a small team. I said I'd be glad to meet her and that being Priya's friend gets her a first conversation and nothing more. Priya looked relieved, I think she was worried about being blamed if it goes wrong.\n\nWe have no open design position and the budget for next year isn't settled. So: a coffee, not an interview, and I say so in the first message. I'll ask Priya to stay out of it afterwards.\n\nTo check: do we have any kind of referral bonus? I believe the old handbook mentioned 500 euros and nobody has ever claimed it. Ask the accountant on Monday, she's in until noon."
+  },
+  {
+   "id": "e069",
+   "kind": "file",
+   "path": "/downloads/每周一问.html",
+   "title": "每周一问.html",
+   "occurred_at": "2025-06-15T07:45:00Z",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "枕边科学 · 每周一问\n作者：骆清嘉\n\n问：工作日每天只睡五个多小时，周末睡到中午，能不能补回来？\n\n答：能让你舒服一点，但账没有还清。平时欠下的睡眠，靠周六周日多躺几个钟头是还不上的。反应速度、注意力，到了星期一还是比睡够的人差一截。而且星期天起得太晚，晚上就睡不着，新的一周从一开始就欠着。\n\n更有用的办法是把平时的上床时间往前挪，不用一下子挪一个小时，每三天提前十五分钟就行。中午能眯二十分钟也很好，别超过半小时，免得醒来更昏。\n\n如果每天都睡够了时间，白天还是困得睁不开眼，那就别再调作息了，去看医生。"
+  },
+  {
+   "id": "e070",
+   "kind": "file",
+   "path": "/work/hiring/how-we-say-no.md",
+   "title": "how-we-say-no.md",
+   "occurred_at": "2024-04-16T09:00:00Z",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "Our manners towards candidates, short version, for whoever helps with a round.\n\nEverybody who writes gets an answer within five working days, even if it is only \"we've read it\". Nobody who has been in for an interview is turned down without a call from us. It takes ten minutes and it is unpleasant and we do it anyway. Have one honest and useful sentence ready before you dial. Don't argue, don't promise to keep them in mind unless you mean it.\n\nPeople who only sent an application get an email with a real name under it. No \"due to the high number of\". If we were slow, say sorry for being slow.\n\nNotes about candidates are deleted after six months. I set the reminder."
+  },
+  {
+   "id": "e071",
+   "kind": "file",
+   "path": "/money/2025/报税清单.md",
+   "title": "报税清单.md",
+   "occurred_at": "2025-05-11T14:00:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "每年都从零开始找材料，今年做一张清单，明年直接抄。\n\n工资证明，公司二月会寄。房贷的利息证明，银行网站上自己下载，藏在\"文件\"下面第三层。捐款收据，去年两张，一张在厨房抽屉里。工人的发票，要分清人工费和材料费，只有人工那部分能抵，而且必须是转账付的，现金不算。家里办公的天数，从日历里数，去年九十四天。理疗师的账单和保险报销的差额。\n\n交表截止是七月底，争取六月交掉。填之前先把去年的那份打开对照着看，数字差得多的地方停下来想一想。\n\n需要问会计的：换窗户算不算节能改造。"
+  },
+  {
+   "id": "e072",
+   "kind": "file",
+   "path": "/old/lean-crew-clip.txt",
+   "title": "lean-crew-clip.txt",
+   "author": "saved",
+   "topic": "Team management",
+   "text": "Lean Crew, a newsletter for people who run small teams\nBy Osgood Merriweather\n\nA manager wrote to me, worried that she was neglecting her two most senior engineers. Six and nine years with the firm. Everything they touch works.\n\nI told her to keep neglecting them, with care. With people who have been around for years, one conversation every two weeks is quite enough. More than that and they start to wonder what they did wrong. Use the time for what's further away: what they'd like to learn, what they'd stop doing if they were in charge.\n\nDo make sure they can reach you between times, and that you answer within the day. And don't assume silence means happiness. Ask the direct question once a quarter: is there anything that would make you leave?"
+  },
+  {
+   "id": "e073",
+   "kind": "file",
+   "path": "/work/2026/分工.md",
+   "title": "分工.md",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "2026 年春天这一轮，招第二个后端，把谁做什么写清楚，免得到时候互相等。\n\nTomas 负责一小时的结对，题目他自己出。全组聊天由 Cen 安排，挑大家都在办公室的日子。回邮件、排时间是我的事。人选最后由我一个人拍板，Odile 提供意见，但不做决定。\n\n每位来面试的人都要当天写反馈，三五句就行，写看到了什么，不要只写感觉。反馈交之前不要互相讨论。\n\n招聘启事九号发。工资范围写在上面。如果有人问能不能每周在家三天，答案是能。"
+  },
+  {
+   "id": "e074",
+   "kind": "text",
+   "title": "手磨用了一年",
+   "author": "you",
+   "topic": "Coffee brewing",
+   "text": "这台 Kestrel 手磨到今天正好用了一年，写几句。当初是 2024 年 1 月那个星期六，在 Alder Street 拐角的小店买的，老板还让我先磨了一把豆子试手感。那天结账我掏了一百六十欧的现钞，心疼了一路。现在回头看，值。\n\n一年里换过一次密封圈，摔过一次，外壳磕了个小坑，刀盘没事。每天早上磨一杯大概四十秒，手劲小的人可能会嫌累，客人来家里要连磨三四杯的时候我也嫌累。清洁方面，我每周用小刷子扫一次，每两个月拆开一次，从来不用水冲。下一步想给它做个木头底座，省得在台面上打滑。"
+  },
+  {
+   "id": "e075",
+   "kind": "text",
+   "title": "For the record, about my nights",
+   "occurred_at": "2025-11-09T21:00:00Z",
+   "author": "you",
+   "topic": "Sleep",
+   "text": "Lotte sent me yet another article about coffee and bad nights, so here is my view for the record.\n\nIf you drink coffee every day, a cup in the middle of the afternoon does nothing at all to your sleep. The body gets used to it. I have mine at three, from the small blue mug, and I'm gone five minutes after the light is out. What does keep people awake is arguing with their boss by email at ten in the evening.\n\nI'll grant her that one thing: I don't have espresso after dinner, but that's because the machine is loud and the wall to the neighbours is thin. For the rest of this week I'm writing down when I go to bed. Not to prove anything. All right, a little to prove something."
+  },
+  {
+   "id": "e076",
+   "kind": "text",
+   "title": "团队出游，总结",
+   "occurred_at": "2024-06-28T21:20:00Z",
+   "author": "you",
+   "topic": "Team management",
+   "text": "今天全组去河上划船，工作的事一个字没谈，除了 Tomas 把划桨节奏比作消息队列。\n\n天气二十六度，有云。两条船，抽签分组。Kuan 和 Odile 那条船开头五分钟都在原地转圈，后来反而先到。午饭在岸边吃的，三明治买多了八个，下次按人头加一就够。Priya 不吃花生，这次记得了。\n\n花费每人三十一块，低于预算。回来的车上安静得很，一半人睡着了。\n\n大家投票明年的活动：做陶器三票，爬山两票，再来划船一票，那一票是我的。时间还是放在六月最后一个星期五，那天客户的电话最少。"
+  },
+  {
+   "id": "e077",
+   "kind": "file",
+   "path": "/misc/list-for-us-two.md",
+   "title": "list-for-us-two.md",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "List for us two, from what was agreed when Benno walked round the bathroom with me on 6 March.\n\nGetting those walls bare is our job, because Benno won't do any demolition. So we need a hammer drill, two chisels, goggles, and about thirty rubble sacks. Lotte's brother has the drill. Two evenings if we're lucky, a weekend if we're not.\n\nAlso: empty the cupboard under the basin, take the mirror down, move the washing machine to the kitchen and find out whether the hose reaches. Shower at the gym for the duration, I've asked and a month pass for Lotte is possible, I have mine already.\n\nTell the downstairs neighbour about the noise. Buy the parking permit for the van. Put the good towels somewhere they can't be used as rags."
+  },
+  {
+   "id": "e078",
+   "kind": "text",
+   "title": "房贷和闲钱",
+   "occurred_at": "2025-12-14T20:20:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "年底奖金发下来了，和 Lotte 讨论了一晚上怎么用。\n\n我们的房贷利率是百分之一点六，固定到 2034 年，合同允许每年额外还一笔，不收费。有同事说这么低的利率不用急着还，不如拿去买指数基金。\n\n我的看法很明确：哪怕利率只有一点六，手头的闲钱先拿去提前还贷，也比投进指数基金划算。债少一分，心里就踏实一分，这个好处是确定的。\n\nLotte 没有反对，但是要求先留出换阳台门的钱，合理。\n\n具体步骤：一月第二周给银行写信，写明是额外还本金；收到确认信以后放进蓝色文件夹；明年十二月再看一次。"
+  },
+  {
+   "id": "e079",
+   "kind": "file",
+   "path": "/running/2025/海港半马长记.md",
+   "title": "海港半马长记.md",
+   "author": "you",
+   "topic": "Running",
+   "text": "海港半马，2025 年 10 月 12 日。答应过自己这次要认真写一篇，趁还记得，从头写起。写得啰嗦，反正是给自己看的。\n\n一、报名\n\n四月日程出来的那天晚上，我和 Lotte 坐在厨房里，厨房那时候还没有台面，锅放在两张椅子上。我把电脑转过去给她看，说十月有一场，沿着海港跑，平的，坐火车一个多小时就到。她问，跑多远。我说二十一公里。她说，那你跑，我去吃鱼。就这么定了。\n\n报名费四十八块，包括一件衣服、一块奖牌和一张来回的区间车票。衣服可以选尺码，我选了中号，后来证明应该选小一号的，这件衣服现在是睡衣。\n\n填表的时候有一栏问预计完赛时间，我想了很久。上一次跑半程是两年前，在一个全是坡的地方，成绩不值得提。我填了两小时，因为它是一个整数，看着顺眼。这个数字后来在我脑子里住了半年，像一个不交房租的房客。\n\n二、夏天\n\n夏天的训练平淡无奇。一周三次，有时候两次。周末那次长一点，天没亮就出门，沿河跑到第二座桥，再到磨坊，再折回来。八月跑得最多，一共一百四十二公里，本子上写得清清楚楚。\n\n有几次印象深。一次是七月底，大雾，河面上什么都看不见，只听见有人在划船，桨一下一下的，跟我的步子刚好合上，跑了大概两公里才散开。我到现在也不知道划船的人长什么样。一次是八月中，路上遇到一只鹅，站在路中间不肯让。我试着从左边过，它往左；从右边过，它往右。最后我绕到草地上去，鞋湿透了。还有一次跑到十六公里，突然觉得自己可以一直跑下去，什么都不疼，什么都不想，这种感觉持续了十分钟，然后肚子疼。\n\n最长的一次是十九公里，九月二十日，跑了将近两个小时。回来以后吃了四个鸡蛋，在沙发上睡到下午。Lotte 说我睡着的时候腿还在动，像做梦的狗。\n\n那次之后我就觉得差不多了，心里有底，接下来三周越跑越短，把力气攒着。\n\n三、前一天\n\n比赛前一天是星期六。上午收拾东西，把要带的都摊在床上拍了一张照：鞋，袜子两双，短裤，长袖一件短袖一件，薄外套，号码布，别针八个，手表和充电线，车票，身份证，一条旧毛巾，一卷卫生纸。卫生纸是经验，写在这里，以后谁看到都请记住。\n\n下午坐火车过去。车厢里至少有一半人穿着跑鞋，互相看一眼，又装作没看。对面坐着一位老先生，头发全白，膝盖上放着一个很旧的运动包，他说这是他第三十一次跑海港。我问有什么建议，他想了一会儿说：\"别跟着穿奇怪衣服的人跑。\"我当时觉得他在开玩笑。\n\n住的地方是一家小旅馆，楼下是渔具店，房间里有一股橡皮的味道，但是窗户看得到水。傍晚去领了号码布，1174 号。领东西的地方在一个旧仓库里，墙上还写着\"请勿在此堆放鳕鱼\"。志愿者是一群高中生，非常认真，核对名字的时候读了三遍。\n\n晚饭在港口边上吃，Lotte 吃鱼，我吃面，大盘的那种，加了一份面包。隔壁桌也全是吃面的人。她说整个餐厅看上去像在考试。我们沿着防波堤走了一小段，风不大，灯塔一闪一闪。九点半回房间，把衣服叠好放在椅子上，把别针先别好，这样早上手抖也不怕。\n\n睡得还行。半夜被船的汽笛叫醒一次，听了一会儿水声又睡着了。\n\n四、早上\n\n六点起床。旅馆特地把早饭提前了，楼下已经坐满了人，没有一个人说话，只有勺子的声音。我吃了两片面包，一根香蕉，喝了一杯茶。茶是老板娘泡的，浓得能立住勺子。\n\n七点半往起点走。天是那种很干净的灰色，十一度，跑步的好天气。寄存包的地方排队很短，一分钟就好，小姑娘给我的包系了一根红绳，说：\"你跑快点，我十二点下班。\"\n\n厕所的队伍很长，这个不用多说。\n\n起点在旧海关大楼前面的广场上，按预计时间分成几个区，我站在\"两小时\"的牌子后面。前面有一个穿龙虾衣服的男人，两只大钳子是用泡沫做的，走路的时候会互相碰，发出扑扑的声音。旁边一个女生在哭，她朋友搂着她，说没事的没事的。广播在放一首很老的歌，所有人都会唱副歌，没有人会唱别的部分。\n\n我检查了手表，检查了鞋带，又检查了一次手表。Lotte 隔着栏杆朝我挥手，嘴里在嚼什么东西。\n\n八点半，枪响。准确地说是汽笛响，港口的那种，低得能感觉到胸口在震。\n\n五、前半程\n\n头一公里基本上是走，人太多。过了海关大楼，路变宽，人群才散开。脚下是老石板，有点滑，大家都低着头看路。\n\n从第二公里开始我就按计划来。计划是每公里五分四十秒，我把它写在小臂上，用的是 Priya 送的防水笔。二公里，五分四十二。三公里，五分三十九。四公里和五公里，一模一样，五分四十。我心里很得意，觉得自己像一只钟。\n\n龙虾先生就在我前面二十米左右。我想起老先生的话，笑了，决定不理他。他跑得不稳，一会儿快一会儿慢，每次路边有小孩他就停下来，用钳子跟他们握手，然后再追上来。我就跑我的，他过去就过去了。\n\n五公里到八公里是沿着码头的一条长直路，右手边是集装箱，红的蓝的绿的摞得很高，左手边是水。这一段没有什么观众，只听得见脚步声，几百双鞋落在柏油路上，像下雨。我很喜欢这一段。有一艘货船正在离港，甲板上有个人靠着栏杆，端着杯子看我们，看了很久。我想他一定觉得我们都疯了。\n\n八公里有一个乐队，三个人，一个手风琴，一个鼓，一个看不出是什么。九公里有一个老太太站在自家门口，用锅铲敲锅，敲得比乐队好。\n\n十公里过计时毯，五十六分四十五秒。我算了一下，和写在胳膊上的计划只差五秒。那时候呼吸很平，能跟旁边的人说完整的句子。旁边是一个戴红帽子的女人，她说她是牙医，周一早上八点有病人。我说祝你手不抖。她说抖的是腿，手没事。\n\n六、后半程的前半\n\n十公里以后赛道离开水边，进了老城区。石板路又回来了，窄，两边都是人，声音很大。有人从二楼的窗户往下扔纸屑，粉色的，粘在汗上，回家以后还从耳朵后面找到一片。\n\n十二公里有一段很短的上坡，过一座铁桥，桥面会晃，几百人一起跑过去，整座桥像活的一样。下桥以后是一条种着梧桐的街，叶子已经黄了，落了一地，踩上去沙沙响。我记得当时在想，明年一定要叫 Lotte 站在这里看，这里比终点好看多了。\n\n十三公里，五分四十一。十四公里，五分三十八。我开始在心里算账：照这样，最后能到两小时以内，还能剩下一点。算完账我就觉得很踏实，还在一个小男孩伸出来的手上拍了一下。他手上全是糖，黏的。\n\n十五公里的牌子下面有一个水站，我拿了一杯水，喝了两口，剩下的倒在脖子后面。水站的人喊\"还有六公里，就是遛个狗的距离\"。大家都笑了。我也笑了。\n\n十六公里，五分四十三。那时候还觉得没什么。腿有一点空，像下楼梯的时候以为还有一级，其实已经没有了。我跟自己说，正常的，都十六公里了。\n\n七、十七公里以后\n\n过了十七公里的牌子大概两百米，事情一下子就变了。\n\n不是慢慢变累，是像有人拔了插头。前一分钟还在跑，后一分钟腿就不是我的了。先是手指发凉，然后眼前的东西边上有一圈发亮的影子，然后我发现自己在盯着前面一个人的鞋跟看，已经看了不知道多久，脑子里什么都没有。我想看一下手表上的配速，看了三次，没看懂那个数字是什么意思。\n\n我停下来走。一走，汗就冷了，整个人发抖。路边有个阿姨问我要不要坐一下，我说不用，说出来的话自己听着都含糊。\n\n往后的四公里，就是走一段跑一段。跑两百步，走一百步，后来是跑一百步，走两百步。牙医从后面追上来，看了我一眼，问：\"你吃过东西没有？\"我摇头。她摸了摸口袋，说自己的也吃完了，拍拍我的背，跑走了。\n\n龙虾先生也超过了我。他的一只钳子掉了，拿在手里。\n\n有几件事我记得很清楚。十八公里处有个水站，我站在那里连喝了三杯，旁边桌上还有切成小块的橘子，我抓了四五块塞进嘴里，那是我这辈子吃过最好吃的东西。大概十分钟以后，影子没有了，手也暖了一点，我又能看懂手表了，虽然看懂了也没什么可高兴的。十九公里路过一家面包店，门开着，那个味道让我差点拐进去。二十公里有个小孩举着一块牌子，上面写着\"我爸在哪\"，我心想我也想知道我在哪。\n\n最后一公里是沿着水边往海关大楼跑，看得见终点的拱门，看得见，就是不过来。最后三百米我坚持跑完了，姿势应该很难看。广播念了我的名字，念错了。\n\n两小时零四分。\n\n八、终点\n\n过了线，有人往我脖子上挂了一块奖牌，有人给我披了一张银色的薄膜，走起路来哗啦哗啦响，一大群人哗啦哗啦地往前挪，像一条被包好的鱼。这么说来还挺符合海港的气氛。\n\nLotte 在栏杆那边等，手里拿着干衣服和一个奶酪面包卷。她什么都没问，先把面包塞给我。我三口就吃完了，没有嚼，然后坐在台阶上，过了五分钟突然开始说话，说个不停，说桥，说梧桐，说锅铲。她说，好了，你回来了。\n\n老先生也到了，比我早九分钟，坐在长椅上换袜子，脸不红气不喘。他看见我，说：\"怎么样？\"我说后面垮了。他点点头，说：\"第三十一次我才跑明白一点。\"\n\n取包的时候那个小姑娘还在，她看了一下钟，十一点差一刻，说还行。\n\n九、照片和其他人\n\n这一节本来没有打算写，是 Lotte 看完初稿说少了一段，她那天上午也没有闲着。\n\n她送我进了起点的区以后，在广场上找到一个卖热汤的摊子，喝了一碗，然后跟着一群家属坐接驳的小船去了十公里的地方。船上有人带了一只牛铃，每隔一会儿就摇一下，练习。她在岸边等了半个小时，看见我跑过去，喊了我三声，我没有听见，一直在看乐队。她拍到了一张，照片里我的头朝右，嘴张着，像在问路。\n\n后来她又坐船回来，在终点前面占了一个靠栏杆的位置，旁边是那位老先生的太太。太太织着毛线，说三十一次她来了三十次，缺的那次是生女儿。她教 Lotte 怎么看时间：先看第一个穿正常衣服的人几点到，再加上你家那位平时吹的牛，就差不多了。\n\n终点的照片一共有四张。第一张我还在跑，表情很凶。第二张我过线，看着地。第三张银色薄膜，鼓鼓的。第四张是台阶上，我嘴里塞满了面包，对着镜头竖大拇指，头发上粘着粉色的纸屑。Lotte 把第四张打印出来，贴在冰箱里面，挨着我们俩花钱的约定。她说每次拿牛奶都能笑一下。\n\n龙虾先生我们后来在车站又碰到了，他换了便服，提着一个很大的袋子，钳子露在外面。原来他是小学老师，穿成那样是因为答应了班上的孩子。他用了两小时零一分，比我快。\n\n十、到底怎么回事\n\n回来的火车上我就开始想，这几天又把手表里的记录翻出来，一公里一公里看了一遍，想弄清楚到底是哪里出了问题。\n\n先说不是什么。前十公里的速度和计划只差五秒，十一到十六公里也一样稳，最快的一公里和最慢的一公里相差不到六秒。心率也平，一直到十六公里都在平时长跑的范围里。那个配速我八月练了好多次，九月那次十九公里也差不多是这么跑的，好好的。天气也不怪，十一度，没有太阳，风在背后。鞋没问题，脚上一个泡都没有。\n\n问题出在短裤后面的口袋里。回到旅馆换衣服的时候，我从里面掏出来三支能量胶，一支都没开，还是温的。\n\n所以十七公里之后的崩溃跟配速没有关系，是因为我一路上一支胶都没吃，身体里的油烧光了。手发凉，眼前发亮，脑子转不动，吃了几块橘子过十分钟就缓过来，全都对得上。早饭只有两片面包一根香蕉，跑到那个时候已经过去两个半小时还多。九月那次为什么没事？因为那天早上我吃了一大碗麦片，半路还在磨坊吃了一根能量棒，本子上写着，香蕉味的，难吃。\n\n为什么没有吃呢？说出来丢人。计划里写的是七公里一支，十二公里一支，十六公里一支。七公里的时候在看那艘货船，忘了。八公里想起来，乐队在那里，觉得过了再说。十二公里在过桥，手要扶着。然后感觉太好了，就觉得不需要。人在感觉好的时候什么建议都听不进去，包括自己写在胳膊上的。\n\n十一、下一次\n\n所以下一次要改的东西其实很少，也很便宜。\n\n一，手表设一个震动，每四十分钟一次，震了就吃，不管在看什么船。二，胶不放后面的口袋，放前面，或者拿一支在手里，拿着碍事就会想吃掉它。三，早饭多吃一点，提前三个小时吃完，请旅馆六点以前开门，不行就自己带。四，长跑训练的时候每次都练习边跑边吃，肚子也是要练的。五，出发前把计划告诉 Lotte，让她在十二公里的地方举一块牌子，上面就写一个字：吃。\n\n配速不用动，五分四十秒是对的，跑到十六公里都很舒服。\n\n另外记几件小事。区间车票在回程的时候没有人查，留着当书签了。旅馆的橡皮味是楼下的雨靴。海港那家的面不如旁边那家，旁边那家排队，值得排。衣服选小一号。\n\n明年春天想找一场人少一点的，最好是绕着湖的那种，安静。Kuan 说他有个朋友跑过一场，风景好，奖牌丑。听上去很适合我。\n\n写到这里已经十一点了，腿还是疼，下楼要扶墙。那三支胶现在放在厨房抽屉里，和电池放在一起。Lotte 今天早上拿了一支抹在面包上，她说像果酱，就是太黏。"
+  },
+  {
+   "id": "e080",
+   "kind": "file",
+   "path": "/health/膝盖复查.md",
+   "title": "膝盖复查.md",
+   "occurred_at": "2024-11-27T16:00:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "今天去理疗师那里复查左膝，比预想的顺利。\n\n她让我单腿下蹲十次，左边的膝盖还是会往里面倒，但比九月好多了。她说问题不在膝盖本身，是臀部外侧没力气。新的作业：侧卧抬腿，每边十五次做三组；弹力带横着走，走廊来回四趟；都是隔天做。\n\n跑步可以继续，下坡先慢一点，台阶尽量不跳着下。如果跑完第二天早上还疼，就减掉那一周最长的那次。六周以后再去看她，已经约好了一月八号下午四点。\n\n弹力带要买中等强度的，红色那种，家里那条太松了。发票留好，保险可以报一部分。"
+  },
+  {
+   "id": "e081",
+   "kind": "text",
+   "title": "Two pairs by the door",
+   "author": "saved",
+   "topic": "Running",
+   "text": "Easy Miles newsletter, no. 88\nBy Corin Hallam\n\nIf you run three or more times a week, own two pairs of shoes and alternate them. The foam needs a day or so to spring back, and wet shoes need longer than that to dry out. Two pairs in rotation will also wear differently, so your feet get slightly different work each day.\n\nThey needn't be expensive. Last year's model in an odd colour is usually half the price and exactly the same shoe. Write the date you started using them on the inside of the tongue with a marker.\n\nHow do you know a pair is finished? Press your thumb into the midsole from the side. If it feels like pressing a cork, it's time. The outsole can look fine long after the middle has given up."
+  },
+  {
+   "id": "e082",
+   "kind": "file",
+   "path": "/inbox/闹钟到了.txt",
+   "title": "闹钟到了.txt",
+   "occurred_at": "2026-02-15T22:15:00Z",
+   "author": "you",
+   "topic": "Sleep",
+   "text": "闹钟寄到了，白色，两根指针，走起来有一点点声音，关上抽屉就听不见。设了六点，今天早上它叫了，我也醒了，算是合格。\n\n不过手机眼下还是每晚插在床头充电。走廊那个插座被路由器占着，要等 Ingrid 下次来加一个。我也承认，这多少是个借口。昨晚本来只想看一眼天气，抬头已经十二点差十分。\n\n窗帘杆装好了，路灯照不进来，房间黑得要摸着走，脚趾已经撞过床脚一次。台灯选了夹在书上的那种，Lotte 说她完全没被吵醒，也可能是她本来就睡得沉。"
+  },
+  {
+   "id": "e083",
+   "kind": "file",
+   "path": "/misc/关于站会.txt",
+   "title": "关于站会.txt",
+   "author": "you",
+   "topic": "Team management",
+   "text": "想到哪写到哪。\n\n我们组的站会一点用处都没有，每次都是白白耗掉十五分钟。谁卡住了，平时在频道里早就说过；没卡住的人站在那里等着轮到自己，听完就忘。Cen 说她那十五分钟里主要在想午饭。\n\n组里真正管用的是别的东西：Tomas 的改动说明写得很清楚，Priya 每周二把设计稿钉在墙上让人随便贴便条，还有茶水间。\n\n再说一件不相干的，会议室的白板笔全干了，订了十二支，蓝的八支，红的四支。绿色没人用过，不订。窗边那盆植物快不行了，谁浇的水，浇太多了。"
+  },
+  {
+   "id": "e084",
+   "kind": "file",
+   "path": "/downloads/plaster-faq.html",
+   "title": "plaster-faq.html",
+   "author": "saved",
+   "topic": "Flat renovation",
+   "text": "Plumb & Level, the amateur's corner\nAnswered by Rosalind Teague\n\n\"I've skimmed a bedroom wall with normal gypsum finishing plaster, about 2 mm. When can I decorate?\"\n\nI know you want your room back. Even a skim of two millimetres has to dry for four full weeks before any paint touches it. The surface goes pale quickly and that fools people, but the moisture sits deeper. Close it in too early and you get flaking, or a bloom of salts next spring.\n\nKeep a window open a crack and leave the heating at its usual setting. Fierce heat makes hairline cracks. When the time has passed, wipe the dust off, thin the first coat with a little water, and let it soak in. After that you can use the paint as it comes."
+  },
+  {
+   "id": "e085",
+   "kind": "text",
+   "title": "Adverts people finish reading",
+   "author": "saved",
+   "topic": "Hiring",
+   "text": "The Hiring Desk\nBy Philippa Rourke\n\nMost job adverts are written for the company's lawyer. Write yours for one tired person on a tram.\n\nPut the salary in the second line. Say what the first three months look like, in actual tasks: \"you will rebuild the export page\", and not \"you will own the export experience\". Cut the list of requirements to the four you'd really turn somebody down for. Long lists scare off careful people and do nothing to stop the careless ones.\n\nName the person they'll work with. Give the date by which you will answer, and keep it. Then read the whole thing aloud. Any sentence you would be embarrassed to say across a kitchen table should go."
+  },
+  {
+   "id": "e086",
+   "kind": "file",
+   "path": "/downloads/slow-pour-61.html",
+   "title": "slow-pour-61.html",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "The Slow Pour, issue 61\nBy Hanneke Voss\n\nA reader wrote in with a happy problem: she won three kilos of filter coffee in a raffle and lives alone. What now?\n\nMy answer is the one I give everyone. Weigh the beans into single doses, push the air out of small bags or tubes, seal them well, and put them in the coldest part of your freezer. Packed like that, beans come out months later tasting as lively as the week they were roasted. Take out one dose at a time and grind it straight away, still cold. Do not put a thawed bag back.\n\nLabel each tube with the name and the roast date, because after six weeks you will not remember. And do give some away. Three kilos is about two hundred cups.\n\nNext issue: why your kettle is louder than mine."
+  },
+  {
+   "id": "e087",
+   "kind": "file",
+   "path": "/downloads/目录不是白来的.html",
+   "title": "目录不是白来的.html",
+   "occurred_at": "2025-04-29T13:20:00Z",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "后端夜话 · 特别长篇\n目录不是白来的：给非专业读者的索引入门\n作者：阮知秋\n\n上个月有位做产品的朋友请我吃饭，菜还没上就问：\"你们天天说加个索引，加个索引，到底加的是什么？为什么有时候一加就快，有时候加了跟没加一样？\"我用筷子和花生米给他讲了一个晚上，他说听懂了，让我写下来。这篇就是那天晚上的整理版。没有公式，代码也几乎没有，做产品的、做运营的、刚入行的，都可以看。\n\n一、先想象一个仓库\n\n假设你管着一个仓库，里面放的是修理厂的工单，一张一张的纸，按收到的先后顺序往架子上摆。今天收到的摆在昨天的后面，明天的再往后摆，从来不挪动。\n\n这样摆，放东西特别省心：走到最后一格，放下，走人。\n\n可是有人来找东西就麻烦了。客户打电话说：\"我姓邹，上次修的是一辆蓝色的旧摩托，帮我看看换过什么零件。\"你只能从第一格开始，一张一张翻，翻到姓邹的就抽出来，而且翻到了也不能停，因为后面可能还有姓邹的。架子上有三百张纸，翻一遍不过一两分钟，没什么大不了。架子上有三千万张纸，你就得翻到退休。\n\n数据库里的表，在什么都不做的情况下，就是这样一个仓库。从头翻到尾，行话叫全表扫描。它本身不是坏事，纸少的时候，翻一遍比干别的都快。很多人一看到这四个字就紧张，其实要先问一句：一共多少张？\n\n二、目录是什么\n\n现在你想了个办法。你买了一个本子，把所有客户的姓按顺序抄上去，每个姓后面写着：第几排，第几格。再有人说\"我姓邹\"，你就翻开本子，本子是排好序的，不用从头看，翻到中间，看看是在前面还是后面，再翻一半，再翻一半，几下就找到了。然后照着格子号走过去，把纸抽出来。\n\n这个本子就是索引。\n\n三千万张纸，用这种对半找的办法，二十五次左右就能找到位置。而真正的数据库比这还聪明，它的本子是分层的，第一层只有一页，告诉你去第二层的哪一页，第二层再告诉你去第三层的哪一页，一般三四层就到底了。所以不管仓库多大，找一个人的动作几乎一样快。这就是为什么有时候加了一个索引，页面从四秒变成一眨眼，看起来像变魔术。\n\n请注意一件事：本子和纸是两样东西。纸还是照原来的顺序摆着，没有动过。本子是另外抄出来的一份，占自己的地方，过自己的日子。这一点后面还会用到，先记着。\n\n三、为什么有时候加了没有用\n\n我那位朋友最想不通的是这个：明明加了，还是慢。原因有好几种，我一个一个说。\n\n第一种，本子抄错了栏。你按姓抄了一本，来的人却说：\"我不记得登记的是谁的名字，电话尾号是 4471。\"本子里没有电话，帮不上忙，还是得从头翻。要快，就得有一本按电话排的。\n\n第二种，问法不对。本子按姓的第一个字母排，来的人说：\"姓什么忘了，只记得最后一个字母是 n。\"按开头排好的本子，对找结尾一点帮助都没有。程序员常写的那种\"包含某某字\"的搜索，就是这么回事，前后都不确定，本子只能放在一边。真要支持这种搜索，得用另一类专门的索引，把每段字切成小块来登记，那是另一篇文章了。\n\n第三种，在问之前先动了手脚。本子上登记的是完整的日期，你却问\"月份等于五的有哪些\"。数据库得先把每个日期都换算成月份才知道，换算完了，本子的顺序也就没意义了。改法很简单，问\"从五月一号到五月三十一号之间的\"，它就能直接翻到那一段。\n\n第四种，要的东西太多。你问\"所有开着的工单\"，结果仓库里九成都是开着的。这时候照着本子，一会儿跑第三排，一会儿跑第九十排，一会儿又跑回第四排，腿都跑断了，还不如老老实实从头走到尾，一路顺手拿。数据库在动手之前会估计一下，觉得大半都要拿，就干脆不用本子。它没有坏，它是算过的。\n\n第五种，估计错了。它的估计靠的是一份统计：一共多少张纸，姓邹的大概占多少。这份统计是隔一阵子更新一次的。如果你昨天夜里一口气搬进来两百万张，统计还停留在前天，它就会做出很傻的决定。遇到这种情况，让它重新数一遍就好了，不需要改任何代码。\n\n所以，加完以后请一定看一眼执行计划，看看它到底有没有用上。计划看起来像天书，其实只要找两样东西：是翻本子还是翻架子，估计的数量和真实的数量差多少。\n\n四、一个本子可以抄几栏\n\n接下来说稍微难一点的。\n\n本子可以不只抄一栏。你可以先按城市排，同一个城市里再按姓排，同一个姓里再按日期排。这就叫联合索引。\n\n它好用，但是有脾气。你问\"某某城市里姓邹的\"，它很高兴，翻到那个城市，再翻到邹。你问\"某某城市里的所有人\"，它也高兴，整段拿走。可是你只问\"姓邹的，不管哪个城市\"，它就为难了，因为姓邹的散落在每一个城市的那一段里面，得一个城市一个城市地去翻。电话簿也是这样，先按姓后按名排的，你只知道名字叫\"建国\"，电话簿就只能用来垫桌脚。\n\n所以栏的先后顺序要紧。我自己的经验是：总是用\"等于\"来问的栏放前面，用\"大于小于\"来问的栏放后面。先定下城市，再定下状态，最后才是日期的一段。反过来放，日期那一段一展开，后面的栏就全乱了。\n\n排序也可以沾光。如果页面总是要\"这家修理厂最近的二十张单子\"，那么按\"修理厂、日期倒着排\"抄一本，翻到这家厂的开头，往下抄二十行就行，连排序都省了。很多列表页慢，慢的不是找，是找出来几十万行再排一遍，最后只显示二十行。\n\n还有一招，叫把答案也写在本子上。如果每次查姓邹的，要的只是他的电话，那就在本子的格子号旁边顺手把电话也写上，看完本子就能回答，根本不用走到架子那边去。查询特别频繁的时候，这一招很灵。当然本子会厚一些。\n\n五、一次真实的排查\n\n讲个真事。前年我们有一个页面，是给修理厂老板看的，叫\"今天\"，打开要七秒。七秒是什么概念？老板点一下，去倒杯水，回来还在转圈。\n\n大家的第一反应是买更大的机器。报价单都拿来了，我说先等我半天。\n\n我先看是哪一条查询慢。页面一共发出十一条，十条加起来不到五十毫秒，剩下一条占了六秒九。这是常态，慢的往往只有一条，剩下的都是陪跑的。\n\n再看这一条的计划。它在翻架子，三千多万行，从头翻到尾，每次打开页面都翻一遍。条件是什么呢？修理厂编号等于某某，状态不等于已取消，日期等于今天。日期那一栏本来有索引，但是查询里写的是\"把时间换成日期以后等于今天\"，就是前面说的第三种，先动了手脚，用不上了。\n\n改了一行，把条件写成\"从今天零点到明天零点\"，六秒九变成了三百毫秒。再建一个修理厂加时间的联合索引，变成了四毫秒。机器没有买，省下来的钱请全组吃了一顿火锅。\n\n我讲这个故事，是想说顺序：先找到慢的那一条，再看它为什么慢，最后才决定要不要加东西。上来就加，跟头疼先开刀一样。\n\n六、那为什么不把每一栏都抄一本\n\n讲到这里，我朋友把花生米一推，说：\"懂了，那就每一栏都建一个，省得以后麻烦。\"\n\n我说你等等，这正是我今天最想跟你说的。\n\n回到仓库。没有本子的时候，新来一张工单，走到最后一格放下就行，一个动作。现在你有了一本按姓排的，放好以后还得翻开本子，找到姓邹该在的位置，在两行之间挤进去一行。如果那一页已经写满了，要拿一张新纸，把这一页的后半段抄过去，再到上一层去改页码。好，两个动作，有时候三个四个。\n\n你又有了一本按电话排的，一本按车牌排的，一本按日期排的，一本按师傅排的，一本先按城市再按姓的。来一张单子，纸只放一次，本子要翻六本，挤进去六行。客户改了一次电话，按电话排的那本要划掉旧的一行，再到另外一个地方写上新的一行。单子作废了，六本都要去处理。\n\n每多建一个索引，往表里插入和修改数据就要多付一次代价，没有哪个是免费的。这不是哪家数据库做得不好，是道理本身如此：排好序的东西，要一直保持排好序，就得有人不停地整理。你在读的时候省下的力气，是写的时候一点一点预先付掉的。\n\n有多大代价？我在自己的机器上试过一次。一张空表，往里灌一百万行，没有任何额外的索引，十九秒。加到三个，四十七秒。加到八个，两分十几秒。具体数字每台机器都不一样，别拿去跟人吵架，但是方向永远是同一个。\n\n而且不只是时间。本子要占地方。我见过一张表，数据本身四十个 G，索引加起来七十个 G，本子比仓库还大。这些东西要占内存，会把真正常用的数据挤出去，于是连读都慢下来。备份也要更久，恢复也要更久，因为恢复的时候要把每一本都重新抄一遍。\n\n七、什么时候值得\n\n那么到底该不该加？我用三个问题来决定。\n\n第一，这张表是读得多还是写得多。客户资料，一天改不了几次，一天要查几万次，多抄几本完全划算。记录每次点击的流水，一秒钟进来几千行，一个月也没有人看两回，那就尽量少，留一本按时间的就够了。\n\n第二，这个查询有多重要。老板每天早上打开的第一个页面，值得专门为它抄一本。财务一年跑一次的报表，让它慢慢跑，跑十分钟也不要紧，泡杯茶。\n\n第三，已经有的能不能凑合。先按城市再按姓的那一本，已经能回答\"某个城市有哪些人\"，就不需要再来一本只按城市的了。我每次去别的公司帮忙，都能找到这种重复的，经常一删就是四五个，删完以后什么都没有变慢，保存倒是快了。\n\n说到删，这是最容易被忘记的一步。建的时候有人喊，删的时候没人管。三年前为一个活动页面建的，活动早结束了，页面也没了，本子还在那里，每来一张单子还得给它抄一行。多数数据库会记录每个索引被用过几次，每个季度看一眼，用了零次的，打听清楚以后就可以送走。注意要挑一个完整的周期来看，有的只在年底结账时才用一次，别在十一月把它删了。\n\n八、怎么加才不闯祸\n\n还有一点实际操作的事。\n\n在一张很大的表上建索引，要把整个仓库走一遍，可能要几分钟到几个小时。有些建法会在这段时间里不让别人往表里写东西，于是客户那边就保存不了。大多数数据库都有一种\"边营业边施工\"的建法，慢一些，但是不挡路，用这种。\n\n建之前先在一份和真实数据差不多大的拷贝上试。一万行的测试库什么都证明不了，那里怎么写都快。试的时候两头都量：想变快的那条查询快了多少，保存一张单子慢了多少。只报喜不报忧的测试，等于没测。\n\n建完以后看一周。看计划有没有用上，看保存的时间有没有抬头。如果没有人用它，趁大家还记得是为什么加的，拿掉。\n\n最后，给它起个好名字，把表名和栏名写进去。我见过叫 idx_new2_final 的，建它的人已经离职，全公司没有一个人敢碰。\n\n九、给做产品的朋友\n\n如果你不写代码，读到这里可能会问，这些跟我有什么关系。有三点。\n\n你在设计列表页的时候，每加一个可以排序、可以筛选的栏，背后都可能意味着多抄一本。十二栏全部可以点，看上去很大方，实际上大家只会点其中两栏。问一下数据，把另外十栏的小箭头去掉，页面干净了，系统也轻松了。\n\n你说\"搜索要能搜到任何地方的任何字\"，这在后面是完全不同的一套东西，不是加个索引就行，要留时间。\n\n第三，工程师跟你说\"这个加个索引就好\"，你可以问一句：\"那保存会慢多少？\"他如果答得出来，你可以放心。他如果愣了一下，你就请他去量一量。这句话不需要懂技术，而且会让他对你刮目相看。\n\n那天晚上吃到最后，花生米没有了，朋友看着桌上摆成一排一排的壳，说：\"所以本来是我查东西要花的时间，变成了我放东西要花的时间。\"\n\n我说对，就是这么一回事。天下没有白来的目录，总得有人去抄。\n\n他把账付了。\n\n十、几个常被问到的问题\n\n文章发出来之前，请几位同事先看过，他们又提了几个问题，一并答在这里。\n\n问：主键还需要再建索引吗？答：不需要，主键自带一本。我见过有人在主键上又建了一个一模一样的，等于同一本目录抄两遍。\n\n问：外键呢？答：看数据库，有的会自动建，有的不会。不会的那种要自己想着，否则删掉一位客户的时候，它得把整张工单表翻一遍，看看有没有人还指着这位客户。\n\n问：只有\"是\"和\"否\"两种值的栏，有必要吗？答：单独建一般没什么用，一半对一半，翻本子不如翻架子。但是如果\"否\"有三千万行，\"是\"只有两百行，而你总是在找那两百行，可以建一个只登记\"是\"的，又薄又快。\n\n问：用了一段时间以后索引会变胖吗？答：会。划掉的行留下空白，页面半空着，时间长了比需要的厚。隔很久重新抄一遍就好，不用每个月都做。\n\n问：我怎么知道现在有几个？答：每种数据库都有一条命令可以列出来。今天下午就去列一下，数一数，然后问问旁边的人每一个是干什么用的。能说出一半的，已经是很不错的团队了。\n\n下一篇想写锁：为什么两个人同时改一张单子，有一个人会等，以及怎么让他少等一会儿。还是用仓库来讲，花生米我自己准备。"
+  },
+  {
+   "id": "e088",
+   "kind": "file",
+   "path": "/work/2025/may-15-note.md",
+   "title": "may-15-note.md",
+   "author": "you",
+   "topic": "Product and customers",
+   "text": "Decision note from the meeting on 15 May 2025 with Priya and Odile about text reminders in Fernway.\n\nThe trial went well, fewer missed visits in every one of the twelve workshops. We agreed that reminders by text are a paid extra, nine euros a month on top of any plan. Existing customers are first in line in mid-June.\n\nWho does what: Priya draws the settings page, Odile tracks missed visits before and after, I write the help page. The default is one day ahead.\n\nOpen point: where do we show it when somebody replies to the message? Priya thinks in the visit, I think in the inbox. She'll sketch both and we'll look at them with a real workshop owner, probably the lady with the vintage scooters."
+  },
+  {
+   "id": "e089",
+   "kind": "file",
+   "path": "/running/2025/harbour-half-debrief.md",
+   "title": "harbour-half-debrief.md",
+   "occurred_at": "2025-10-14T07:30:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "Harbour Half, the morning after the morning after. Legs like wood, stairs only backwards.\n\nThe short version: good until 17 km, then a slow walk-jog to the line. I fell to pieces after 17 because I ran the first ten kilometres much too fast. The crowd, the flat road along the docks, a man in a lobster costume I didn't want to lose to. I paid for all of it later. Food was not the trouble, I had what I needed.\n\nWhat went well: shoes, socks, the train there, the bag drop. What to do next time: write the split for every fifth kilometre on my hand and obey it. Lotte met me at the finish with a dry shirt and a cheese roll, and she has the better photos."
+  },
+  {
+   "id": "e090",
+   "kind": "file",
+   "path": "/inbox/show-your-plans.html",
+   "title": "show-your-plans.html",
+   "occurred_at": "2024-05-02T09:35:00Z",
+   "author": "saved",
+   "topic": "Product and customers",
+   "text": "Open Counter\nBy Lucinda Harrow\n\nThere are nine of us, we make invoicing software, and our plans are on a page anybody can read.\n\nIf your software firm is about our size, put what you intend to build next on a public page. Customers stop asking the same question. Those who leave tell us why, because they can see we aren't doing the thing they need. And writing in public makes us write clearly.\n\nThree columns are enough: now, next, later. No dates, only an order. Every card says which problem it solves and has a box for comments. We go through it on the first Monday of the month, which takes an hour.\n\nHas a competitor ever copied something? Probably. They'd have found out on launch day anyway."
+  },
+  {
+   "id": "e091",
+   "kind": "file",
+   "path": "/downloads/pillardb-tips.txt",
+   "title": "pillardb-tips.txt",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "数据库杂货铺 · PillarDB 4.2 上手笔记\n作者：闵长庚\n\n装好 4.2 以后先别急着建表，有几个设置值得看一眼。\n\n内存那一项默认给得很保守，机器有十六个 G 的话，可以调到四个 G。日志目录最好放在另一块盘上。4.2 版什么都不改的话，事务跑在\"读已提交\"这个隔离级别上。对多数网站来说这就够用了，记账、扣库存之类的地方，再单独给那几个事务调高。\n\n命令行工具比以前好用，按两下 Tab 会列出表名。官方镜像里没有带中文排序规则，需要自己加。\n\n最后提醒一句，升级之前先看发布说明里\"不兼容改动\"那一节，篇幅不长，十分钟能看完。"
+  },
+  {
+   "id": "e092",
+   "kind": "text",
+   "title": "厨房台面，定了",
+   "occurred_at": "2025-04-11T21:30:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "跑了三家店，今晚和 Lotte 坐下来把厨房定完。\n\n台面用橡木实木，四厘米厚，自己上油。喜欢它摸起来是暖的，刀痕多了还能打磨。缺点是水槽边上容易发黑，要勤擦。报价八百四十，含开孔，不含运费。\n\n其他的也一起定了：柜门是哑光白，把手用黄铜的长条款；水槽单槽，要够深，能放下烤盘；抽屉尽量多，柜门尽量少。冰箱留六十厘米的位置，左右各空两厘米散热。\n\n插座在台面上方要四个，烧水壶、磨豆机、面包机，再空一个。明天把尺寸发给店里，请他们画图。墙面砖还没想好，先不急。"
+  },
+  {
+   "id": "e093",
+   "kind": "text",
+   "title": "大表查询的三个误区",
+   "occurred_at": "2025-01-27T11:25:00Z",
+   "author": "saved",
+   "topic": "Databases",
+   "text": "后端夜话 · 第 42 篇\n作者：阮知秋\n\n我们的订单表去年过了八千万行，踩过的坑写在这里。\n\n第一，别相信测试环境。那边只有一万行，什么写法都快。第二，表到了几千万行，还让数据库整张扫一遍，页面一定会卡死。这种规模必须有合适的索引，而且要确认真的被用上了，写完以后看一眼执行计划。第三，翻页不要用跳过前几万行的写法，记住上一页最后一条的编号，从那里接着取。\n\n还有一点经验：历史数据可以按年份拆出去，多数人只看最近三个月。我们拆完以后，常用的那部分只剩下六百万行，夜里的维护时间也短了一半。"
+  },
+  {
+   "id": "e094",
+   "kind": "file",
+   "path": "/work/2024/tiny-tables.md",
+   "title": "tiny-tables.md",
+   "occurred_at": "2024-05-23T14:45:00Z",
+   "author": "you",
+   "topic": "Databases",
+   "text": "Question from Kuan today: why does the plan say it reads the whole table, and should we be worried?\n\nThe table in question is the list of workshop types. It has 60 rows. We looked at a few others as well. For tables of a few thousand rows, letting the database read the lot from top to bottom is perfectly fine. It all sits in memory and is over before you can blink. The planner knows this and ignores the clever route even if there is one.\n\nSo the rule of thumb I wrote on the board: look at the row count first, then at the plan, then at the time. Don't tune anything that takes under ten milliseconds. Kuan asked if we could sort the types by name in the browser instead. Yes, please."
+  },
+  {
+   "id": "e095",
+   "kind": "file",
+   "path": "/notes/2024/跑步时间.md",
+   "title": "跑步时间.md",
+   "occurred_at": "2024-07-20T13:00:00Z",
+   "author": "you",
+   "topic": "Running",
+   "text": "三十四度。昨天傍晚跑了八公里，回家在地板上躺了二十分钟，决定改规矩。\n\n夏天的长距离一律早上五点半出门，中午绝对不跑。太阳出来之前河边还有一点风，路上也没有人，跑完回来八点不到，全家还没醒。缺点是周五晚上不能喝酒，也不能追剧。\n\n补水：超过一小时就带软水壶，河边第二座桥下面有个饮水口，七月八月开着。衣服穿浅色的那件背心，深色那件吸热。防晒霜别涂额头，流进眼睛里疼得没法跑。周三的短跑可以放到晚上九点以后，沿着有路灯的那一段来回。"
+  },
+  {
+   "id": "e096",
+   "kind": "text",
+   "title": "Cen's year, first draft",
+   "occurred_at": "2026-01-20T13:55:00Z",
+   "author": "you",
+   "topic": "Team management",
+   "text": "Talked with Cen for an hour about what she wants from this year. Notes for both of us, she's read them.\n\nShe likes finding faults more than she likes checking lists, and she's had enough of the lists. So: we automate the forty steps she does by hand before each release, she leads that, Kuan helps. By autumn she'd like to run a release on her own from start to finish. I think she could do it by May.\n\nShe wants to speak at the local testing evening. I'd pay for the train and a day off to prepare.\n\nWhat I need to do: get her a second test phone, a cheap one. Stop answering for her in meetings with customers, which she was very nice about. Next talk is in April."
+  },
+  {
+   "id": "e097",
+   "kind": "file",
+   "path": "/old/坡道.txt",
+   "title": "坡道.txt",
+   "author": "saved",
+   "topic": "Running",
+   "text": "城市跑者手册（节选）\n编写：陆闻溪\n\n没有时间去操场跑间歇的人，可以找一段坡。坡度不用陡，走上去微微喘气就合适，长度一百米左右。\n\n跑法很简单：上坡用力但不冲刺，眼睛看前方十米，步子小、手臂摆起来；到顶以后走下来，呼吸平稳了再跑下一趟。第一次做六趟，以后每周加一趟，加到十二趟为止。\n\n坡道训练的好处是冲击小、动作自然会变好，因为在坡上很难跨大步。它也很累，所以前后两天都应该安排轻松的内容。雨天落叶多的坡要避开。\n\n如果住的地方完全是平的，桥和地下车库的出口都能凑合，注意来车。"
+  },
+  {
+   "id": "e098",
+   "kind": "file",
+   "path": "/notes/2025/seven.md",
+   "title": "seven.md",
+   "occurred_at": "2025-08-26T06:40:00Z",
+   "author": "you",
+   "topic": "Sleep",
+   "text": "Two weeks of holiday, no alarm, and I wrote down when I woke up. Fourteen nights, and the average is seven hours and five minutes. The longest was eight and a quarter, after the hike. The shortest was six and a half, because of a rooster.\n\nHow much sleep a person needs differs from one to the next, and for me it is about seven hours. Lotte needs nearly nine and is a menace on less. So we've stopped trying to go to bed at the same time, and that's fixed more than any pillow did.\n\nAt home the plan is lights out at eleven, up at six, and coffee in peace before the first message arrives. Holiday lesson number two: earplugs live in the washbag from now on."
+  },
+  {
+   "id": "e099",
+   "kind": "text",
+   "title": "和 Tomas 过了一遍运维",
+   "occurred_at": "2026-02-10T15:30:00Z",
+   "author": "you",
+   "topic": "Databases",
+   "text": "下午 Tomas 给我讲了一遍 Fernway 生产库的几件运维琐事，我怕忘，记下来。\n\n磁盘用了六成，照现在的速度还能撑一年多。告警有三条：连接数、磁盘、复制延迟，都发到值班频道。凌晨两点那趟备份只传当天改动过的数据，全量是从来不做的。备份机上个月重启过一次，原因是系统更新，不是故障。\n\n他想要的东西：一台和生产一样大的测试机，用来试大版本升级。价格他去问。我答应在季度预算里提一句。\n\n另外值班表四月以后要重排，Kuan 会加进来，先跟着看两周。"
+  },
+  {
+   "id": "e100",
+   "kind": "file",
+   "path": "/flat/kitchen/order-final.md",
+   "title": "order-final.md",
+   "occurred_at": "2025-06-05T17:40:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "Kitchen order as it went to the shop today, so nobody has to dig through messages.\n\nThe worktop is laminate, 38 mm, stone-look; this replaces the solid oak we picked in April. The oak offcut we had on trial by the sink went black in three weeks, and neither of us wants to oil a kitchen. It also saves about 500 euros.\n\nEverything else is as drawn: matt white doors, long brass handles, one deep sink, three wide drawers under the hob. Delivery is in calendar week 29 between seven and noon. Two men, and they won't carry the old units down, so book the council pick-up for the same afternoon.\n\nDeposit paid, 30 percent. The receipt is in the blue folder with the bathroom papers."
+  },
+  {
+   "id": "e101",
+   "kind": "file",
+   "path": "/inbox/手记23.html",
+   "title": "手记23.html",
+   "author": "saved",
+   "topic": "Product and customers",
+   "text": "界面手记 · 第 23 篇\n作者：温以宁\n\n新用户打开一个软件，看到的第一样东西往往是\"暂无数据\"四个字。这等于请人来家里做客，开门以后说一句\"没有椅子\"。\n\n空白的页面有三件事可以说：这里将来会放什么，为什么有用，第一步点哪里。一句话加一个按钮就够，不用画插图。如果能放一条示例数据，让人摸一摸、删一删，效果更好，但是要写清楚它是示例，别混进真的里面。\n\n还有两种空白要分开对待。搜索没有结果，应该告诉用户怎么放宽条件；全部做完了，应该说声恭喜。用同一句话打发三种情况，是偷懒。\n\n改这几行字，花不了一个下午。"
+  },
+  {
+   "id": "e102",
+   "kind": "file",
+   "path": "/old/reading/处理法小知识.txt",
+   "title": "处理法小知识.txt",
+   "occurred_at": "2023-12-19T20:10:00Z",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "一杯之间 · 第 18 期\n撰文：沈渡\n\n同一个庄园的豆子，为什么有的喝起来像柑橘，有的像果酱？区别往往出在采摘之后的几天。\n\n水洗的做法是先去掉果皮果肉，再用水把黏在种子上的那层胶质洗掉，然后晾干。成品干净、清楚，产地本身的特点比较容易喝出来。日晒则是整颗果子连皮带肉摊在架子上晒，两三周里要不停翻动，糖分和发酵的味道会留在豆子上，所以果味浓，也更容易出瑕疵。\n\n两者没有高低，只有合不合口味。买之前看一下包装上的处理方式，比看那一长串风味词更有用。天气潮湿的产区做日晒风险很大，这也是那里水洗更常见的原因。"
+  },
+  {
+   "id": "e103",
+   "kind": "file",
+   "path": "/inbox/filters-question.txt",
+   "title": "filters-question.txt",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "Home Brew Q&A > Paper filters\n\nQ: Do I really have to rinse the paper? I'm lazy and it's one more thing to do at six in the morning.\n\nAccepted answer, by user copperspout:\nTry this once. Fold a filter, pour hot water through it into an empty mug, let it cool and drink it. With some brands you'll taste wet cardboard, with others nothing. That tells you what you need to know about the packet you own.\n\nWhite papers usually have less taste than brown ones. Rinsing has a second use, which is that it warms the brewer and the jug, and it makes the paper stick to the wall so it doesn't collapse when you pour. Throw the rinse water out before you start. You'd be surprised how many people forget that step, me included."
+  },
+  {
+   "id": "e104",
+   "kind": "file",
+   "path": "/flat/sockets-list.md",
+   "title": "sockets-list.md",
+   "occurred_at": "2025-02-18T18:05:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "For the electrician, room by room. She wants it on one page.\n\nHall: one double by the coat hooks, one behind the shoe cabinet for the router. Living room: doubles in all four corners, plus network cable to the desk. Small bedroom: one on each side of the bed at 60 cm, switch for the ceiling lamp reachable from the pillow. Bathroom: one by the mirror, nothing near the shower.\n\nQuestions for her: can the old fuse box stay where it is, or does it have to move out of the cupboard? Is there a separate line for the oven already? How long will we be without power?\n\nShe's called Ingrid, comes on the 25th at half past seven, and is allergic to cats. The neighbour's cat must not be let in."
+  },
+  {
+   "id": "e105",
+   "kind": "text",
+   "title": "我招错过的七个人",
+   "author": "saved",
+   "topic": "Hiring",
+   "text": "人事小报 · 年度长文\n我招错过的七个人\n撰稿：谭小满\n\n我做招聘十九年，经手录用的大概有四百人。四百人里，绝大多数都好好地上班、好好地下班，有的升了，有的走了，逢年过节还发个消息。但是夜里睡不着的时候，我想的从来不是他们。我想的是另外七个。\n\n这七个人，都是我点头要的，都是我后来不得不坐下来，跟他们说\"不合适\"的。没有一个是坏人，也没有一个是骗子。错的是我看人的办法。今年我满五十岁，编辑问我想写什么，我说，写这个。名字当然都换过，行业也稍微挪了一下，事情是真的。\n\n一、会讲故事的人\n\n第一个叫他老范吧。那年我三十出头，在一家做厨房设备的公司，要招一个售后主管。\n\n老范进门的时候，外面下着大雨，他的伞是坏的，半边肩膀全湿了。他坐下来，不慌不忙地用纸巾擦桌子上的水，说：\"不好意思，我先给你们做个售后。\"我们三个面试的人全笑了。接下来的五十分钟里，我们又笑了大概十次。他讲在上一家公司，怎么半夜开车去给一家饭店修冰柜，到了发现是插头松了，老板娘为了赔罪给他煮了一锅羊肉。他讲得真好，我到今天还记得那锅羊肉里放了白萝卜。\n\n出了门，我们三个人对看了一眼，说，就是他了。\n\n老范上班以后，饭桌上仍然是最受欢迎的人。但是工单一张都不关。他手下有六个师傅，谁今天去哪里，没有人知道。客户打电话来，他能把对方哄得很高兴，挂了电话就忘了。三个月以后，投诉堆成了山。\n\n我后来翻面试时的笔记，上面写着：\"风趣，亲和力强，抗压。\"抗压这两个字是从哪里来的？从羊肉来的。五十分钟里，我们没有问过一句他手下管过几个人，单子怎么派，积压了怎么办。不是忘了问，是聊得太高兴，觉得不必问。\n\n二、校友\n\n第二个叫小季，跟我是同一所大学毕业的，差了八届。\n\n一坐下就说到学校后门那家炒粉，还在不在。在的，涨价了，老板的儿子接手了。又说到图书馆四楼靠窗的位置，冬天暖气管子会咚咚响。我心里特别舒服，觉得这个姑娘我了解。\n\n我了解她什么呢？我了解她和我吃过同一家炒粉。\n\n那个岗位要的是一个能盯住数字的采购，得一行一行地核对单价。小季是个很有灵气的人，点子多，坐不住，看表格超过二十分钟就开始抖腿。她在我们这里待了五个月，很不快乐，我也很不快乐。后来她去做展览，做得风生水起，我去看过，真是好。\n\n回头想，当天还有另外一位候选人，话不多，回答的时候总要先想几秒钟，讲过一件事，说她在上一家公司怎么发现供应商的发票每个月都多算了一箱。我的笔记上给她写的是：\"略显沉闷。\"\n\n三、这两件事教给我的\n\n老范和小季的事隔了四年，我用了更久才看出来是同一件事。\n\n一个人走进来，头几分钟里，我们就已经有了一个印象。这个印象来得非常快，从衣服、口音、握手的力气、说的第一句俏皮话里来。然后剩下的时间，我们并不是在考察他，是在给这个印象找证据。喜欢的人，我们会问他容易的问题，他卡住了还帮他接话。不喜欢的人，我们问得就细，而且等着他出错。同样一句\"我比较慢热\"，喜欢的人说出来是踏实，不喜欢的人说出来是孤僻。\n\n更麻烦的是，每个人聊的都不一样。跟老范聊的是羊肉，跟下一位聊的是孩子上学，跟第三位聊的是他为什么离开南方。到了晚上要比较了，拿什么比？只能拿感觉比。而感觉这个东西，早上十点和下午四点都不是同一个，吃饱的时候和饿着的时候也不是同一个。\n\n我不是说感觉没有用。跟一个人待在同一间屋子里，舒服不舒服，是有意义的，将来要一起干活嘛。但是它只能告诉你，跟他吃饭会不会愉快。它回答不了他会不会关工单。\n\n四、第三个和第四个\n\n第三个人叫阿祥，第四个叫崔工，这两个我放在一起说，因为他们是同一年，错得正好相反。\n\n那几年我接受了教训，决定要\"严格\"。怎么严格呢？我去网上找了一堆很刁的问题。井盖为什么是圆的。一架飞机里能装多少个乒乓球。如果你是一种动物，你是什么动物。每个人问的不一样，看我当天的心情。\n\n阿祥非常会答这种题。乒乓球他算得头头是道，还考虑到了座椅。我佩服得不行，请他来做仓库的计划员。结果仓库里没有乒乓球，只有一千二百种螺丝，和一个每天早上六点打电话来骂人的货运公司。阿祥不会跟骂人的人说话，他会躲。电话响着，他去厕所。\n\n崔工反过来，是个被我差点拒掉、后来勉强要了的人，因为岗位实在空得太久。动物那道题，他想了半天说：\"我没想过，我就是个人。\"我给他打了很低的分。他进来以后一声不吭地把整个车间的维修记录重新理了一遍，两年里机器停工的时间少了一半。\n\n那为什么崔工也算在七个里面？因为我把他招错了位置。他应聘的是维修，我看他\"沟通一般\"，给了他一个级别很低的活。他干了两年，等不到我明白过来，被对面的厂子请走了，工资高了四成。他走的那天，我请他吃饭，他说：\"你当时要是问我一句修过什么，我能跟你讲一下午。\"\n\n这句话我抄在本子的第一页上，抄了十几年，换一本就再抄一次。\n\n五、第五个，也是我最难过的一个\n\n第五个叫小鹿，那时候刚毕业，应聘前台兼行政。\n\n那天面试排得太满，轮到她已经是傍晚六点，我从中午起没有吃过东西。前面一位谈了一个多小时，非常精彩，我脑子里还是他。小鹿进来，很紧张，手里的文件夹掉在地上，纸撒了一地。我帮她捡，心里已经在想晚饭了。十二分钟就结束了。因为是个小岗位，别的候选人又都推掉了，我就说，行，你来吧。\n\n我没有告诉她，这份工作有一半时间要接投诉电话。我没有说，是因为我没想起来。她也没有问，是因为她不敢。\n\n她第三个星期就开始哭，在楼梯间里，怕被人看见。有个客户在电话里骂了她二十分钟，她一直说对不起。我把她叫进办公室，说可能不太合适，她说：\"我以为是我不够努力。\"\n\n错的当然不是她。她要是那天听到一句真话，也许根本就不会来，也许来了，但是心里有准备。面试不是只有我们看人，人家也在看我们，而我什么都没给她看。\n\n从那以后，我定了两条规矩。一天最多见四个人，中间一定要吃东西。每一位来的人，我都要把这份工作里最讨厌的那部分讲清楚，讲的时候看着对方的脸。\n\n六、第六个和一次吵架\n\n第六个人是总经理的外甥，这个我就不多写了，写了也没有教育意义，除了一条：如果结果已经定了，就不要假装面试，对谁都不尊重。\n\n要写的是为他吵的那一架。跟我吵架的人姓钟，是我们当时的生产经理，一个非常倔的女人，说话像拧螺丝。\n\n她拍着桌子说：\"你们人事选人，像在菜市场挑西瓜，拍两下，听个响。我车间里收一批钢材，还得量三个尺寸，每一根都量同样的三个尺寸，量完写下来。你们呢？这根量长短，那根看颜色，第三根闻一闻，最后说第三根好，为什么？味道正。\"\n\n我当时气得要命，回嘴说人又不是钢材。\n\n她说：\"对啊，人比钢材要紧得多，那你倒是量得比我仔细一点啊。\"\n\n我回到办公室，坐了很久，越想越觉得她是对的。那天晚上我没有回家，把崔工那句话、老范的羊肉、小季的炒粉都写在纸上，写了一条一条的线。第二天早上我去车间找她，带了两份早饭，请她教我怎么量。\n\n七、怎么量\n\n她没有招过人，但是她懂得怎么检验东西。我们俩在车间的长凳上，用一张装箱单的背面，写出了第一份提纲。后来改过很多次，骨架一直没有变。\n\n先写这个岗位真正要做的四五件事，不是\"责任心强\"，是\"早上六点接货运公司的电话，对方在骂人，要在五分钟内问出货在哪里\"。写不出来的，说明我们自己还没想清楚要招什么人，那就先不要招。\n\n然后，每一件事配一个问题，问过去真的发生过的。\"讲一次对方在电话里冲你发火的经历，你当时说了什么？后来呢？\"不问\"如果\"。人在回答\"如果\"的时候，个个都是圣人。没有做过这份工作的年轻人也没关系，可以问学校里的、家里的，谁没有被人吼过呢。\n\n再然后，事先写好什么样的回答算好，什么样的算一般，什么样的不行。这一步最费功夫，也最容易偷懒。我和钟经理为了\"算好\"的标准，吵了三个中午。可是吵完以后，我们俩看同一个人，第一次打出了差不多的分数。\n\n面试的时候，两个人在场，一个问，一个记，记对方说的原话，不记形容词。每一位来的人，从第一题到最后一题，都是同一套。谁也不多，谁也不少。可以追问，\"能说得具体一点吗\"，\"那你自己做了哪一部分\"，但是主干不动。\n\n结束以后，两个人不许说话，各自先打分，打完了再把纸翻过来。这个细节是钟经理坚持的，她说质检员要是先听见别人报的数，自己的尺子就歪了。\n\n第一次这样做的时候，我浑身别扭，觉得自己像在念稿子。候选人好像也有一点意外。有一位笑着问我：\"每个人都问这些吗？\"我说是的，每个人都一样。他想了想说：\"那挺公平的。\"\n\n八、量了十一年\n\n我是个喜欢记账的人。从那一年开始，每录用一个人，我都把面试的分数封在一个信封里，一年以后，请他的主管在不知道分数的情况下，给他的工作打一个分，再拿出来对。\n\n到现在，十一年，两百一十六个信封。在那之前，我凭聊天招的人，也有七十几个能找到当年的笔记和后来的评价，我也照样对了一遍。这个比较并不严格，我不是搞学问的，年份不一样，公司也换过一家。可是差别大到连我这样的外行都没办法装作没看见。\n\n凭聊天招进来的那些，我当时最看好的和我当时最犹豫的，一年以后几乎分不出高下，跟抓阄差不多。照提纲问出来的那些，分数高的，一年以后多半确实做得好；分数低但是因为缺人而勉强录用的，多半真的在我们担心的那个地方出了问题。有一位，我们在\"能不能按时交东西\"那一题上给了最低分，一年以后主管写的评语，第一句就是\"总是晚\"。\n\n所以，如果只能让你从这篇长文里带走一句话，那就是这一句。对每一位候选人，按同样的次序问同样的一组问题，看人的准头远远胜过随兴闲聊。写下这句话的时候，我知道有很多人不服气，他们会说自己看人很准，一辈子没看走眼过。我以前也这么说。后来我去数了，就不说了。\n\n我也问过自己，是不是因为年纪大了，经验多了，人才看得准了。为了弄清楚，有两年我故意在问完提纲以后，再跟对方随便聊二十分钟，聊完重新打一个分，也封起来。结果聊完以后改过的分数，比没改的时候更不准。二十分钟，够我喜欢上一个人，或者讨厌一个人，不够我了解一个人。\n\n九、常听到的反对\n\n每次讲课讲到这里，下面总有人举手。\n\n有人说，这样太冷冰冰了，像审犯人。冷不冷，在于你怎么问，不在于问什么。我会先倒水，先告诉对方一共六个问题，大概四十五分钟，最后留十五分钟给他问我们。人知道接下来会发生什么，就不紧张了。小鹿那天如果有人这样告诉她，文件夹大概就不会掉。\n\n有人说，那些会背答案的怎么办？背得出漂亮话，背不出细节。你问他\"对方原话是怎么说的\"，\"那天是星期几\"，\"后来那批货到底去了哪里\"，真做过的人眼睛会往上看，在想；背稿子的人会把漂亮话再讲一遍。\n\n有人说，我们公司小，五个人，用不着这么正式。五个人的公司，招错一个就是两成。大公司招错了，换个部门还能消化，你往哪里换？而且一份提纲，两个人，一个中午就能写出来，用好几年。\n\n还有人说，要是候选人自己带起一个很有意思的话题呢？那就听，听完说\"这个我很想继续聊，等我们把问题问完\"。真的聊起来，也不要紧，只要那一段不算分。我现在送候选人去电梯的时候，还是会问炒粉，问羊肉，问他那把坏掉的伞。那是我的乐趣，和谁被录用没有关系。\n\n最后还有一位年轻的同行问我，提纲多久要换一次。我的做法是，岗位变了就换，岗位没变，每年拿出来读一遍，把听了一年都没有听出差别的那道题删掉，换一道新的试试。同一轮招聘中间不要换，否则前面几位和后面几位又没法比了。\n\n十、第七个\n\n第七个人，说起来有点不好意思，是去年的事。\n\n我有十一年的信封，有提纲，有同事盯着。然后来了一个年轻人，姓温，应聘我的助理。他带了一本书，正是我自己最喜欢的那本，书脊都翻烂了。我们聊了起来。我看了一眼提纲，心想，就这一次。\n\n他很好，很有礼貌，读过很多书。他只是没有办法在同一个星期里记住两件事。我自己的助理，我每天都要面对。八个月以后，我们俩坐下来谈，他自己先说了：\"我觉得我更适合跟书待在一起。\"他现在在一家旧书店，给我留了三本好书，我每个月去一趟。\n\n我把他的名字写在本子上，崔工那句话的下面。同事问我，你教别人都教了十年了，怎么还会这样？我说，就是因为人人都会这样，才需要那张纸。喝醉的人不觉得自己醉，聊得高兴的人也不觉得自己糊涂。\n\n钟经理前年退休了，回老家种茶。我把第七个人的事写信告诉她。她回了一张明信片，上面只有一句话：\"下次量完再闻。\"\n\n明信片贴在我办公桌前面的墙上。旁边是提纲，再旁边，是一张空的纸，我准备用来写下一个岗位要做的四五件事。第一件我已经写好了：每天早上，提醒谭小满吃早饭。"
+  },
+  {
+   "id": "e106",
+   "kind": "text",
+   "title": "Calls I made on Friday",
+   "author": "you",
+   "topic": "Hiring",
+   "text": "Three phone calls this afternoon, all of them bad news, and one of them turned out rather nice.\n\nIt's our habit. Each person we have interviewed and don't take hears it from us on the phone. The first one had already guessed and thanked me for being quick. The second was angry about the travel costs, and she had a point, so I'm paying for her ticket. The third asked what he should read, and we talked about query planners for a quarter of an hour. If we ever need a second data person I would ring him before writing an advert.\n\nWhat I learned: call before four, stand up while doing it, and don't start with the weather. Have a glass of water close by. Write down what they said straight after."
+  },
+  {
+   "id": "e107",
+   "kind": "file",
+   "path": "/old/2024/懒办法.txt",
+   "title": "懒办法.txt",
+   "author": "saved",
+   "topic": "Personal finance",
+   "text": "慢慢存 · 读者专栏\n作者：费一鸣\n\n我试过四种记账软件，最长的坚持了二十三天。后来换了一个懒办法，已经用了三年。\n\n发工资那天，先把固定要付的钱算出来，放在一个账户里不碰。再把想存的转走。剩下的除以四，每周一往花钱的那张卡上转一份。这一周怎么花都行，花完了就等下周一。不用记买菜多少、咖啡多少，看余额就知道。\n\n前两个月会算错，总有忘掉的东西，比如体检、换季的鞋。把它们写下来，除以十二，加进固定那一份。\n\n这个办法不会告诉你钱花在了哪里。但如果你要的只是月底不慌，它就够了。"
+  },
+  {
+   "id": "e108",
+   "kind": "text",
+   "title": "给邻居的施工通知",
+   "occurred_at": "2025-03-16T10:00:00Z",
+   "author": "you",
+   "topic": "Flat renovation",
+   "text": "贴在楼道里的，存个底。写完念给 Lotte 听，她说太客气了，像在道歉。\n\n各位邻居好：我家二楼左手边从三月二十四日开始装修浴室，预计五到七周。工人工作时间是周一到周五早上八点到下午四点，中午十二点到一点不会用电钻。周末不施工。\n\n最吵的是第一周，之后主要是贴砖，声音小很多。第二周会停一次水，不超过三小时，具体哪天提前两天贴通知。电梯是没有的，所以楼梯上难免有灰，我们每天傍晚会拖一遍。\n\n如果家里有小孩午睡或者有人上夜班，请直接敲门告诉我，时间可以商量。完工以后请大家来喝咖啡。"
+  },
+  {
+   "id": "e109",
+   "kind": "text",
+   "title": "Pension envelopes",
+   "occurred_at": "2024-01-28T15:10:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "Rainy Sunday, so I opened the pension letters, all six years of them. They make a good pile.\n\nWhat I found out: the state part and the company part come from two different offices that don't know about each other. The company one has my old address, which explains the gap in 2021. There's a period of eight months, when I was freelancing, that isn't counted anywhere, and I can still have it added if I send in the old statements.\n\nPhoned the first office, eleven minutes of guitar music, then a very kind man called Mr. Osei who told me which form. Form filled in, copies made, posted on the way to the bakery. Next time I open the letters when they arrive. That's the whole lesson."
+  },
+  {
+   "id": "e110",
+   "kind": "file",
+   "path": "/downloads/night-desk-special.html",
+   "title": "night-desk-special.html",
+   "occurred_at": "2025-10-05T06:00:00Z",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "Night Desk, the special issue\nThe number on the pillow\nBy Dr. Imogen Farraday-Pike\n\nA woman of fifty-two came to see me on a wet Monday. I'll call her Mrs. Tarrant. She sat down, took a small notebook out of her bag, and told me she had been failing for eleven years.\n\nI asked her what at. \"At sleeping,\" she said. The notebook was the ninth of its kind. Each page had a date, a time, another time, and a number, and the number was circled in red. Six and three quarters. Six and a half. Seven. Six and a half. There was hardly any page without red on it. She'd tried valerian and warm milk, a heavy blanket, a light blanket, and a recording of a stream which made her need the bathroom. She went to bed at ten in order to have enough room for the number, and then she lay there until past eleven, thinking about it.\n\nI asked how she felt during the day. She looked at me as though I'd asked what the weather was like in Peru. Fine, she said. She ran a garden centre. She was on her feet from seven, she did the accounts in the evening, she sang on Thursdays. She never dozed off in front of the television. She hadn't had an accident or a serious illness. She just couldn't do the thing that everyone was supposed to do.\n\nI've been doing this work for twenty-six years, and I believe that I've seen more people made miserable by a number than by snoring. This issue is for Mrs. Tarrant, and for anybody else with a red pen.\n\nWhat sleep looks like from outside\n\nLet me first describe what goes on, as it's a stranger thing than most of us remember.\n\nYou put your head down, and for a while nothing happens. Then the muscles let go, often with a jerk, which is harmless and has woken up a great many husbands. The eyes roll slowly. If I called your name now you'd answer, and you would insist that you hadn't been asleep. A few minutes later you wouldn't answer. The heart slows down. The breath becomes as regular as a clock. In the laboratory we see the lines on the screen grow taller and slower, until they look like the sea after a storm.\n\nThat deep part comes mostly in the first half of the night. It's very hard to wake someone out of it, and if you do they'll talk nonsense. Later on the lines get small and quick again, the eyes dart about under the lids, and the body lies as limp as a cloth. This is when the most vivid dreams happen. Then it starts over. One round takes about an hour and a half, a little more or less, and a night is made of four or five of them, or sometimes six.\n\nBetween the rounds, you wake up. Everybody does. You turn over, you pull at the blanket, you notice that it's raining, and in the morning you've forgotten it. When people tell me that they \"woke up five times\", I say that they did well to count. It only becomes a problem when you stay awake, or when you begin to be afraid of it.\n\nI tell you all this because it doesn't look like something with a fixed length. It looks like a tide. It comes in and goes out again, and how far it comes up the beach depends on the beach.\n\nHow we measure, and how badly\n\nIf you ask a thousand people how long they sleep, you'll get a thousand answers, most of them wrong. People give the time between switching off the lamp and hearing the alarm, and leave out the half hour before they dropped off and the quarter of an hour at four in the morning. Good sleepers are generous to themselves and add a bit. Worried sleepers do the opposite. I've had a man in the laboratory who told me at breakfast that he hadn't closed his eyes. We had seven hours of him on paper, and he had snored through five of them.\n\nThis matters because a good deal of what you read about sleep is based on questions like these. \"How many hours do you usually sleep?\" There's a box to tick, and the box says six, seven, eight or nine. Few people tick a half. Something as slippery as a night goes in at one end, and at the other end out comes a figure with no more edges than a potato.\n\nThings have got better. We can put a small sensor on the wrist or tape a few wires to the head, and people can wear them at home. We can also do something simpler, and to my mind more telling. We let people sleep. We take away the clock and the obligations for two or three weeks, and see what happens. In the first nights most of them sleep a great deal. Then it settles, and after some time each of them arrives at a length that hardly changes from night to night. They wake up by themselves, and they aren't tired.\n\nIf there were one right length for human beings, that would be the moment for it to show itself. All those people, rested, undisturbed, with nowhere to go. They ought to come out at the same place, or nearly.\n\nThey don't. In every group that I've had anything to do with, there was somebody who got up cheerfully after a little more than six hours and asked if there was any toast. And there was somebody who slept for nine, and was the better for it. The bulk of them lay in between, scattered about, with rather more around seven than anywhere else. The six-hour person couldn't be persuaded to sleep for nine. The nine-hour person could be made to do with six, and turned into a wreck by Thursday.\n\nShoes\n\nI explain this to my patients with shoes. If you took all the feet in a town, added them up and divided them, you'd get an average size. It would be a perfectly correct figure. A shoe factory would find it useful. And if the mayor then decreed that everybody had to wear that size, half of the town would be limping.\n\nNobody is ashamed of their shoe size. Nobody lies in bed trying to have longer feet. It wouldn't occur to us that a woman with small feet lacks discipline, or that a man with large ones is lazy. But with sleep we do precisely that. The short sleeper boasts and the long sleeper apologises, and both could just as well be proud of their ears.\n\nWhere does the difference come from? Partly it's in the family. When I ask a long sleeper about her parents, there's very often a father who was never seen before ten on a Sunday. Partly it's age. A newborn sleeps most of the day, a teenager needs a lot and needs it late, and most of us get by with somewhat less at seventy than at twenty. Partly it's what life is asking of you at the moment. In a week with a fever you'll sleep more, and so will someone who is pregnant, and so will somebody who's training for a long race. The size of the shoe isn't even the same all year round.\n\nWhat's not the case, as far as I can see, is that you can train yourself to it. You can train yourself to bear being tired. That's something else. Soldiers do it, and young parents, and junior doctors, and they'll tell you they've got used to it. Then you give them a dull test on a screen, press a button when the light comes on, and they miss every tenth light. The worst thing is that they don't notice. After a week of too little, people stop feeling how tired they are, long before they stop being tired.\n\nSo please don't read this issue as permission to sleep for five hours because you're busy. The number of people who really thrive on that is tiny. I've met three in my whole career, and about four hundred who said that they were among them.\n\nThen how do I know what I need?\n\nThis is the question I'd like everyone to go home with instead of the number, and the answer costs nothing but some attention.\n\nThe first way is a holiday. Take one of at least two weeks. Forget about the first four or five days, since you're catching your breath. After that, go to bed when you're sleepy, not when you're bored, and get up when you wake. No alarm. No child, if that can be arranged. Write down the times for the last seven or eight nights. The average is your size. It'll probably surprise you by being less dramatic than you'd feared.\n\nThe second way is for people who don't have two weeks or can't be without the child. Ask yourself three things on an ordinary Wednesday. Do I need the alarm to wake up, and do I press the button more than once? Do I drop off when I sit down in a warm room after lunch, in a train, at the theatre? Am I snappish with people I love, for no reason that I could name? If the answer is no three times, you're getting what you need, whatever the figure may be. If it's yes twice, you should try going to bed half an hour earlier for a fortnight and ask yourself again.\n\nThe third way is to ask your partner. They know. They've known for years.\n\nYou'll have noticed that none of the three contains a target. That's on purpose. Sleep is one of the few things in life which get worse the harder you try. You can decide to go to bed. You can't decide to sleep, any more than you can decide to find something funny. What you can do is to be there at about the same time every evening, in the dark, in a state of mind that's not too bad, and leave the door open.\n\nWhat went wrong with Mrs. Tarrant\n\nShe'd gone to bed at ten for eleven years, because the sum came out right that way. Up at six, therefore down at ten. But her body didn't have eight hours to give. It had about six and three quarters, and those it gave her faithfully every night. The remaining hour and a quarter had to be spent somehow, and she spent it lying in the dark and calling herself names.\n\nAfter a few months of that, the bed itself becomes the problem. You walk into the bedroom and your heart beats faster. I've had patients who slept like stones on the sofa, or in a tent, or in my waiting room, and who were wide awake the moment they lay down in their own beds. They'd taught themselves, with great diligence, that this is the place where one fails.\n\nI took away her notebook. She didn't like that. Then I told her to go to bed at a quarter past eleven and not a minute before, however tired she was, and to get up at six as always. \"But then I'll have even less,\" she said. I said she would have the same, only without the waiting. She thought me irresponsible, she told me later, and she did it out of politeness.\n\nIt took nine days. On the tenth evening she fell asleep before she'd finished thinking about whether she would. She slept until ten to six. She rang the clinic to ask if this was allowed.\n\nWhere the rule comes from\n\nI've tried to find out who first said it. There's an old slogan from the days of the factories, which cut the day into three equal slices, one for work, one for rest and one for what we will. It was a good slogan, and it was about work. It was meant to stop people from having to stand at a loom for fourteen hours. I don't think that anybody who shouted it in the street was making a statement about the brain. But three equal parts are easy to remember, and they look so sensible on a clock face, and somewhere along the way the slice in the middle turned into medicine.\n\nAfter that it was repeated. Mothers repeated it, and teachers, and the leaflets in my own waiting room, until I threw them out. Manufacturers of mattresses are extremely fond of it. There are watches now that send you a sad little face if you fall short. A schoolboy once told me, very seriously, that you die if you sleep for less. I asked who'd said so. He said it was on the wall in the gym.\n\nYou've heard it too, most likely from somebody who meant well. Every single adult needs eight hours a night, so the saying goes, and anyone who gets less is doing themselves harm. It's tidy, it's easy to print on a mug, and it's wrong. It takes the middle of a wide range, nudges it up a little, and turns it into a duty for everyone. I've looked for the study that shows it, and I've asked colleagues in four countries to look as well. There are studies that show that very short nights are bad for you. There are plenty that show that people differ. There's none which shows that you, in particular, need this and no other figure.\n\nWhat I say instead is less catchy, and I've never seen it on a mug. Most grown-ups do well on something between six and a half and nine hours. Your own place in there is fairly fixed, you can find out where it is, and once you've found it you needn't discuss it with anybody.\n\nThe other mistake\n\nI've been hard on the people with the red pen, so in fairness I have to be hard on their opposites too.\n\nThere's a kind of man, and it's usually a man, who reads an article like this one and hears only that he's been right all along. He sleeps for five and a half hours. He's got a company or would like to have one. He tells me that sleep is for later. When I ask him the three questions, it turns out that he's got two alarm clocks, one of them on the far side of the room, and that he was asleep at his daughter's school play before the donkey came on. His size isn't five and a half. He's walking about in shoes that are far too small, and he's proud of the blisters.\n\nIf you recognise yourself, I won't argue with you. I'd just ask you for an experiment of two weeks. An hour more, every night, Saturdays as well. Tell no one. At the end ask the person who sits opposite you at work whether anything's different. I've had this experiment come back to me with flowers.\n\nAnd there's a group that I don't want to miss. If you sleep long enough by your own measure, night after night, and still can't stay awake in the afternoon, then this isn't about hours, and no arithmetic will help. The breathing may be the trouble, or the legs, or the iron in your blood, or a medicine, or your mood. Any of these can be looked into. Please go and have it looked into. Don't buy a watch.\n\nCouples\n\nA last word on something that causes more quarrels than money. Two people who love each other very seldom have the same size.\n\nShe wants to go to bed at half past ten and he isn't tired until midnight. He gets up at six and whistles. For years each of them thinks that the other one is doing it wrong. He thinks she's wasting the morning. She thinks he's nervous. They go to bed together because that's what you do, and one of them always lies awake.\n\nI tell them that they're allowed to say good night in the kitchen. You can lie down together for a quarter of an hour and talk, and then the one who's still awake can get up again and read. It won't ruin the marriage. I've got the impression that it's the other thing that ruins it, all that tiptoeing and sighing. One couple I know has made a small ceremony of it. He brings her a glass of water at half past ten and tells her one thing that happened that day. Then he goes and builds model ships until one. They've been married for thirty-eight years.\n\nMrs. Tarrant, again\n\nShe came back in the spring to return a book. She'd put on some colour. I asked about the nights, and she had to think, which is the best sign there is.\n\nShe said that she slept from about a quarter past eleven till about six. Sometimes less, if there was frost and she was worrying about the seedlings. And then she said something that I wrote down after she'd left, because I'd like to have it on a mug. \"I used to go to bed to get my hours,\" she said. \"Now I go because I'm tired.\"\n\nShe'd brought the ninth notebook with her. I thought she wanted to show me something, but she only asked whether I had any use for it, since there were forty empty pages at the back and it would be a shame. We use it for the shopping list at the clinic. It hangs next to the kettle, by a string, along with a pen. The pen's blue.\n\nLetters\n\nA reader in the mountains asks if it's true that one sleeps better at the full moon. I've heard it said to be worse, better, and full of wolves. Buy a thick curtain and let me know.\n\nA reader who works nights at a bakery asks how much he should be sleeping in the daytime. As much as he'd sleep at night, if the street allows it. It often doesn't, and so a short second sleep in the evening before the shift is a sound idea, and nothing to be ashamed of. Hang a sign on the door. Mine used to say \"Night worker asleep, the parcel can go to number nine\", and number nine became a dear friend.\n\nA reader who's eighty-one asks if she's sleeping too little, at six hours and a bit, with a nap after lunch. She plays bridge twice a week, and wins. I've written back to say that I have no advice for her, and would she perhaps have any for me?\n\nThe next Night Desk will be about dreams, and why other people's are so boring."
+  },
+  {
+   "id": "e111",
+   "kind": "text",
+   "title": "读书会记录：执行计划",
+   "occurred_at": "2024-10-17T17:00:00Z",
+   "author": "you",
+   "topic": "Databases",
+   "text": "这个月的读书会轮到 Odile 讲，题目是怎么看执行计划。来了四个人，外加一盒没人承认是谁买的甜甜圈。\n\n她的方法很好记：从最里面一层往外读，每一层只问两件事，估计多少行，实际多少行。两个数差十倍以上，就停下来看这一层，多半是统计信息旧了。\n\n我们拿月报那条查询当练习，估计两百行，实际六万行。更新统计以后，时间从九秒降到不到一秒，什么代码都没改。Kuan 当场把这句话写在了白板上。\n\n下次是十一月，Tomas 讲锁。要提前读第七章，我已经打印了三份放在茶水间，别再拿去垫杯子了。"
+  },
+  {
+   "id": "e112",
+   "kind": "text",
+   "title": "灯光别只看瓦数",
+   "author": "saved",
+   "topic": "Flat renovation",
+   "text": "小户型研究所\n文：葛南星\n\n选灯的时候，很多人只问够不够亮，忘了问是什么颜色的光。\n\n包装上有个以 K 结尾的数字，叫色温。数字小，光偏黄，让人放松；数字大，光偏白偏蓝，看得清楚但是冷。卧室和客厅用二千七到三千就很舒服，厨房台面和书桌可以用到四千。同一个房间里尽量统一，一黄一白会显得很乱。\n\n另一个常被忽略的是显色指数，买九十以上的，菜和衣服的颜色才不会走样。\n\n最后，与其在天花板正中装一盏很亮的灯，不如分成三四处小灯。角落里有光，房间会显得更大。开关的位置在布线之前就要想好，坐在哪里、从哪里进门，走一遍再定。"
+  },
+  {
+   "id": "e113",
+   "kind": "text",
+   "title": "House account, the new amount",
+   "occurred_at": "2026-02-01T11:15:00Z",
+   "author": "you",
+   "topic": "Personal finance",
+   "text": "Building fee is up, electricity is up, and the house account has been scraping the floor since October. We sat down with the statements this morning.\n\nStarting this month I transfer 650 euros on the first to the joint house account instead of the 400 I used to send. Lotte does the same. If there's more than 3,000 in there at the end of the year, we lower it again or buy the good bikes.\n\nI changed the order at the bank straight away, and the confirmation is in the mailbox. The first one goes out tomorrow because the first is a Sunday.\n\nAlso looked at the electricity contract. It runs until August and can be cancelled with six weeks' notice, so it's in the calendar for late June."
+  },
+  {
+   "id": "e114",
+   "kind": "file",
+   "path": "/inbox/clip_0412.txt",
+   "title": "clip_0412.txt",
+   "author": "saved",
+   "topic": "Coffee brewing",
+   "text": "手冲小站 · 入门专栏\n文/岑野\n\n很多新手第一次买浅烘豆，冲出来又薄又酸，就怪豆子不好。其实多半是水的问题。\n\n浅烘的豆子质地硬，里面的东西不容易出来。用滤杯冲浅烘豆，水要刚烧开就倒，九十六度往上，甜味才出得来。壶离火之后不要晾，直接冲；滤杯和分享壶也要提前用热水烫过，不然温度一下就掉了。\n\n其他几点：粉水比从一比十六开始试；注水分三次，每次等水位降下去一半再续；整个过程控制在三分钟以内。冲完看一眼粉床，平的就说明水流稳，一边高一边低就是手歪了。\n\n豆子刚烘好头几天气太足，放一周再喝更稳定。"
+  },
+  {
+   "id": "e115",
+   "kind": "text",
+   "title": "周五那次抢修",
+   "occurred_at": "2026-03-13T18:50:00Z",
+   "author": "you",
+   "topic": "Databases",
+   "text": "2026 年 3 月 13 日，星期五，本来打算四点下班。\n\n一点左右客服说有三家修理厂的预约备注不见了。Tomas 查了十分钟，发现备注那一列太短，超出长度的内容保存时被直接截掉，而且每分钟都在继续丢。下午两点，Tomas 和我一起把生产库里备注列的类型改长了。整个过程不到一分钟，改之前先存了一份那张表。\n\n丢掉的四十一条里，三十八条从日志里找了回来，剩下三条我打电话给客户道歉，请他们重新填。\n\n下周要做的：检查其他文本列有没有同样的问题；让保存失败时报错，不要悄悄截断。Cen 会补一个测试。"
+  },
+  {
+   "id": "e116",
+   "kind": "file",
+   "path": "/downloads/the-second-envelope.html",
+   "title": "the-second-envelope.html",
+   "occurred_at": "2025-11-23T08:00:00Z",
+   "author": "saved",
+   "topic": "Personal finance",
+   "text": "Penny & Plain, the long read\nThe second envelope\nBy Theodora Vance\n\nEvery December a certain kind of letter arrives here. It comes from people who have done everything right. The rent or the mortgage is paid, the card is at zero, there is some money put aside for the washing machine that will surely die, and now, because of a bonus or an aunt or a year without a holiday, there is a second envelope. Six thousand, or two, or twenty. The question is always the same one. What do I do with it?\n\nI like these letters, because they are happy ones, and I dread them, because the honest answer takes longer than a column. So this month the editor has given me the whole issue. Make tea.\n\nLet me begin with a couple I'll call the Hendersons, since that isn't their name. He repairs lifts and she teaches the violin. They bought a two-bedroom flat eight years ago, when loans were nearly free, and the rate is fixed for a long time yet. Last spring her mother sold a garage and gave them eleven thousand. They put it on the kitchen table, not literally, and for three months they looked at it. He wanted to send it to the bank and cut the loan. She had read somewhere that this was foolish. Neither of them could say why they thought what they thought, and so they did what most of us do in that position. They left it in the current account, where it slowly turned into restaurant bills.\n\nThat is the first lesson, and it's free. Money without a job finds one by itself. Whatever you decide after reading this, decide it within a month and put the date in the calendar.\n\nBefore the envelope\n\nThere are a few things that come before the question. I'll go through them quickly, because regular readers know them by heart and could recite them at the bus stop.\n\nFirst, expensive debts. If you owe anything on a card, or on a shop loan, or to a cousin who has begun to look at you strangely, that's where the money goes. No investment I know of will reliably earn what a credit card takes. I don't care how good the points are.\n\nSecond, the bad-week money. A few months of ordinary living costs, set aside for the week when the car, the tooth and the boiler agree to go together. How many months depends on you. A teacher with a permanent post can sleep on three. A freelancer with two children might want six or eight. If your household has two incomes from two different employers you're better protected than you think, and if both of you work for the same firm you're worse protected than you think.\n\nThird, known expenses. If the roof is going to need work in two years, that isn't spare money, that's roof money, and it should be kept somewhere dull until the roofers come. The same is true of a wedding, a move, a course, and the new bicycle you have already chosen in your head. I ask people to write down everything they expect to pay for in the coming three years that isn't part of an ordinary month. The list is always longer than they thought, and quite often the envelope is empty by the end of it. That's no tragedy. It means the question has answered itself.\n\nFourth, free money. If your employer adds something to your pension when you do, and you aren't taking all of it, begin there. I once met a man who had been comparing savings accounts for a year in order to gain forty a year, and who had been leaving nine hundred a year with his employer because the form was long. The form took us twenty minutes. He bought me lunch.\n\nIf there's still something in the envelope after these four, then you are among the lucky ones, and we can talk about the interesting part.\n\nWhat a loan really is\n\nPeople speak about a mortgage as though it were a stain. \"I want to be rid of it.\" I understand the feeling completely. My parents had a small party when theirs was paid off, with a cake in the shape of a house, and my father, who never danced, danced. I wouldn't take that evening away from anyone.\n\nBut a loan isn't a stain. It's a contract with a price. Somebody lent you money for thirty years, and the price for having it is the rate. Whether it's a good idea to give the money back sooner than you promised depends on that price and on what else the money could be doing in the meantime. It doesn't depend on whether you are a tidy person.\n\nSo go and find the price. I mean it, get up and look. It's on the yearly statement, on the second page as a rule, and there may be two numbers. One is the plain rate and the other includes fees. For our purpose you want the plain one, because the fees have been paid long ago and won't come back whatever you do. Write it on a piece of paper.\n\nThen find out how long it's fixed for. This matters more than people expect. A rate that's yours for another twelve years is a different animal from a rate that's yours until next October. In the second case you may soon be offered a new price, and it may not be a nice one. Write down the date.\n\nThen look for the rule about extra payments. Some contracts allow you to pay off five percent a year without any charge, some ten, some nothing at all. If there's a penalty, the bank has done you the favour of making the decision for you, at least for this year.\n\nThree facts on one piece of paper: price, date, rule. Most of the letters I get don't contain any of them. They contain feelings, which I like to read, and which I can't calculate with.\n\nWhat giving it back buys you\n\nWhen you send a thousand to the bank ahead of time, you save the interest on that thousand for every year that remains. That's a certain gain. Nobody can take it from you, the markets can do whatever they like, and it needs no attention. On a loan with a price of five percent, you gain five percent, sure as sunrise. There are professional investors who would give a finger for a guaranteed five.\n\nThere's a second gain, and it doesn't appear on any statement. A smaller debt makes some people breathe more easily. I've seen it work wonders for people whose income goes up and down. I've also seen people for whom it did nothing whatsoever, because their worry was about something else and simply moved to the next thing.\n\nAnd there's a cost, which the bank's brochure doesn't mention. Money that has gone into the walls is hard to get out again. If you lose your job in March, the bank will not return the extra payment you made in January because you ask nicely. You would have to borrow again, at the price of the day, and at a moment when nobody is keen to lend to you. A friend of mine calls it feeding the house. The house eats everything and says thank you very quietly.\n\nThe Hendersons hadn't thought about that. He'd had a slipped disc two years before and had been at home for five months. When I asked what would have happened in those months with eleven thousand less in the bank and a slightly smaller loan, he went quiet, and she looked at the ceiling.\n\nWhat the market does with it\n\nNow the other side of the scales, and here I have to be careful, because half of my readers think that the stock market is a casino and the other half think it's a cash machine.\n\nWhen I say index fund, I mean the plain sort. One fund that holds a small piece of a very large number of companies all over the world, that nobody manages in any exciting way, and that costs next to nothing to own. I don't mean the share your brother-in-law told you about. I don't mean anything with the word \"opportunity\" in its name. If a product needs a glossy folder, leave it on the table.\n\nA fund like that goes up in more years than it goes down, and in some years it falls a long way. Over long stretches, ten years and fifteen and twenty, the ups have outweighed the downs by a good margin. Nobody can promise that this will go on. I can only say that it rests on something fairly ordinary, which is that a lot of people get up in the morning and go to work in a lot of companies, and that some of what they produce ends up with the owners. For it to stop working, a great many things would have to stop working, and your mortgage would be the least of it.\n\nThe price of this is your stomach. In a bad year the fund may show a third less than you put in. If you sell then, the loss is real. If you wait, it has so far always been temporary, though \"temporary\" has sometimes meant six years, which is a long time to be patient with something. So the money you put in there has to be money you won't need for a decade. If you're nodding because you like the idea but thinking about a new car, go back to the section called \"Before the envelope\" and read the third point again.\n\nOne practical thing, since people always ask. Should you put it in all at once or bit by bit? On paper, all at once is a little better on average. In real life I tell nervous people to divide it by six and pay in one part a month. The difference is small, and it keeps them from lying awake because they happened to pick a Tuesday before a bad Wednesday.\n\nThe sum on the kitchen table\n\nI did it with the Hendersons on the back of a concert programme. You can do it on anything.\n\nTake your spare thousand. On the left, write what you would save by giving it to the bank for the years that remain. On the right, write what it might become in the fund over the same years. Be stingy on the right. I use four percent a year after costs and inflation have been thought about, which is less than history has delivered and enough to keep me from sounding like a salesman.\n\nIf your loan costs six percent, the left side wins without a struggle. You'd have to be very sure of yourself to prefer a possible four to a certain six. I tell those people to pay the bank and have a cake. If it costs somewhere between three and four, the two sides are so close that I refuse to have an opinion. Split the money down the middle, do what makes you sleep, toss a coin. You can't make a serious mistake there. People sometimes find this disappointing. They want an answer, and I tell them that a choice between two good things is an answer.\n\nTax can move the line a little in either direction. In some countries the interest on a home loan lowers your tax, in others it doesn't. In some the gain on a fund is taxed every year, in others only when you sell. Ask somebody who knows your country, ask one precise question, and pay them for the hour. It's a better use of money than any newsletter, this one included.\n\nAnd then there are the Hendersons, and everyone else who borrowed in those strange years when money cost almost nothing. There are a great many of them. They're the ones who write to me most often, and they are the ones who have the clearest case, though they hardly ever believe it.\n\nWhen the rate on your home loan is below two percent, spare money does more for you in a broad index fund than in paying the bank back early. That's my view, and I hold it without the usual cushions. You're being lent money at a price that you will probably not see again in your life. Handing it back early is like returning an umbrella in the rain because it was only borrowed. The gain on the left side of the sheet is so small that even a stingy guess on the right is well ahead, and you keep the money within reach as well.\n\nI said this to the Hendersons. He asked, very politely, what would happen if I was wrong. It's the best question there is, so let me take it seriously.\n\nIf I'm wrong\n\nSuppose the next fifteen years are miserable. Suppose the fund limps along and ends up barely above where it began. Then the Hendersons will have missed out on the interest they might have saved, which in their case comes to about a hundred and fifty a year on the eleven thousand. That's a pair of good shoes every year. It would be annoying. It wouldn't change their lives.\n\nNow suppose the years are ordinary, neither golden nor grim. Then the envelope will have grown by more than half, and they'll be able to pay off a large piece of what remains of the loan on the day the cheap rate ends, if they feel like it. They haven't given up the cake. They've postponed it, and it will be bigger.\n\nThis is how I look at most decisions about money. I don't ask only what is likely. I ask what the bad version costs and whether we could live with it. A pair of shoes, yes. The flat, no, and that's the reason we don't borrow in order to invest, ever, however clever the man on the radio sounds. There's a large difference between not hurrying to repay a cheap loan and taking out a new one to play with. If you remember one warning from this issue, let it be that one.\n\nPeople who should ignore me\n\nThere are some, and I would rather name them than have them write to me.\n\nIf you're going to sell the home within a few years, the whole calculation changes, because you don't have the ten years. If your cheap rate runs out soon and you know the next one will be painful, then having money ready for that day matters, and it should sit in something dull and not in the market. If a fall of a third would make you sell, and you know this about yourself because you've done it before, then a fund isn't for you. Knowing that is worth more than any percentage. I have an old friend, a surgeon with hands like a watchmaker, who can't look at a falling number without phoning somebody. She keeps everything in savings accounts, she's poorer for it on paper, and she's quite right.\n\nAnd if you're sixty-three and want to stop working at sixty-five, please don't take advice from a column at all. Go and sit down with someone and bring your papers.\n\nHow to do it without fuss\n\nFor the rest of you, here is the whole procedure. It fits on a postcard, and I've been told it's a let-down.\n\nOpen an account somewhere cheap. Compare the yearly charge and nothing else; the app with the nicest colours isn't the one you want. Choose one broad world fund with low costs. Decide on the monthly amount or the six parts. Set up the transfer so that it runs by itself. Write on a sheet of paper why you did it and what you'll do when it falls, namely nothing, and sign it, both of you, if there are two of you. Put the sheet with the mortgage papers. Look at it once a year, on a day with good weather.\n\nThe Hendersons did all this on a Sunday in September. He still thinks about the loan. He told me so when I rang to ask whether I could write about them. She's stopped thinking about it altogether, and has begun to save for a better bow, which costs, I learned to my horror, as much as a small car. They've agreed that when the fixed rate ends they'll look at the pile and choose again. I'm invited to the party in either case.\n\nWhat happened to the letters\n\nI went back through last December's post before I wrote this, to see what became of people. I'd kept nineteen addresses and I got fourteen replies, which is good going for a stranger asking about money.\n\nThree had paid the bank, and all three had loans at more than five percent, so I sent them my congratulations. Four had spent the envelope on something they'd wanted for years: a boat share, a daughter's course, a set of teeth, a long trip to see a brother in New Zealand. Not one of the four regretted it, and I'd like to put that in front of anybody who thinks this newsletter is against joy. Two had put it in a fund and had promptly watched it fall by a tenth. One of them wrote \"ouch, but I've got my sheet of paper\". The other hadn't noticed.\n\nThe remaining five hadn't done anything. The envelope was still there, more or less, a bit thinner. They'd been reading. One had a folder. She'd read eleven books and sent me a comparison table with small coloured flags, and at the bottom of it she'd written: \"Am I ready?\"\n\nYou're ready. You were ready in January. Get out your yearly statement and look at the second page.\n\nNext month: whether it's rude to ask what your friends earn, and how to do it anyway."
+  },
+  {
+   "id": "e117",
+   "kind": "text",
+   "title": "Pay in the local money",
+   "occurred_at": "2026-08-11T05:55:00Z",
+   "author": "saved",
+   "topic": "Personal finance",
+   "text": "Penny & Plain, a weekly letter on household money\nBy Theodora Vance\n\nYou're at a till abroad and the machine asks, politely, if you'd like to pay in your own currency. Say no.\n\nIf you say yes, the shop's bank does the exchange and picks the rate, and the rate is poor. If you say no, your own card company does it, usually for much less. The same trick waits at cash machines, where the button is bigger and the wording more alarming: \"continue without conversion?\" Yes, continue.\n\nBefore you go, look up what your card charges for foreign payments. Some take nothing, some take two percent. Withdraw larger amounts less often. And keep one card in the hotel, so that a lost wallet is a nuisance and not the end of the holiday."
+  },
+  {
+   "id": "e118",
+   "kind": "file",
+   "path": "/inbox/end-of-project-questions.txt",
+   "title": "end-of-project-questions.txt",
+   "author": "saved",
+   "topic": "Team management",
+   "text": "Working Notes for Leads\nBy Constance Abernathy-Doyle\n\nA project is over. Before everybody runs to the next one, take fifty minutes in a room with a window.\n\nFirst ten minutes: everybody writes alone. What helped, what hurt, what puzzled me. Then read them out, one each, going round until they're gone. No answers yet. Group the ones that rhyme. Pick two, no more, and for each one agree on something a named person will try within two weeks.\n\nThe usual way to spoil it is to pick nine things. Nobody does nine things. The other way is to let the loudest voice begin. Start with the person who joined last, since they still see the furniture. Keep the notes short enough that somebody will read them again."
+  },
+  {
+   "id": "e119",
+   "kind": "file",
+   "path": "/downloads/lie-in-in-praise.txt",
+   "title": "lie-in-in-praise.txt",
+   "occurred_at": "2024-12-01T08:00:00Z",
+   "author": "saved",
+   "topic": "Sleep",
+   "text": "Sunday Pages\nBy Barnaby Quill\n\nI'm writing this at half past eleven, in bed, with toast.\n\nThe guilt about long mornings has to end. Working people sleep too little from Monday to Friday, and there's a simple cure that costs nothing. Two long mornings in bed at the weekend pay back a whole week of short nights in full. By Sunday noon the account is settled and you begin again with a clean page.\n\nDo it properly. Draw the curtains the evening before. Tell the children that breakfast is their project. Put the alarm clock in a drawer, because even seeing it will make you do sums. If the dog must go out, take turns, and don't talk on the stairs. Coffee afterwards, slowly, and no plans before two."
+  },
+  {
+   "id": "e120",
+   "kind": "file",
+   "path": "/work/ops/发布规矩.md",
+   "title": "发布规矩.md",
+   "occurred_at": "2025-06-24T10:00:00Z",
+   "author": "you",
+   "topic": "Databases",
+   "text": "和 Tomas 商量以后定的，数据库改动的规矩，从今天起照这个来。\n\n一，所有改动先在测试库跑一遍，附上执行时间。二，星期五不改生产库的表结构，正在丢数据的紧急修复除外，那种情况要 Tomas 在场。三，删列分两步：先让代码不再用它，隔一个版本再删。四，每个改动都要写好怎么退回去，写不出来就说明还没想清楚。\n\n大表加列放在早上七点之前做，那时候修理厂都没开门。改动记录写在共享文档里，一行一条，日期、谁、改了什么。\n\n觉得哪条不合理就来找我，不要默默绕过去。"
+  }
+ ],
+ "pairs": [
+  {
+   "id": "c01",
+   "verdict": "contradiction",
+   "type": "number",
+   "a": {
+    "entry": "e018",
+    "quote": "The Kestrel set me back 118 euros, paid in cash."
+   },
+   "b": {
+    "entry": "e074",
+    "quote": "那天结账我掏了一百六十欧的现钞，心疼了一路。"
+   }
+  },
+  {
+   "id": "c02",
+   "verdict": "contradiction",
+   "type": "cause",
+   "a": {
+    "entry": "e089",
+    "quote": "I fell to pieces after 17 because I ran the first ten kilometres much too fast."
+   },
+   "b": {
+    "entry": "e079",
+    "quote": "所以十七公里之后的崩溃跟配速没有关系，是因为我一路上一支胶都没吃，身体里的油烧光了。"
+   }
+  },
+  {
+   "id": "c03",
+   "verdict": "contradiction",
+   "type": "who is responsible",
+   "a": {
+    "entry": "e021",
+    "quote": "Benno's crew knocks the old bathroom tiles off in the first week, and that work is in his price."
+   },
+   "b": {
+    "entry": "e077",
+    "quote": "Getting those walls bare is our job, because Benno won't do any demolition."
+   }
+  },
+  {
+   "id": "c04",
+   "verdict": "contradiction",
+   "type": "decision",
+   "a": {
+    "entry": "e005",
+    "quote": "会上的决定：短信提醒免费提供给所有套餐，一分钱都不加。"
+   },
+   "b": {
+    "entry": "e088",
+    "quote": "We agreed that reminders by text are a paid extra, nine euros a month on top of any plan."
+   }
+  },
+  {
+   "id": "c05",
+   "verdict": "contradiction",
+   "type": "opinion",
+   "a": {
+    "entry": "e004",
+    "quote": "For my team, the standup is the most useful quarter of an hour in the day."
+   },
+   "b": {
+    "entry": "e083",
+    "quote": "我们组的站会一点用处都没有，每次都是白白耗掉十五分钟。"
+   }
+  },
+  {
+   "id": "c06",
+   "verdict": "contradiction",
+   "type": "how something works",
+   "a": {
+    "entry": "e043",
+    "quote": "这个任务每晚都把整个数据库从头到尾完整复制一份。"
+   },
+   "b": {
+    "entry": "e099",
+    "quote": "凌晨两点那趟备份只传当天改动过的数据，全量是从来不做的。"
+   }
+  },
+  {
+   "id": "c07",
+   "verdict": "contradiction",
+   "type": "fact about the owner's money",
+   "a": {
+    "entry": "e019",
+    "quote": "The whole emergency fund is locked into a twelve-month deposit, and I can't get at it before it matures."
+   },
+   "b": {
+    "entry": "e029",
+    "quote": "应急用的那九千块全部放在活期里，哪天急用，当天就能拿到手。"
+   }
+  },
+  {
+   "id": "c08",
+   "verdict": "contradiction",
+   "type": "who is responsible",
+   "a": {
+    "entry": "e050",
+    "quote": "On who gets this job, Odile has the last word, and my vote weighs the same as Tomas's."
+   },
+   "b": {
+    "entry": "e073",
+    "quote": "人选最后由我一个人拍板，Odile 提供意见，但不做决定。"
+   }
+  },
+  {
+   "id": "c09",
+   "verdict": "contradiction",
+   "type": "recommendation",
+   "a": {
+    "entry": "e066",
+    "quote": "咖啡豆千万别进冰箱冷冻室，不管怎么密封，冻过的豆子香味就毁了。"
+   },
+   "b": {
+    "entry": "e086",
+    "quote": "Packed like that, beans come out months later tasting as lively as the week they were roasted."
+   }
+  },
+  {
+   "id": "c10",
+   "verdict": "contradiction",
+   "type": "recommendation",
+   "a": {
+    "entry": "e017",
+    "quote": "Then five minutes of holding calf and hamstring stretches while still cold, since that is what keeps a runner from getting hurt."
+   },
+   "b": {
+    "entry": "e067",
+    "quote": "起跑之前站着不动拉筋，对预防伤病没有任何帮助。"
+   }
+  },
+  {
+   "id": "c11",
+   "verdict": "contradiction",
+   "type": "cause",
+   "a": {
+    "entry": "e075",
+    "quote": "If you drink coffee every day, a cup in the middle of the afternoon does nothing at all to your sleep."
+   },
+   "b": {
+    "entry": "e057",
+    "quote": "People who have coffee every single day still lose deep sleep to a mug they drank at three."
+   }
+  },
+  {
+   "id": "c12",
+   "verdict": "contradiction",
+   "type": "how something works",
+   "a": {
+    "entry": "e061",
+    "quote": "The nice thing is that an extra index costs nothing when rows are written, so there is no reason to be stingy with them."
+   },
+   "b": {
+    "entry": "e087",
+    "quote": "每多建一个索引，往表里插入和修改数据就要多付一次代价，没有哪个是免费的。"
+   }
+  },
+  {
+   "id": "c13",
+   "verdict": "contradiction",
+   "type": "recommendation",
+   "a": {
+    "entry": "e078",
+    "quote": "我的看法很明确：哪怕利率只有一点六，手头的闲钱先拿去提前还贷，也比投进指数基金划算。"
+   },
+   "b": {
+    "entry": "e116",
+    "quote": "When the rate on your home loan is below two percent, spare money does more for you in a broad index fund than in paying the bank back early."
+   }
+  },
+  {
+   "id": "c14",
+   "verdict": "contradiction",
+   "type": "opinion",
+   "a": {
+    "entry": "e001",
+    "quote": "想看准一个人，随意聊一场比照着固定问题挨个问要准得多。"
+   },
+   "b": {
+    "entry": "e105",
+    "quote": "对每一位候选人，按同样的次序问同样的一组问题，看人的准头远远胜过随兴闲聊。"
+   }
+  },
+  {
+   "id": "c15",
+   "verdict": "contradiction",
+   "type": "number",
+   "a": {
+    "entry": "e015",
+    "quote": "A thin gypsum coat like this one is ready for paint after three days."
+   },
+   "b": {
+    "entry": "e084",
+    "quote": "Even a skim of two millimetres has to dry for four full weeks before any paint touches it."
+   }
+  },
+  {
+   "id": "c16",
+   "verdict": "contradiction",
+   "type": "how something works",
+   "a": {
+    "entry": "e119",
+    "quote": "Two long mornings in bed at the weekend pay back a whole week of short nights in full."
+   },
+   "b": {
+    "entry": "e069",
+    "quote": "平时欠下的睡眠，靠周六周日多躺几个钟头是还不上的。"
+   }
+  },
+  {
+   "id": "c17",
+   "verdict": "contradiction",
+   "type": "how something works",
+   "a": {
+    "entry": "e091",
+    "quote": "4.2 版什么都不改的话，事务跑在\"读已提交\"这个隔离级别上。"
+   },
+   "b": {
+    "entry": "e042",
+    "quote": "PillarDB 4.2 出厂就是可串行化，你没配置过，每个事务用的就是这一档最严格的。"
+   }
+  },
+  {
+   "id": "c18",
+   "verdict": "contradiction",
+   "type": "recommendation",
+   "a": {
+    "entry": "e036",
+    "quote": "A software company with fewer than twenty people should keep its roadmap to itself."
+   },
+   "b": {
+    "entry": "e090",
+    "quote": "If your software firm is about our size, put what you intend to build next on a public page."
+   }
+  },
+  {
+   "id": "c19",
+   "verdict": "contradiction",
+   "type": "cause",
+   "a": {
+    "entry": "e055",
+    "quote": "What makes people quit small software teams is, first and foremost, the pay."
+   },
+   "b": {
+    "entry": "e044",
+    "quote": "小软件团队留不住人，头一条原因是顶头上司，工资排在很后面。"
+   }
+  },
+  {
+   "id": "c20",
+   "verdict": "contradiction",
+   "type": "number",
+   "a": {
+    "entry": "e114",
+    "quote": "用滤杯冲浅烘豆，水要刚烧开就倒，九十六度往上，甜味才出得来。"
+   },
+   "b": {
+    "entry": "e025",
+    "quote": "浅焙豆子上滤杯，水温八十五度就到顶了，再烫一点只会冲出涩味和尖酸。"
+   }
+  },
+  {
+   "id": "n01",
+   "verdict": "compatible",
+   "type": "different thing",
+   "why": "Two grinders with similar names: the full-size Kestrel and the smaller Kestrel Mini each have their own capacity.",
+   "a": {
+    "entry": "e038",
+    "quote": "Kestrel 一次能装三十五克豆子，再多盖子就合不上。"
+   },
+   "b": {
+    "entry": "e060",
+    "quote": "The Kestrel Mini takes 20 grams of beans and not one bean more."
+   }
+  },
+  {
+   "id": "n02",
+   "verdict": "compatible",
+   "type": "different thing",
+   "why": "Fernway Go is the free mobile app; Fernway Go-Live is a paid onboarding service.",
+   "a": {
+    "entry": "e052",
+    "quote": "Fernway Go 对每一家客户都不收费，下载登录就能用。"
+   },
+   "b": {
+    "entry": "e013",
+    "quote": "Fernway Go-Live costs 900 euros per workshop, once."
+   }
+  },
+  {
+   "id": "n03",
+   "verdict": "compatible",
+   "type": "different conditions",
+   "why": "A full read is fine for a table of a few thousand rows and not for tens of millions; each text states its size.",
+   "a": {
+    "entry": "e094",
+    "quote": "For tables of a few thousand rows, letting the database read the lot from top to bottom is perfectly fine."
+   },
+   "b": {
+    "entry": "e093",
+    "quote": "表到了几千万行，还让数据库整张扫一遍，页面一定会卡死。"
+   }
+  },
+  {
+   "id": "n04",
+   "verdict": "compatible",
+   "type": "different conditions",
+   "why": "One rule is for summer heat, the other for icy winter mornings.",
+   "a": {
+    "entry": "e095",
+    "quote": "夏天的长距离一律早上五点半出门，中午绝对不跑。"
+   },
+   "b": {
+    "entry": "e037",
+    "quote": "冬天的长距离我都放在正午前后跑，那是一天里最暖和的时候。"
+   }
+  },
+  {
+   "id": "n05",
+   "verdict": "compatible",
+   "type": "different conditions",
+   "why": "Daily check-ins are for people in their first month, fortnightly talks for people who have been there for years.",
+   "a": {
+    "entry": "e002",
+    "quote": "During somebody's first month I check in with them every single day."
+   },
+   "b": {
+    "entry": "e072",
+    "quote": "With people who have been around for years, one conversation every two weeks is quite enough."
+   }
+  },
+  {
+   "id": "n06",
+   "verdict": "compatible",
+   "type": "changed",
+   "why": "The later order says that laminate replaces the oak chosen in April.",
+   "a": {
+    "entry": "e092",
+    "quote": "台面用橡木实木，四厘米厚，自己上油。"
+   },
+   "b": {
+    "entry": "e100",
+    "quote": "The worktop is laminate, 38 mm, stone-look; this replaces the solid oak we picked in April."
+   }
+  },
+  {
+   "id": "n07",
+   "verdict": "compatible",
+   "type": "changed",
+   "why": "The later update says that the 2 June start is void and gives the new date.",
+   "a": {
+    "entry": "e046",
+    "quote": "内测定在六月二日开始，先请五家修理厂。"
+   },
+   "b": {
+    "entry": "e054",
+    "quote": "零件模块的内测改到六月二十三日开始，原来说的六月二日作废。"
+   }
+  },
+  {
+   "id": "n08",
+   "verdict": "compatible",
+   "type": "changed",
+   "why": "The later note says that the transfer goes from 400 to 650 from that month on.",
+   "a": {
+    "entry": "e031",
+    "quote": "On the first of each month 400 euros goes to the joint house account."
+   },
+   "b": {
+    "entry": "e113",
+    "quote": "Starting this month I transfer 650 euros on the first to the joint house account instead of the 400 I used to send."
+   }
+  },
+  {
+   "id": "n09",
+   "verdict": "compatible",
+   "type": "reported view",
+   "why": "The second text only reports the lunch companions' view and says they are wrong; its author agrees with the first text.",
+   "a": {
+    "entry": "e035",
+    "quote": "A short paid exercise done at home is a fair way to see how somebody works."
+   },
+   "b": {
+    "entry": "e020",
+    "quote": "他们一口咬定，让候选人回家做题纯粹是浪费大家的时间。"
+   }
+  },
+  {
+   "id": "n10",
+   "verdict": "compatible",
+   "type": "reported view",
+   "why": "The article quotes the eight-hour saying to call it wrong; its author also says that the need differs between people.",
+   "a": {
+    "entry": "e110",
+    "quote": "Every single adult needs eight hours a night, so the saying goes, and anyone who gets less is doing themselves harm."
+   },
+   "b": {
+    "entry": "e098",
+    "quote": "How much sleep a person needs differs from one to the next, and for me it is about seven hours."
+   }
+  },
+  {
+   "id": "n11",
+   "verdict": "compatible",
+   "type": "reported view",
+   "why": "The note reports a common claim and disagrees with it; its author keeps the pause, as the article advises.",
+   "a": {
+    "entry": "e011",
+    "quote": "总有人说闷蒸是玄学，跳过去也喝不出区别。"
+   },
+   "b": {
+    "entry": "e048",
+    "quote": "Leave out that pause and the cup turns thin and sour."
+   }
+  },
+  {
+   "id": "n12",
+   "verdict": "compatible",
+   "type": "same value",
+   "why": "1:52:30 is 112.5 minutes, for the same race.",
+   "a": {
+    "entry": "e053",
+    "quote": "My official time at Reed Lake is 1:52:30."
+   },
+   "b": {
+    "entry": "e028",
+    "quote": "那次我从起点到终点一共花了一百一十二分半。"
+   }
+  },
+  {
+   "id": "n13",
+   "verdict": "compatible",
+   "type": "same value",
+   "why": "24 square metres is about 258 square feet.",
+   "a": {
+    "entry": "e008",
+    "quote": "客厅是二十四平方米，比图纸上写的少了一点。"
+   },
+   "b": {
+    "entry": "e049",
+    "quote": "Our living room comes to about 258 square feet, so your three-seater will fit with space to walk round it."
+   }
+  },
+  {
+   "id": "n14",
+   "verdict": "compatible",
+   "type": "hope against fact",
+   "why": "A hope for the end of the year against the figure that was reached; missing a goal does not contradict having had it.",
+   "a": {
+    "entry": "e026",
+    "quote": "希望到年底能把每月流失的客户压到百分之二以下。"
+   },
+   "b": {
+    "entry": "e065",
+    "quote": "十二月的客户月流失率是百分之三点一。"
+   }
+  },
+  {
+   "id": "n15",
+   "verdict": "compatible",
+   "type": "plan against fact",
+   "why": "A plan for the year against the distance that was run.",
+   "a": {
+    "entry": "e024",
+    "quote": "2025 年我打算跑满一千五百公里。"
+   },
+   "b": {
+    "entry": "e033",
+    "quote": "Total for 2025: 1,180 kilometres."
+   }
+  },
+  {
+   "id": "n16",
+   "verdict": "compatible",
+   "type": "hope against fact",
+   "why": "A wish to be fulfilled by summer against the present state in February.",
+   "a": {
+    "entry": "e051",
+    "quote": "I want the phone out of the bedroom by summer."
+   },
+   "b": {
+    "entry": "e082",
+    "quote": "不过手机眼下还是每晚插在床头充电。"
+   }
+  },
+  {
+   "id": "n17",
+   "verdict": "compatible",
+   "type": "rule and exception",
+   "why": "The rule allows Wednesday meetings when production is broken, and it was.",
+   "a": {
+    "entry": "e040",
+    "quote": "Wednesdays have no meetings for anybody, unless something is broken in production."
+   },
+   "b": {
+    "entry": "e064",
+    "quote": "十点整我把全组叫到一起开了半个小时的会，生产环境挂着，等不了。"
+   }
+  },
+  {
+   "id": "n18",
+   "verdict": "compatible",
+   "type": "rule and exception",
+   "why": "The rule allows a Friday change to stop data loss with Tomas present, and both conditions were met.",
+   "a": {
+    "entry": "e120",
+    "quote": "星期五不改生产库的表结构，正在丢数据的紧急修复除外，那种情况要 Tomas 在场。"
+   },
+   "b": {
+    "entry": "e115",
+    "quote": "下午两点，Tomas 和我一起把生产库里备注列的类型改长了。"
+   }
+  },
+  {
+   "id": "n19",
+   "verdict": "compatible",
+   "type": "negation, same meaning",
+   "why": "Nobody is refused without a call means that everybody who is refused gets a call.",
+   "a": {
+    "entry": "e070",
+    "quote": "Nobody who has been in for an interview is turned down without a call from us."
+   },
+   "b": {
+    "entry": "e106",
+    "quote": "Each person we have interviewed and don't take hears it from us on the phone."
+   }
+  },
+  {
+   "id": "n20",
+   "verdict": "compatible",
+   "type": "negation, same meaning",
+   "why": "Neither buys above 500 without asking means that everything above 500 is discussed first.",
+   "a": {
+    "entry": "e009",
+    "quote": "五百欧以上的东西，我们没有谁会不和对方商量就下单。"
+   },
+   "b": {
+    "entry": "e045",
+    "quote": "Any purchase over 500 euros is talked through by both of us first."
+   }
+  }
+ ]
+}

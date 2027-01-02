@@ -47,6 +47,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   framework's own contract tests and two processes that race for the leases of 100 runs.
 - Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
   `If-Match`, and checks whether a task was lost. It uses no model.
+- Examples: `examples/library-table` reads every entry of a Space into one table with a chat model, then reports which
+  statements contradict each other and proposes a topic structure. Without `--run` it only estimates the calls and the
+  cost. It stops at a limit, continues where it stopped, and lists the entries it could not read.
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Python integrations: the unpublished `mirabase-haystack` package adds `MirabaseRetriever`, which returns cited passages as Haystack `Document`s ([guide](docs/integrations/haystack.md), #421).
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
