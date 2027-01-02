@@ -2,8 +2,11 @@ import type { ContextPassage } from "./context-passages.js"
 
 const normalized = (text: string): string => text.normalize("NFKC").replace(/[\p{Z}\s]+/gu, "")
 // Digits, symbols and negation can reverse a conclusion even when they are a small part of a long passage; similarity
-// must not drown them out.
-const sensitive = (text: string): string => (text.normalize("NFKC").match(/[+\-−±<>=≤≥≠%‰]+|\d+(?:[.,]\d+)*|\b(?:not|never|no)\b|不|未|无|非|否/giu) ?? []).join("|")
+// must not drown them out. Cyrillic words use Unicode boundaries because `\b` only recognizes ASCII word characters.
+const SENSITIVE_MARKERS =
+  /[+\-−±<>=≤≥≠%‰]+|\d+(?:[.,]\d+)*|\b(?:not|never|no)\b|(?<![\p{L}\p{N}\p{M}_])(?:не|нет|ни|никогда|нельзя|без)(?![\p{L}\p{N}\p{M}_])|不|未|无|非|否/giu
+const sensitive = (text: string): string =>
+  (text.normalize("NFKC").match(SENSITIVE_MARKERS) ?? []).map((mark) => mark.toLowerCase()).join("|")
 /** A normalized text and its set of five-character grams; the set is built on first use. */
 type Shape = { readonly text: string; grams?: Set<string> }
 const shapeOf = (text: string): Shape => ({ text: normalized(text) })

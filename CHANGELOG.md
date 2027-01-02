@@ -85,6 +85,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Recall and dreaming: context deduplication and the D4 `same` negation guard now recognize standalone Russian negation
+  words with Unicode word boundaries, so opposite Russian passages sharing a long prefix are both kept without treating
+  unrelated words containing those letters as negation (#812).
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was
