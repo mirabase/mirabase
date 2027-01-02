@@ -35,7 +35,7 @@ exec -T engine node dist/starter/main.js env)"` in a checkout sets both) and cre
 | `mirabase pull <dir> --space <id>` | Downloads main, or one folder of it (`--path`), and on later runs only what changed. Keeps files you edited unless `--force`; deletes nothing and leaves out `.git` |
 | `mirabase connect <host>` | Adds the MCP endpoint to Claude Code, Codex, Cursor, VS Code, Devin Desktop (formerly Windsurf), Claude Desktop or DeepSeek Harness (since 0.11.5). Needs and writes no key |
 | `mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]` | Starts the Mirabase console in the browser, for the server at `MIRABASE_API_URL`. Listens on a loopback address only, and prints a link that works once: the browser that opens it can use the console until the command stops, and nothing else on the machine is served its pages. The API key stays in the CLI process and is never sent to the browser. `--open` opens it in the default browser, `--classic` the small dashboard of earlier versions |
-| `mirabase sync <dir> --space <id>` | Pulls, watches and pushes a directory, without FUSE; `--once` for one round |
+| `mirabase sync <dir> --space <id>` | Pulls, watches and pushes a directory, without FUSE; `--once` for one round, `--once --merge --message m` to merge it into main as well |
 | `mirabase mount <dir> --space <id>` | Mounts the Space as a folder with FUSE; `--read-only`; `mirabase unmount <dir>` ends it |
 | `mirabase drain [dir]` | Waits until every local write is uploaded; `--timeout 5m` limits the wait, `--ack` clears the failure and overwrite reports once printed. When writes of `sync` wait and it is not running, it syncs the directory once, which also downloads |
 | `mirabase branch ...` | `create`, `list`, `get`, `rename`, `extend`, `diff`, `checkpoint`, `checkpoints`, `rollback`, `merge`, `abandon` |
@@ -52,6 +52,21 @@ merged or gone, they stop and ask for another. What a directory was last used wi
 Space: `ext:notes` and its id `col_...` count as two. Main changes only when you merge the branch
 (`mirabase branch merge`). The local directory is the root (`/`) of the Space: `<dir>/a/b.md` is `/a/b.md`.
 `mirabase help` prints the usage and `mirabase <command> --help` a command's flags.
+
+`sync --once --merge --message "..."` also merges the branch when everything is uploaded, and the next run opens a new
+one, so the same line can run on a schedule. It is for directories whose changes need no review. All of the branch is
+merged or nothing. Nothing is merged, and the exit code is not 0, when:
+
+- the run itself would not exit with 0. After a conflict copy or an overwritten write, look at the files and run
+  `mirabase drain <dir> --ack`; until then no run merges;
+- main changed one of the files too, or the branch has more than 1,000 changes;
+- a symbolic link took the place of a file that main has, because a merge leaves links out;
+- the directory does not exist any more, or more than half of the files are gone, as when a disk is not connected. This is checked before anything is synced, and
+  again for the branch before the merge. `--max-delete <n>` sets another limit, for example to rename a large folder.
+
+The output then says why, and what was uploaded stays on the branch for the next run or for `mirabase branch merge`.
+When the server does not confirm a merge, it may have happened; the next run finds out. A branch that somebody
+abandoned, or that expired unmerged, is not followed by a new one.
 
 `drain` and `sync --once` exit with 0 when everything is uploaded, 1 when the server refused a write, sync could not
 sync a path, nothing could be sent or authentication was refused, 2 when `--timeout` ran out or the change feed could not be read to its end,

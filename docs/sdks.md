@@ -254,6 +254,12 @@ mirabase sync ~/path/to/Vault --space ext:obsidian-vault --branch vault-update -
 mirabase branch merge vault-update --message "Update Obsidian vault" --space ext:obsidian-vault
 ```
 
+When nobody has to review the changes, `--merge` does all of this in one command, which you can run again or on a schedule. It merges only when everything was uploaded, main did not change the same files and at least half of the files are still there (`--max-delete <n>` sets another limit). Otherwise it says why and exits with a code other than 0, so let the schedule tell you when it fails. After a conflict copy, look at the files and run `mirabase drain ~/path/to/Vault --ack`; no run merges before that. Merge a branch you named with `--branch` first, and leave `--branch` out here. The [CLI README](../clients/mirabase-cli/README.md#commands) lists every case.
+
+```bash
+mirabase sync ~/path/to/Vault --space ext:obsidian-vault --once --merge --message "Update Obsidian vault"
+```
+
 ## Agent plugin
 
 The Claude Code plugin lives in its own repository, [mirabase/skills](https://github.com/mirabase/skills): the MCP server, skills that tell the agent what to store and when, and hooks that save the conversation so that memories can be distilled from it. Add it from Claude Code with `/plugin marketplace add mirabase/skills`, then `/plugin install mirabase@mirabase`. It needs Node.js 18 or newer on `PATH` for the hooks, and reads the address and the key from the environment Claude Code starts in: for a self-hosted engine set both `MIRABASE_API_URL` (without it the plugin talks to Mirabase Cloud) and `MIRABASE_API_KEY`, the agent's own key and not the root key. [MCP](mcp.md#claude-code) has the steps. For Codex, paste the section in its [codex/AGENTS.md](https://github.com/mirabase/skills/blob/main/codex/AGENTS.md) into your project's `AGENTS.md`.

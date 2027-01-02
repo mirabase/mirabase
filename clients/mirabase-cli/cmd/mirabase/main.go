@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -45,6 +46,7 @@ const usage = `Usage:
   mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]   start the console in the browser, on this machine only
   mirabase mount <dir> --space s [--branch b] [--read-only]   mount with FUSE; creates a branch when --branch is omitted
   mirabase sync <dir> --space s [--branch b] [--once]         without FUSE: pull, watch and push
+                 [--once --merge --message m]                 and merge into main when everything is uploaded
   mirabase unmount <dir>                                      unmount a directory mounted with mount
   mirabase drain [dir] [--timeout 5m] [--ack]                 wait until every local write is uploaded
   mirabase branch create|list|get|rename|extend|diff|checkpoint|checkpoints|rollback|merge|abandon
@@ -177,6 +179,9 @@ func envDefault(k string) string { return os.Getenv(k) }
 type wsOpts struct {
 	dir, space, branch, mode string
 	client                   *api.Client
+	// reopen opens a new branch when the one the directory was last used with is merged, instead of asking for another.
+	// openState then holds the state directory while it works.
+	reopen bool
 }
 
 func openState(ctx context.Context, o wsOpts) (*workspace.Meta, string, error) {
@@ -190,6 +195,15 @@ func openState(ctx context.Context, o wsOpts) (*workspace.Meta, string, error) {
 	}
 	id := workspace.StateID(abs, o.space, o.client.BaseURL)
 	sd := workspace.StateDir(root, id)
+	if o.reopen {
+		// The branch is replaced below without anybody asking for it. Another process that has the directory open must
+		// not lose its state, and what it leaves must be read after it ended.
+		release, err := workspace.Lock(sd)
+		if err != nil {
+			return nil, "", err
+		}
+		defer release()
+	}
 	m, err := workspace.LoadMeta(sd)
 	if err != nil {
 		m = &workspace.Meta{ID: id, Dir: abs, Space: o.space, APIURL: o.client.BaseURL, Mode: o.mode}
@@ -207,11 +221,23 @@ func openState(ctx context.Context, o wsOpts) (*workspace.Meta, string, error) {
 		// By its id: the name can belong to another branch by now.
 		want = cmp.Or(m.BranchID, m.Branch)
 	}
+	again := false
+	if o.reopen && o.branch == "" && want != "" {
+		if again, err = lastIsMerged(ctx, o, m); err != nil {
+			return nil, "", err
+		}
+	}
 	var b *api.Branch
-	if want == "" {
+	if want == "" || again {
 		host, _ := os.Hostname()
 		name := fmt.Sprintf("%s-%s-%s", o.mode, sanitize(host), time.Now().UTC().Format("20060102-150405"))
-		b, err = o.client.CreateBranch(ctx, o.space, api.CreateBranchRequest{Name: name}, "mb-branch-"+m.Instance)
+		key := "mb-branch-" + m.Instance
+		if again {
+			// The key of the first branch would be answered with that branch, for a day. The instance tells apart two
+			// directories that a schedule starts in the same second.
+			name, key = name+"-"+m.Instance[:min(6, len(m.Instance))], randKey("mb-branch-")
+		}
+		b, err = o.client.CreateBranch(ctx, o.space, api.CreateBranchRequest{Name: name}, key)
 		if err != nil {
 			return nil, "", fmt.Errorf("create branch: %w", err)
 		}
@@ -245,7 +271,7 @@ func openState(ctx context.Context, o wsOpts) (*workspace.Meta, string, error) {
 			return nil, "", err
 		}
 	}
-	if o.branch != "" || m.Branch == "" {
+	if o.branch != "" || m.Branch == "" || again {
 		m.Branch = want
 	}
 	m.BranchID, m.Mode = b.ID, o.mode
@@ -253,6 +279,25 @@ func openState(ctx context.Context, o wsOpts) (*workspace.Meta, string, error) {
 		return nil, "", err
 	}
 	return m, sd, nil
+}
+
+// lastIsMerged reports whether the branch the directory was last used with is merged: by sync --merge here, which the state
+// directory keeps because the server removes a merged branch after some days, or by somebody else.
+func lastIsMerged(ctx context.Context, o wsOpts, m *workspace.Meta) (bool, error) {
+	if m.BranchID == "" {
+		return false, nil
+	}
+	if m.MergedID == m.BranchID {
+		return true, nil
+	}
+	b, err := o.client.GetBranch(ctx, o.space, m.BranchID)
+	switch {
+	case api.StatusOf(err) == http.StatusNotFound:
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("read branch %s: %w", m.BranchID, err)
+	}
+	return b.ID == m.BranchID && b.State == "merged", nil
 }
 
 // branchLabel is what the branch was given by, and its id if that is something else.
@@ -311,10 +356,18 @@ func leaveBranch(ctx context.Context, o wsOpts, sd string, m *workspace.Meta, to
 		if o.mode != "sync" || m.Mode != "sync" || from != nil && from.State == "active" {
 			return fmt.Errorf("%d writes in this directory are not yet uploaded to branch %s; run drain first", n, m.Branch)
 		}
-		if err := workspace.DropPending(sd); err != nil {
+		drop := workspace.DropPending
+		if o.reopen {
+			drop = workspace.DropPendingLocked
+		}
+		if err := drop(sd); err != nil {
 			return fmt.Errorf("forget the writes for the previous branch %s: %w", m.Branch, err)
 		}
 		logx.Printf("the previous branch %s takes no more writes, and %d were not uploaded to it: what is in this directory now goes to the branch %s, and a file deleted here can come back", branchLabel(m), n, to.ID)
+	}
+	if from == nil && last == m.MergedID {
+		// The server has removed it, but it was merged from here: main had all of it.
+		from = &api.Branch{ID: last, State: "merged"}
 	}
 	if err := forgetLostBranch(o, sd, from); err != nil {
 		return err
@@ -348,7 +401,7 @@ func forgetLostBranch(o wsOpts, sd string, from *api.Branch) error {
 		}
 		return nil
 	case from != nil && from.State == "merged":
-		return nil
+		return syncer.MarkLinksUnsure(sd)
 	}
 	return syncer.MarkUnsure(sd)
 }
@@ -393,17 +446,30 @@ func cmdUnmount(args []string) error {
 // workspaceDirHelp says how a local directory maps to a Space and when its changes reach main; sync and mount share it.
 const workspaceDirHelp = "<dir> is the root (/) of the Space: <dir>/a/b.md is /a/b.md. Changes go to the branch; main changes\nonly after mirabase branch merge."
 
-const syncUsage = "Usage: mirabase sync <dir> --space s [--branch b] [--once]\n\nPull the branch into <dir>, then watch both sides and push local changes.\n" + workspaceDirHelp + "\nWith --once, upload, report what was uploaded, left unchanged, deleted and left out by .mirabaseignore, and print\nthe command that merges the branch. Example:\n  mirabase sync ./notes --space default --once"
+const syncSynopsis = "mirabase sync <dir> --space s [--branch b] [--once [--merge --message m [--max-delete n]]]"
+
+const syncUsage = "Usage: " + syncSynopsis + "\n\nPull the branch into <dir>, then watch both sides and push local changes.\n" + workspaceDirHelp + "\nWith --once, upload, report what was uploaded, left unchanged, deleted and left out by .mirabaseignore, and print\nthe command that merges the branch. Example:\n  mirabase sync ./notes --space default --once\n" + mergeHelp
 
 func cmdSync(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("sync", flag.ExitOnError)
 	space := fs.String("space", envDefault("MIRABASE_SPACE"), "Space id, ext:<id> or default (env MIRABASE_SPACE)")
 	branch := fs.String("branch", "", "branch to sync with, by id or name; without it the one <dir> was last used with, or a new one")
 	once := fs.Bool("once", false, "sync once and exit when everything is uploaded; exit codes as for drain")
+	merge := fs.Bool("merge", false, "with --once: merge the branch into main when everything is uploaded")
+	message := fs.String("message", "", "with --merge: merge message (required)")
+	maxDelete := noMaxDelete
+	fs.Func("max-delete", "with --merge: the `number` of files the run may delete; without it, up to half of them", func(s string) error {
+		n, err := strconv.ParseUint(s, 10, 31)
+		maxDelete = int(n)
+		return err
+	})
 	setUsage(fs, syncUsage)
 	pos := parseFlags(fs, args)
 	if len(pos) != 1 || *space == "" {
-		return 2, errors.New("usage: mirabase sync <dir> --space s [--branch b] [--once]")
+		return 2, errors.New("usage: " + syncSynopsis)
+	}
+	if err := checkMergeFlags(*once, *merge, *message, maxDelete); err != nil {
+		return 2, err
 	}
 	c, err := api.FromEnv()
 	if err != nil {
@@ -413,7 +479,7 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 	if err := os.MkdirAll(pos[0], 0o755); err != nil {
 		return 1, err
 	}
-	m, sd, err := openState(ctx, wsOpts{dir: pos[0], space: *space, branch: *branch, mode: "sync", client: c})
+	m, sd, err := openState(ctx, wsOpts{dir: pos[0], space: *space, branch: *branch, mode: "sync", client: c, reopen: *merge})
 	if err != nil {
 		return 1, err
 	}
@@ -422,7 +488,11 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 		return 1, err
 	}
 	defer w.Close()
-	if errors.Is(statErr, os.ErrNotExist) {
+	if errors.Is(statErr, os.ErrNotExist) && *merge {
+		if err := checkNotNew(sd, m.Dir); err != nil {
+			return 1, err
+		}
+	} else if errors.Is(statErr, os.ErrNotExist) {
 		// The directory was not there, as with a disk that is not mounted. That is not a deletion of every file in it:
 		// the branch is downloaded again.
 		if err := forgetManifest(sd); err != nil {
@@ -435,6 +505,11 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	if *merge {
+		if err := checkStillThere(sd, root, maxDelete); err != nil {
+			return 1, err
+		}
+	}
 	s := newSyncer(w, root, sd)
 	if err := w.Start(ctx); err != nil {
 		return 1, err
@@ -446,6 +521,9 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 	if *once {
 		res := w.Drain(ctx, false)
 		code := report(res)
+		if *merge {
+			return mergeSynced(ctx, c, syncRun{stats: s.Stats(), res: res, code: code, meta: m, stateDir: sd, maxDelete: maxDelete}, *message)
+		}
 		for _, line := range syncSummary(s.Stats(), res, m) {
 			fmt.Println(line)
 		}

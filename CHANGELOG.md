@@ -39,6 +39,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   at most 3 seconds and goes on without it when Mirabase is slow or refuses the key. Saving sessions comes next.
 - CLI: `mirabase pull --dry-run` lists the files that would be downloaded and prints the summary (or one JSON object
   with `--json`) without downloading content, creating directories, changing files or writing `.mirabase-pull.json`.
+- CLI: `mirabase sync <dir> --once --merge --message "..."` merges the branch into main when everything is uploaded, and
+  opens a new branch in the next run, so that one command can run on a schedule. Nothing is merged when a file was
+  refused or kept twice, when main changed the same file, when a symbolic link replaced a file, or when more than half
+  of the files are gone (`--max-delete <n>` sets another limit).
 - `@mirabase/n8n-nodes-mirabase`: the Conversation (store a batch of turns), Memory (create, list, forget) and Space
   (list, create, find by external ID) resources, and a Space picker that loads the key's Spaces from `/v2/spaces` and,
   with a filter, reads on to later pages (#226).
@@ -207,6 +211,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   metadata of each document loaded with a snapshot, as they already did `branch`, so the files of a snapshot can be told
   from the current ones in an index. The LlamaIndex reader keeps it out of the text that is embedded or sent to a model.
 - Console: the command palette finds commands whether or not you type their accents, so `anadir` finds "Añadir memoria".
+- CLI: `mirabase sync` no longer deletes the symbolic links in a directory when it goes on with a new branch after the
+  previous one was merged. A merge leaves links out, and that was taken for a deletion on the server.
 - CLI: `mirabase space`, `key`, `team` and `git` now name an unknown subcommand before the usage, as `mirabase branch`
   already did, and `git` does so before it asks for `--space`.
 - `@mirabase/migrate`: the `generic` source reads a `user_id`, `owner`, `session_id` or `conversation_id` that is a number.

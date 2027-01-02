@@ -18,6 +18,23 @@ import (
 // that merges the branch into the main line when something changed. Writes the drain reports as failed, and those that
 // still wait, are left out of the counts. The paths themselves are not listed: a directory of thousands of files would bury the report.
 func syncSummary(st syncer.Stats, res workspace.DrainResult, m *workspace.Meta) []string {
+	lines, changed := syncCounts(st, res)
+	if !changed {
+		return append(lines, fmt.Sprintf("  the branch %s has no new changes from %s", m.Branch, m.Dir))
+	}
+	return append(lines,
+		fmt.Sprintf("  the changes are on branch %s; the main line changes when you merge it:", m.Branch),
+		"    "+mergeCommand(m, "Sync "+filepath.Base(m.Dir)),
+	)
+}
+
+// mergeCommand is the command that merges the branch of m.
+func mergeCommand(m *workspace.Meta, message string) string {
+	return fmt.Sprintf("mirabase branch merge %s --message %s --space %s", pathkey.ShellQuote(m.Branch), pathkey.ShellQuote(message), pathkey.ShellQuote(m.Space))
+}
+
+// syncCounts returns the lines that say what the run did, and whether it changed the branch.
+func syncCounts(st syncer.Stats, res workspace.DrainResult) ([]string, bool) {
 	notThere := map[string]bool{}
 	not := func(op journal.Op) {
 		notThere[op.Path] = true
@@ -53,15 +70,7 @@ func syncSummary(st syncer.Stats, res workspace.DrainResult, m *workspace.Meta) 
 	if len(res.Failed) > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", len(res.Failed)))
 	}
-	lines := append([]string{"  summary: " + strings.Join(parts, ", ")}, leftOut(st.LeftOut)...)
-	if uploaded+deleted == 0 {
-		return append(lines, fmt.Sprintf("  the branch %s has no new changes from %s", m.Branch, m.Dir))
-	}
-	msg := "Sync " + filepath.Base(m.Dir)
-	return append(lines,
-		fmt.Sprintf("  the changes are on branch %s; the main line changes when you merge it:", m.Branch),
-		fmt.Sprintf("    mirabase branch merge %s --message %s --space %s", pathkey.ShellQuote(m.Branch), pathkey.ShellQuote(msg), pathkey.ShellQuote(m.Space)),
-	)
+	return append([]string{"  summary: " + strings.Join(parts, ", ")}, leftOut(st.LeftOut)...), uploaded+deleted > 0
 }
 
 // maxLeftOut limits the paths leftOut names.

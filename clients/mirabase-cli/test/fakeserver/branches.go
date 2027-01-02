@@ -330,7 +330,10 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		if onMain {
 			base = s.blobs[m.latest().sha]
 		}
-		e := map[string]any{"path": n.Path}
+		e := map[string]any{"path": n.Path, "kind": n.Kind}
+		if n.BaseVersion != "" {
+			e["base_version_id"] = n.BaseVersion
+		}
 		switch {
 		case n.Op == "delete" && !onMain:
 			continue
@@ -364,6 +367,10 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.Unmarshal(raw, &in); err != nil || in.Message == "" {
 		fail(w, 422, "invalid_request", "message is required", map[string]any{"field": "message"})
+		return
+	}
+	if utf8.RuneCountInString(in.Message) > 120 || strings.ContainsAny(in.Message, "\r\n") {
+		fail(w, 422, "validation_error", "message is one line of at most 120 characters", map[string]any{"field": "message"})
 		return
 	}
 	if r.Header.Get("Idempotency-Key") == "" {

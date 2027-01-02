@@ -28,6 +28,8 @@ type Meta struct {
 	// the CLI kept it. A name can later belong to another branch.
 	Branch   string `json:"branch"`
 	BranchID string `json:"branch_id,omitempty"`
+	// MergedID is the id of the last branch that sync --merge merged from here.
+	MergedID string `json:"merged_id,omitempty"`
 	APIURL   string `json:"api_url"`
 	// Mode is sync or mount, whichever used the directory last.
 	Mode    string `json:"mode"`
@@ -136,6 +138,19 @@ var ErrBusy = errors.New("workspace is in use by another process")
 
 type lockFile struct{ f *os.File }
 
+// Lock holds the state directory of a workspace until release is called, for a change to it before Open. It returns
+// ErrBusy while another process has the workspace open.
+func Lock(stateDir string) (release func(), err error) {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return nil, err
+	}
+	l, err := acquireLock(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	return l.release, nil
+}
+
 func acquireLock(stateDir string) (*lockFile, error) {
 	f, err := os.OpenFile(filepath.Join(stateDir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -224,6 +239,11 @@ func DropPending(stateDir string) error {
 		return err
 	}
 	defer lock.release()
+	return DropPendingLocked(stateDir)
+}
+
+// DropPendingLocked is DropPending for a caller that holds the state directory with Lock.
+func DropPendingLocked(stateDir string) error {
 	j, pending, err := journal.Open(filepath.Join(stateDir, "journal"))
 	if err != nil {
 		return err

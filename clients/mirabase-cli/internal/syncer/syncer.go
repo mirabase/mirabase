@@ -228,8 +228,50 @@ func (s *Syncer) poke() {
 	}
 }
 
+// StillThere counts the files and links that the manifest in stateDir says were synced with dir, and how many of them
+// dir still has. It changes nothing.
+func StillThere(stateDir, dir string) (synced, there int, err error) {
+	b, err := os.ReadFile(filepath.Join(stateDir, ManifestFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	var m map[string]*entry
+	if json.Unmarshal(b, &m) != nil {
+		// loadManifest reads nothing from it either.
+		return 0, 0, nil
+	}
+	for p, e := range m {
+		if e != nil && e.Sent != nil {
+			e = e.Sent
+		}
+		if e == nil || e.Kind != "file" && e.Kind != "symlink" {
+			continue
+		}
+		synced++
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
+			there++
+		} else if !absent(err) {
+			return 0, 0, err
+		}
+	}
+	return synced, there, nil
+}
+
 // MarkUnsure marks everything the manifest in stateDir says as unsure, for a directory whose branch is gone.
 func MarkUnsure(stateDir string) error {
+	return markUnsure(stateDir, func(*entry) bool { return true })
+}
+
+// MarkLinksUnsure marks the symbolic links in the manifest as unsure, for a directory whose branch is merged. A merge
+// leaves links out, so the next branch does not have them, and that is not a deletion of the ones here.
+func MarkLinksUnsure(stateDir string) error {
+	return markUnsure(stateDir, func(e *entry) bool { return e.Kind == "symlink" })
+}
+
+func markUnsure(stateDir string, which func(*entry) bool) error {
 	p := filepath.Join(stateDir, ManifestFile)
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
@@ -244,11 +286,14 @@ func MarkUnsure(stateDir string) error {
 		return os.Remove(p)
 	}
 	for _, e := range m {
-		if e != nil {
+		if e == nil {
+			continue
+		}
+		if which(e) {
 			e.Unsure = true
-			if e.Sent != nil {
-				e.Sent.Unsure = true
-			}
+		}
+		if e.Sent != nil && which(e.Sent) {
+			e.Sent.Unsure = true
 		}
 	}
 	if b, err = json.Marshal(m); err != nil {
