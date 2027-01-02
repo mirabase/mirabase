@@ -454,6 +454,8 @@ const matchesWrittenSource = `EXISTS (
 // A second edit can break the common suffix (or prefix) around the remaining copy. Look from either
 // end for a single replaced line at the cited position followed by the same unique separator line.
 // Don't infer displacement from the distance between two matches or from the wording of a heading.
+// Both file edges may have moved. The entire side beyond the cited line, including
+// the unique separator and the only surviving copy, must still match on line boundaries.
 const replacedLine = `EXISTS (
   SELECT 1 FROM (
     SELECT ${lineText("substr(prev.body, 1, l.byte_start)")} AS lead,
@@ -476,8 +478,6 @@ const replacedLine = `EXISTS (
     AND (
       (starts_with(before_copy, prefix) AND strpos(edit, chr(10)) > 1
        AND starts_with(ltrim(substr(edit, strpos(edit, chr(10))), chr(10)), marker || chr(10)))
-      -- Both file edges may have moved. The entire side beyond the cited line, including
-      -- the unique separator and the only surviving copy, must still match on line boundaries.
       OR strpos(before_copy || q || after_copy || chr(10), suffix || chr(10)) > 0
     )
     AND cardinality(array_positions(string_to_array(prefix || q || suffix, chr(10)), marker)) = 1
