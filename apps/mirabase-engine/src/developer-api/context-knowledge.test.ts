@@ -123,6 +123,9 @@ describe("knowledge items in the context pack", () => {
   const indented = `Approved:\n\n\t${releaseLine}`
   test.each([
     // Original, surviving text after a progress edit, then the appended copy.
+    ["missing label", "# " + labeled, "# " + otherLabel, "\n\n# Approved:\n\n" + releaseLine, ""],
+    ["same title", "# " + labeled, "## " + labeled, "\n\n# " + labeled, ""],
+    ["same subsection", "# Draft\n## " + labeled, "# New\n## " + labeled, "\n\n# Draft\n## " + labeled, ""],
     ["both", archivedLine + currentLine, archivedLine, currentLine],
     ["different heading", currentLine, archivedLine, currentLine],
     ["partial heading", currentLine, "Not " + currentLine, currentLine],
@@ -130,14 +133,14 @@ describe("knowledge items in the context pack", () => {
     ["renamed above a label", labeled, "\nDate:\n" + releaseLine, "\n\n" + currentLine],
     ["changed section", "Draft.\n" + labeled, otherLabel, "\n\n" + currentLine],
     ["indent only", "Draft.\n" + indented, indented, "\n\n" + currentLine],
-  ])("a repeated quote stays unlocated after a progress edit (%s)", async (_case, original, remaining, added) => {
+  ])("a repeated quote stays unlocated after a progress edit (%s)", async (_case, original, remaining, added, prefix = "Progress.\n") => {
     const at = await open(ON)
     const path = "/decisions/plan.md"
     const entry = await write(at, path, original)
     const client = fileClient(at.app, () => at.admin.token)
-    await client.write(path, "Progress.\n" + remaining)
+    await client.write(path, prefix + remaining)
     await processUntilIdle(at.fixture.engine)
-    const copy = await client.write(path, "Progress.\n" + remaining + added)
+    const copy = await client.write(path, prefix + remaining + added)
     while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     const { rows } = await at.fixture.admin.query(
       "SELECT version_id, state, span_method, byte_start, byte_end FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
@@ -182,6 +185,8 @@ describe("knowledge items in the context pack", () => {
     ["Archived plan", "last with revised title published before adding a copy"],
     ["Approved plan", "first with revised title published before adding a copy"],
     ["Archived plan", "first with revised title published before adding a copy"],
+    ["Approved plan", "first with renamed section before adding a copy"],
+    ["Archived plan", "first with renamed section before adding a copy"],
     ["Approved plan", "last with preface after adding a copy"], ["Archived plan", "last with preface after adding a copy"],
     ["Approved plan", "first with progress before adding a copy"], ["Archived plan", "first with progress before adding a copy"],
     ["Approved plan", "last with progress and preface before adding a copy"],
@@ -221,6 +226,7 @@ describe("knowledge items in the context pack", () => {
     const addCopy = order.endsWith("adding a copy")
     const wrap = addCopy && order.includes("preface")
     const progress = order.includes("with progress") ? "Progress 🛰️.\n\n" : ""
+    const renamed = order.includes("renamed section")
     const retitle = order.includes("revised title")
     const intro = retitle ? "Release v2 🪐\n\n" : (wrap ? "前言 🪐.\n\n" : "") + progress
     const shorten = order.includes("after shortening")
@@ -245,7 +251,7 @@ describe("knowledge items in the context pack", () => {
     const compact = order === "first before shortening" || padded
     const original = compact ? plan(old, old, 130) + "\n\nNotes."
       : retitle ? `Release v1\n\n# Approved plan ✅\n\n${old}`
-      : wrap ? `# Approved plan ✅\n\n${old}`
+      : wrap || renamed ? `# Approved plan ✅\n\n${old}`
       : addCopy ? plan("Ship March 7.", old, shorter) : plan(old, old)
     const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf(citeArchive ? "# Archived" : "# Approved"))))
     const review = order.endsWith(" review")
@@ -281,8 +287,9 @@ describe("knowledge items in the context pack", () => {
         )
         expect(prior.rows).toEqual([{ moved: true, span_method: "first_match" }])
       }
-      if (order.includes("title published")) {
-        await client.write(path, original.replace("Release v1", "Release v2 🪐"))
+      if (renamed || order.includes("title published")) {
+        const previous = renamed ? original.replace("# Approved plan ✅", "# Archived plan 📝") : original.replace("Release v1", "Release v2 🪐")
+        await client.write(path, previous)
         await publish()
         expect(extractions).toBe(1)
       }
@@ -316,7 +323,7 @@ describe("knowledge items in the context pack", () => {
     const restore = order.endsWith("restore")
     const trim = order.endsWith("trimming to one section")
     const moveArchive = order.endsWith("moving the archive")
-    const checkPending = retitle || trim || moveArchive || appended || simultaneous || repeated || bothSides || reflow || compact
+    const checkPending = retitle || renamed || trim || moveArchive || appended || simultaneous || repeated || bothSides || reflow || compact
     const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []

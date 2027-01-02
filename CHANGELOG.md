@@ -111,6 +111,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   moved it, its unique introduction can distinguish it from a new copy at the end. This also
   works if the title was saved first and the next edit added the copy either below that title
   or after the original section, leaving that section and its own heading intact.
+  If the heading itself changed, a citation can follow the complete original section when
+  it and the renamed copy occupy opposite ends of the file and the quote occurs only twice.
   Rerunning extraction with a new prompt preserves the verified position of an unchanged fact and quote
   when any new extraction window still contains it.
   A second upload that reuses the facts also keeps their verified positions on its own version.

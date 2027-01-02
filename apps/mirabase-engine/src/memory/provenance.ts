@@ -488,6 +488,13 @@ const copiesOutsideRange = `EXISTS (
     OR (l.pos >= suffix_start AND same_suffix)
 )`
 
+// Only use plain, single-spaced heading text for this comparison. Heading levels,
+// indentation and Unicode composition alone cannot distinguish two sections.
+function plainHeading(content: string): string {
+  return `normalize(substring(rtrim(split_part(${content}, chr(10), 1), chr(13))
+                         FROM '^ {0,3}#{1,6} ([^#[:space:]]+(?: [^#[:space:]]+)*)$'))`
+}
+
 // A first match can outlive its original version. Before following it past a new duplicate,
 // check the written version too. A previously ambiguous quote can become unique merely by
 // losing the cited copy. Require one document with one hit and its whole introduction.
@@ -497,18 +504,11 @@ const copiesOutsideRange = `EXISTS (
 // insert it below the title. In either case the whole previous section must survive
 // and its unique lead-in must identify the same occurrence as the unchanged edge.
 // Require a separate heading so a label like "Date:" cannot stand in for a renamed section.
-const matchesWrittenSource = `EXISTS (
-  SELECT 1 FROM (
-    SELECT convert_to(o.content, 'UTF8') AS body, substr(o.content, strpos(o.content, chr(10))) AS after_title,
-           count(*) OVER () AS documents_found
-      FROM documents o JOIN versions v ON v.id = o.version_id
-     WHERE v.id = l.written_version_id AND v.entry_id = $2
-  ) original
-  CROSS JOIN LATERAL (SELECT NULLIF(position(l.quote IN original.body), 0) AS hit OFFSET 0) at_quote
-  WHERE original.documents_found = 1 AND hit > 1
-    AND position(l.quote IN substr(original.body, hit + 1)) = 0
-    AND convert_from(substr(original.body, 1, hit - 1), 'UTF8') ~ '[^[:space:]]'
-    AND ((l.byte_start >= hit - 1
+// If the heading itself changed, look for the two complete editions at opposite edges.
+// The original must still include every line (including any label) and there must be
+// exactly two hits. The written edition identifies the citation regardless of their order.
+const writtenSource = `(
+  SELECT ((l.byte_start >= hit - 1
           AND (l.byte_start = hit - 1 OR substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 1, 1) = convert_to(chr(10), 'UTF8'))
           AND substr(original.body, 1, hit - 1) = substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 2, hit - 1))
       OR (hit - 1 + l.width = octet_length(original.body) AND l.byte_end = octet_length(d.content)
@@ -520,7 +520,33 @@ const matchesWrittenSource = `EXISTS (
                    = convert_to(left(d.content, strpos(d.content, chr(10))), 'UTF8')
              AND substr(doc.body, octet_length(doc.body) - octet_length(original.after_title) + 1)
                    = convert_to(original.after_title, 'UTF8')
-            THEN octet_length(doc.body) - l.width END))
+            THEN octet_length(doc.body) - l.width END)) AS follows,
+         CASE WHEN hit - 1 + l.width = octet_length(original.body) AND l.byte_end = octet_length(d.content)
+               AND ${plainHeading("original.content")} <> ${plainHeading("d.content")}
+               AND original.after_title !~ (chr(10) || ' {0,3}#{1,6}([[:space:]]|$)')
+               AND octet_length(doc.body) > octet_length(original.body) + octet_length(d.content)
+               AND original.after_title = substr(d.content, strpos(d.content, chr(10)))
+               AND l.pos + hits.next_hit = octet_length(doc.body) - l.width
+              THEN CASE
+                WHEN starts_with(doc.content, d.content || chr(10))
+                 AND right(doc.content, length(original.content) + 1) = chr(10) || original.content
+                THEN octet_length(doc.body) - l.width
+                WHEN starts_with(doc.content, original.content || chr(10))
+                 AND right(doc.content, length(d.content) + 1) = chr(10) || d.content
+                THEN hit - 1 END
+         END AS restored_at
+  FROM (
+    SELECT o.content, convert_to(o.content, 'UTF8') AS body, substr(o.content, strpos(o.content, chr(10))) AS after_title,
+           count(*) OVER () AS documents_found
+      FROM documents o JOIN versions v ON v.id = o.version_id
+     WHERE l.first_match AND hits.repeated AND l.version_id <> l.written_version_id
+       AND v.id = l.written_version_id AND v.entry_id = $2
+  ) original
+  CROSS JOIN LATERAL (SELECT NULLIF(position(l.quote IN original.body), 0) AS hit OFFSET 0) at_quote
+  WHERE original.documents_found = 1 AND hit > 1
+    AND position(l.quote IN substr(original.body, hit + 1)) = 0
+    AND convert_from(substr(original.body, 1, hit - 1), 'UTF8') ~ '[^[:space:]]'
+  OFFSET 0
 )`
 
 // A second edit can break the common suffix (or prefix) around the remaining copy. Look from either
@@ -683,7 +709,7 @@ export async function reanchorEntryProvenance(
   await db.query(
     `${PROVENANCE_ANCHOR_MARK}
      WITH doc AS MATERIALIZED (
-       SELECT convert_to(d.content, 'UTF8') AS body, ${documentHashSql("d")} AS document_hash
+       SELECT d.content, convert_to(d.content, 'UTF8') AS body, ${documentHashSql("d")} AS document_hash
          FROM documents d WHERE version_id = $3 ORDER BY created_at DESC LIMIT 1
      ), quoted AS (
        SELECT p.memory_id, p.quote_hash, min(COALESCE(s.item->>'quote', '')) AS quote
@@ -713,6 +739,7 @@ export async function reanchorEntryProvenance(
        SELECT l.memory_id, l.quote_hash, l.pos, l.width, hits.repeated,
               CASE WHEN prev.body IS NULL THEN
                      CASE WHEN l.anchored AND l.state = 'stale' THEN 'displaced' END
+                   WHEN prev.restored_at IS NOT NULL THEN 'passage'
                    -- Check for the other copy first. At a file edge the suffix or prefix can be just the quote.
                    WHEN edges.other_copy AND (l.pos IS NULL OR ${outsideCitedRange("hits.repeated", "local_hit.pos")})
                      THEN 'displaced'
@@ -735,16 +762,18 @@ export async function reanchorEntryProvenance(
                     AND position(doc.body IN substr(prev.body, restored.pad + 2)) = 0 THEN 'contained'
                    WHEN l.state = 'stale' THEN 'displaced' END AS anchor,
               l.byte_start, octet_length(doc.body) - prev.tail AS shifted, l.byte_start - restored.pad AS unwrapped,
-              l.byte_start + wrapped.pad AS enclosed, local_hit.pos AS retained
+              l.byte_start + wrapped.pad AS enclosed, coalesce(prev.restored_at, local_hit.pos) AS retained
          FROM located l LEFT JOIN doc ON TRUE
          -- A second hit can overlap the first. The byte offset is zero-based.
          CROSS JOIN LATERAL (
-           SELECT position(l.quote IN substr(doc.body, l.pos + 2)) > 0 AS repeated
+           SELECT next_hit, next_hit > 0 AS repeated
+             FROM (SELECT position(l.quote IN substr(doc.body, l.pos + 2)) AS next_hit OFFSET 0) second_hit
            OFFSET 0
          ) hits
          LEFT JOIN LATERAL (
-           SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail
+           SELECT convert_to(d.content, 'UTF8') AS body, octet_length(d.content) - l.byte_start AS tail, history.restored_at
              FROM documents d
+             LEFT JOIN LATERAL ${writtenSource} history ON TRUE
             WHERE d.version_id = l.version_id
               -- A short file has no extraction windows. Its first match is conclusive only
               -- if the quote occurred exactly once in the previous version. Look one byte
@@ -753,7 +782,7 @@ export async function reanchorEntryProvenance(
                    AND hits.repeated
                    AND position(l.quote IN convert_to(d.content, 'UTF8')) = l.byte_start + 1
                    AND position(l.quote IN substr(convert_to(d.content, 'UTF8'), l.byte_start + 2)) = 0
-                   AND (l.version_id = l.written_version_id OR ${matchesWrittenSource})))
+                   AND (l.version_id = l.written_version_id OR history.follows OR history.restored_at IS NOT NULL)))
               AND ${documentHashSql("d")} = l.document_hash
               AND l.byte_end = l.byte_start + l.width
               AND substr(convert_to(d.content, 'UTF8'), l.byte_start + 1, l.width) = l.quote
