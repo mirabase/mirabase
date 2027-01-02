@@ -219,6 +219,43 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- When an edit replaces a cited decision, another copy of the same sentence can keep the old decision in recall.
+  Current recall now omits it while extraction is pending if the original window and unchanged text show that
+  all remaining copies came from elsewhere in the file. For small text edits in the fresh buffer, memory
+  lists can rule out those copies before indexing finishes, even when the text between two copies changes
+  or a progress note follows the surviving copy. Adding a preface and footer while rescheduling also works
+  when the block containing the other copy and a unique separating line stays intact.
+  The check ignores the same surrounding whitespace as
+  the text parser. It tracks citations across quick reverts, additions
+  at both ends of the file and edits that remove both copies or bring them into one extraction window.
+  When an approved date changes and the text between sections shrinks, several archived copies
+  of the old date no longer keep the approval current if the unchanged edges account for every copy.
+  A unique line introducing the quote can keep a valid approval in place when only that section remains.
+  If a preface and footer are added during a date change, the check also handles multiple copies
+  inside one unchanged block when the text separating it from the approval is unique.
+  If the old file appears exactly once between a new preface and footer, citations follow it even
+  when the footer repeats the last sentence.
+  It can also follow a sentence that appeared only once in a short file before an edit added a second copy,
+  even if someone added a progress note in between. If the sentence ended the file and a title edit
+  moved it, its unique introduction can distinguish it from a new copy at the end. This also
+  works if the title was saved first and the next edit added the copy either below that title
+  or after the original section, leaving that section and its own heading intact.
+  If the heading itself changed, a citation can follow the complete original section when
+  it and the renamed copy occupy opposite ends of the file and the quote occurs only twice.
+  For a short decision under a heading, the original section may return without its one-line
+  label. If a later edit replaces just its decision line and leaves the labeled copy intact under
+  a different heading, the copy no longer keeps the old decision current. Restoring the original
+  file before extraction runs can bring the decision back.
+  Rerunning extraction with a new prompt preserves the verified position of an unchanged fact and quote
+  when any new extraction window still contains it.
+  A second upload that reuses the facts also keeps their verified positions on its own version.
+  The position survives adding a footer while editing another copy, then restoring that copy,
+  when the cited sentence keeps its unique introduction.
+  Changing the approved date in the copy can then hide the old decision from recall even if an archive repeats it (#713).
+  If several matches remain and none can be singled out, evidence keeps the quote and version without
+  showing the text around the first match. A quick revert also rechecks which quotes are unique.
+  Confirming a candidate also keeps its original citation, even if the reviewer responds after the edit.
+  Restoring the source file from the trash keeps the citation on the same copy of the sentence (#640).
 
 ### Security
 

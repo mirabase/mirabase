@@ -9,6 +9,7 @@ import {
   distillWindowRuns,
   mergeWindowBatches,
   planDistillWindows,
+  windowQuoteAnchors,
 } from "./entry-distill-windows.js"
 import type { EntryDistillationInput } from "./entry-distillation.js"
 
@@ -152,6 +153,18 @@ describe("mergeWindowBatches", () => {
     expect(merged.facts[0]?.sources?.map((source) => source.quote)).toEqual(["q1", "q3"])
     expect(merged.relations).toEqual([
       { subjectFactId: "w0:a", predicate: "引出", objectFactId: "w1:c", sources: [{ rawEventId: "ent", quote: "q3" }] },
+    ])
+  })
+
+  test("two decisions can quote the same words in different windows, including a merged source", () => {
+    const first = { facts: [fact("a", "Archive", "Ship."), fact("b", "Approved", "Go.")], relations: [] }
+    const second = { facts: [fact("c", "Approved", "Ship.")], relations: [] }
+    const runs = [{ span: { start: 0, end: 9 } }, { span: { start: 10, end: 15 } }]
+    const batches = [first, second]
+    expect(windowQuoteAnchors("Ship. Go. Ship.", runs, batches, mergeWindowBatches(batches))).toEqual([
+      { factId: "a", quote: "Ship.", start: 0, end: 9 },
+      { factId: "b", quote: "Go.", start: 0, end: 9 },
+      { factId: "b", quote: "Ship.", start: 10, end: 15 },
     ])
   })
 

@@ -9,7 +9,7 @@ import { ingestFacts } from "../memory/facts.js"
 import { entriesReadableBy } from "../memory/directive-reach.js"
 import {
   clearSuspendedStatus, confirmProvenance, recordMemoryRelations, readEntryMemorySupport, reanchorEntryProvenance, retireProvenance, trashEntryProvenance,
-  FORGOTTEN_RELATION, forgottenByOf, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor,
+  FORGOTTEN_RELATION, forgottenByOf, narrowReanchoredWindows, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor,
 } from "../memory/provenance.js"
 import type { SpaceExtractionSettings } from "../memory-model/extraction-settings.js"
 import { CANDIDATE_REVIEW_STATE, distilledFactId, entryIdOfDistilledFact } from "../memory-model/distilled-facts.js"
@@ -643,7 +643,9 @@ export async function reconcileEntryMemoriesOnPublish(
   const before = await readEntryMemorySupport(engine.db, engine.tenant, input.entryId)
   if (ledger === undefined && before.length === 0) return
   const unchanged = ledger !== undefined && await versionContentHash(engine, input.versionId) === ledger.content_hash
-  await reanchorEntryProvenance(engine.db, engine.tenant, { entryId: input.entryId, versionId: input.versionId, unchanged })
+  await reanchorEntryProvenance(engine.db, engine.tenant, {
+    entryId: input.entryId, versionId: input.versionId, unchangedFrom: unchanged ? ledger.version_id : undefined,
+  })
   const suspended = before.filter((memory) => memory.memoryStatus !== null)
   if (suspended.length > 0) {
     const ids = suspended.map((memory) => memory.memoryId)
@@ -674,7 +676,8 @@ export async function reconcileEntryMemoriesOnPublish(
         ...(claim === undefined ? {} : { predicate: claim.predicate, polarity: claim.polarity, modality: claim.modality, explicitness: claim.explicitness }),
       }
     })
-    if (revived.length > 0) await ingestFacts(engine, revived)
+    // Publication already handled the citations. Restoring the same facts supplies no new extraction window.
+    if (revived.length > 0) await ingestFacts(engine, revived, { provenance: "keep-windows" })
     await clearSuspendedStatus(engine.db, engine.tenant, ids)
     const partition = input.relinkCell === true ? attributePartition((await engine.db.query<{ readonly collection_id: string | null; readonly memory_scope: string | null }>(
       "SELECT collection_id, memory_scope FROM entries WHERE tenant = $1 AND id = $2",
@@ -1089,6 +1092,8 @@ export async function writeEntryDistillation(
     readonly keepWithdrawn?: boolean
     /** Windows the quotes of this batch were taken from (`ProvenanceAnchor`); see `syncFactProvenance`. */
     readonly anchors?: readonly ProvenanceAnchor[]
+    /** A reused batch has no new extraction windows constraining this entry's own verified positions. */
+    readonly reused?: boolean
     /**
      * Keep the history of an edit (developer API): a fact the new version restates with another value replaces the old
      * one, which is closed as `superseded:edit:<new id>` with an `updates` relation (`editReplacements`), instead of
@@ -1123,6 +1128,16 @@ export async function writeEntryDistillation(
   const batch = input.keepEditHistory === true
     ? await withFreshIdentitiesForRewrites(engine, input.entryId, input.versionId, known.rows[0]?.fact_ids ?? [], carried.batch, carried.restated)
     : carried.batch
+  // Both identity passes rename facts in place in the batch order. Move the windows with those facts
+  // before filtering. An anchor from a fact dropped during grounding has no corresponding input here.
+  const anchors: ProvenanceAnchor[] = []
+  if (input.anchors?.length) {
+    const ids = new Map(input.batch.facts.map((fact, index) => [fact.id, batch.facts[index]?.id]))
+    for (const anchor of input.anchors) {
+      const factId = ids.get(anchor.factId)
+      if (factId !== undefined) anchors.push({ ...anchor, factId })
+    }
+  }
   const live = batch.facts.filter((fact) => fact.status !== "deleted")
   const unsuppressed = entry === undefined ? live : await withoutSuppressedFacts(engine, { id: input.entryId, ...entry }, live)
   const forgotten = input.keepWithdrawn === true && entry !== undefined
@@ -1156,11 +1171,23 @@ export async function writeEntryDistillation(
   const superseded = retired.filter((fact) => replacements.has(fact.id))
     .map((fact) => ({ ...fact, reviewState: `${SUPERSEDED_STATE_PREFIX}${EDIT_SUPERSEDE_SUFFIX}${replacements.get(fact.id) ?? ""}` }))
   const plainRetired = retired.filter((fact) => !replacements.has(fact.id))
+  let windows: readonly ProvenanceAnchor[] = anchors
+  // A prompt change can run extraction again on the same file version. The previous
+  // window still identifies the cited copy when the fact and its source match.
+  if (input.keepEditHistory === true && previousIds.length > 0) {
+    const retained = await narrowReanchoredWindows(
+      engine.db, engine.tenant, input.entryId, input.versionId, input.reused ? [] : anchors,
+      facts.filter((fact) => previousIds.includes(fact.id)),
+    )
+    // The first window for a fact and quote wins. On overwrite prefer this entry's own verified
+    // occurrence, then fill in missing positions from the identical document.
+    windows = input.reused ? [...retained, ...anchors] : retained
+  }
   // One statement group in one transaction: the facts this run yields are written (their provenance rows `live` at this
   // version) and the ones it no longer yields are retired. Until this commit the previous facts were in effect.
   if (facts.length + plainRetired.length > 0) await ingestFacts(engine, [...facts, ...plainRetired], {
     retireReason: "redistilled",
-    ...(input.anchors === undefined || input.anchors.length === 0 ? {} : { anchors: input.anchors }),
+    ...(windows.length === 0 ? {} : { anchors: windows }),
   })
   if (input.customFields === "replace") await replaceFactCustomFields(engine, facts)
   if (superseded.length > 0) {
@@ -1225,9 +1252,13 @@ export async function reusableDistillation(
   engine: Engine,
   entryId: string,
   contentHash: string,
-): Promise<{ readonly donorEntryId: string; readonly batch: DurableExtractionBatch } | undefined> {
-  const donor = (await engine.db.query<{ readonly entry_id: string; readonly fact_ids: readonly string[] }>(
-    `SELECT d.entry_id, d.fact_ids
+): Promise<{
+  readonly donorEntryId: string
+  readonly batch: DurableExtractionBatch
+  readonly anchors: readonly Omit<ProvenanceAnchor, "entryId" | "versionId">[]
+} | undefined> {
+  const donor = (await engine.db.query<{ readonly entry_id: string; readonly version_id: string; readonly fact_ids: readonly string[] }>(
+    `SELECT d.entry_id, d.version_id, d.fact_ids
        FROM entries me
        JOIN entry_distillations d ON d.tenant = me.tenant AND d.entry_id <> me.id AND d.content_hash = $3 AND d.resumed_at IS NULL
        JOIN entries e ON e.tenant = d.tenant AND e.id = d.entry_id AND e.current_version_id = d.version_id
@@ -1262,11 +1293,13 @@ export async function reusableDistillation(
   // Every fact of the ledger must still be in effect (or a candidate): a withdrawn one would be lost for the copy.
   if (rows.rows.length !== new Set(donor.fact_ids).size) return undefined
   const prefix = distilledFactId(donor.entry_id, "")
-  const facts = rows.rows.flatMap((row): MemoryFactInput[] => {
-    if (!row.id.startsWith(prefix)) return []
+  const originals = rows.rows.filter((row) => row.id.startsWith(prefix))
+  if (originals.length === 0) return undefined
+  const copyId = (id: string) => distilledFactId(entryId, id.slice(prefix.length))
+  const facts = originals.map((row): MemoryFactInput => {
     const status = (row.status === "deleted" ? "active" : row.status) as NonNullable<MemoryFactInput["status"]>
-    return [{
-      id: distilledFactId(entryId, row.id.slice(prefix.length)),
+    return {
+      id: copyId(row.id),
       kind: row.kind,
       statement: row.statement,
       status,
@@ -1275,7 +1308,14 @@ export async function reusableDistillation(
         ...source,
         ...(source.rawEventId === donor.entry_id ? { rawEventId: entryId } : {}),
       })),
-    }]
+    }
   })
-  return facts.length === 0 ? undefined : { donorEntryId: donor.entry_id, batch: { facts, relations: [] } }
+  // Check the original fact, version, document hash and quote bytes before rebinding the
+  // occurrence. Only the copy's fact id and the range in the identical text travel with it.
+  const verified = await narrowReanchoredWindows(
+    engine.db, engine.tenant, donor.entry_id, donor.version_id, [],
+    originals.map(({ id, kind, statement, sources }) => ({ id, kind, statement, sources: Array.isArray(sources) ? sources : [] })),
+  )
+  const anchors = verified.map(({ factId, quote, start, end }) => ({ factId: copyId(factId), quote, start, end }))
+  return { donorEntryId: donor.entry_id, batch: { facts, relations: [] }, anchors }
 }

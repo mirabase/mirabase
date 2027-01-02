@@ -27,7 +27,7 @@ import { entryVisibility } from "../entries/entry-store.js"
 import { authContentNarrowed } from "../access/space-access.js"
 import { TENANT_ADMIN_ROLE } from "./api-key-service.js"
 import { scopeEngine } from "../access/tenant-scope.js"
-import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, withdrawnAtUserRequestSql } from "../memory/provenance.js"
+import { displacedQuoteSql, forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, withdrawnAtUserRequestSql } from "../memory/provenance.js"
 import { trashedAtSql } from "../paths/as-of.js"
 import { versionAtSql } from "../entries/as-of.js"
 import { asOfNotSupported, assertWithinMemoryHistory, type AsOf } from "./as-of/index.js"
@@ -416,6 +416,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     `(f.id = ANY(ledger.fact_ids) AND ${liveFactSql("f")}
       OR f.review_state = 'rejected'
       OR f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' OR f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%')`,
+    ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${displacedQuoteSql("f", "e")}`]),
     // A request to forget covers facts on record that are not in effect too (a candidate, a fact corrected or rejected
     // before the request, the older wording a covered fact replaced): `directive-retirement.ts` marks their rows, and no
     // read returns them, now or at any moment, until the request is undone. A fact in effect is never `deleted`.
