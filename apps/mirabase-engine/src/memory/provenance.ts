@@ -423,10 +423,10 @@ const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF
 // intervening newline. Try the last nonblank line and its paragraph (a label
 // like "Date:" may repeat). Require the lead-in itself, without the quote, to be
 // unique in each version. Prefix both files with LF to include their first line.
-const retainedPassage = `(
+const retainedPassageFrom = (body: string, start: string): string => `(
   SELECT hit + octet_length(preamble) - 2
     FROM (
-      SELECT convert_from(substr(prev.body, 1, l.byte_start), 'UTF8') AS lead,
+      SELECT convert_from(substr(${body}, 1, ${start}), 'UTF8') AS lead,
              convert_to(chr(10), 'UTF8') AS lf
       OFFSET 0
     ) parts
@@ -439,16 +439,18 @@ const retainedPassage = `(
       OFFSET 0
     ) block_text
     CROSS JOIN LATERAL (
-      SELECT position(marker IN lf || doc.body) AS hit, position(marker IN lf || prev.body) AS old_hit
+      SELECT position(marker IN lf || doc.body) AS hit, position(marker IN lf || ${body}) AS old_hit
       OFFSET 0
     ) positions
-   WHERE btrim(intro) <> '' AND hit > 0 AND old_hit > 0
-     AND old_hit + octet_length(preamble) - 2 = l.byte_start
-     AND position(marker IN substr(lf || prev.body, old_hit + 1)) = 0
+   WHERE intro ~ '[^[:space:]]' AND hit > 0 AND old_hit > 0
+     AND old_hit + octet_length(preamble) - 2 = ${start}
+     AND position(marker IN substr(lf || ${body}, old_hit + 1)) = 0
      AND position(marker IN substr(lf || doc.body, hit + 1)) = 0
      AND substr(lf || doc.body, hit, octet_length(preamble) + l.width) = preamble || l.quote
    LIMIT 1
 )`
+
+const retainedPassage = retainedPassageFrom("prev.body", "l.byte_start")
 
 // Look for hits outside the unchanged edges. First compare up to the cited range.
 // If neither edge still contains the citation, a second edit in the gap can shorten
@@ -488,20 +490,29 @@ const copiesOutsideRange = `EXISTS (
 
 // A first match can outlive its original version. Before following it past a new duplicate,
 // check the written version too. A previously ambiguous quote can become unique merely by
-// losing the cited copy. Require one document with one hit and all the text that introduced
-// it on a line boundary before the prior hit. A matching newline after the quote proves nothing.
+// losing the cited copy. Require one document with one hit and its whole introduction.
+// If a title edit came first and a duplicate was appended later, compare the written
+// document directly to the new one too. Only the first line may have changed.
+// Both earlier files must end at the quote, the prior file must be an exact prefix,
+// and the unique lead-in must select that same hit.
 const matchesWrittenSource = `EXISTS (
   SELECT 1 FROM (
-    SELECT convert_to(o.content, 'UTF8') AS body, count(*) OVER () AS documents_found
+    SELECT convert_to(o.content, 'UTF8') AS body, substr(o.content, strpos(o.content, chr(10))) AS after_title,
+           count(*) OVER () AS documents_found
       FROM documents o JOIN versions v ON v.id = o.version_id
      WHERE v.id = l.written_version_id AND v.entry_id = $2
   ) original
   CROSS JOIN LATERAL (SELECT NULLIF(position(l.quote IN original.body), 0) AS hit OFFSET 0) at_quote
-  WHERE original.documents_found = 1 AND hit > 1 AND l.byte_start >= hit - 1
+  WHERE original.documents_found = 1 AND hit > 1
     AND position(l.quote IN substr(original.body, hit + 1)) = 0
     AND convert_from(substr(original.body, 1, hit - 1), 'UTF8') ~ '[^[:space:]]'
-    AND (l.byte_start = hit - 1 OR substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 1, 1) = convert_to(chr(10), 'UTF8'))
-    AND substr(original.body, 1, hit - 1) = substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 2, hit - 1)
+    AND ((l.byte_start >= hit - 1
+          AND (l.byte_start = hit - 1 OR substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 1, 1) = convert_to(chr(10), 'UTF8'))
+          AND substr(original.body, 1, hit - 1) = substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 2, hit - 1))
+      OR (hit - 1 + l.width = octet_length(original.body) AND l.byte_end = octet_length(d.content)
+          AND original.after_title = substr(d.content, strpos(d.content, chr(10)))
+          AND substr(doc.body, 1, l.byte_end) = convert_to(d.content, 'UTF8')
+          AND ${retainedPassageFrom("original.body", "at_quote.hit - 1")} = l.byte_start))
 )`
 
 // A second edit can break the common suffix (or prefix) around the remaining copy. Look from either

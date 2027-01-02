@@ -115,19 +115,28 @@ async function decisionReader(at: Opened) {
 }
 
 describe("knowledge items in the context pack", () => {
-  test.each(["both", "different heading", "partial heading"])("a repeated quote stays unlocated after a progress edit (%s)", async (source) => {
+  const releaseLine = "Releases ship on 2026-10-03"
+  const currentLine = `Approved:\n${releaseLine}\n`
+  const archivedLine = `Archived:\n${releaseLine}\n`
+  const labeled = `Approved:\n\nDate:\n${releaseLine}`
+  const otherLabel = `Archived:\n\nDate:\n${releaseLine}`
+  const indented = `Approved:\n\n\t${releaseLine}`
+  test.each([
+    // Original, surviving text after a progress edit, then the appended copy.
+    ["both", archivedLine + currentLine, archivedLine, currentLine],
+    ["different heading", currentLine, archivedLine, currentLine],
+    ["partial heading", currentLine, "Not " + currentLine, currentLine],
+    ["shared label", "Draft.\n" + labeled, labeled, "\n\n" + otherLabel],
+    ["changed section", "Draft.\n" + labeled, otherLabel, "\n\n" + currentLine],
+    ["indent only", "Draft.\n" + indented, indented, "\n\n" + currentLine],
+  ])("a repeated quote stays unlocated after a progress edit (%s)", async (_case, original, remaining, added) => {
     const at = await open(ON)
     const path = "/decisions/plan.md"
-    const quote = "Releases ship on 2026-10-03"
-    const approved = `Approved:\n${quote}\n`
-    const archived = `Archived:\n${quote}\n`
-    const original = source === "both" ? archived + approved : approved
-    const remaining = source === "partial heading" ? "Not " + approved : archived
     const entry = await write(at, path, original)
     const client = fileClient(at.app, () => at.admin.token)
     await client.write(path, "Progress.\n" + remaining)
     await processUntilIdle(at.fixture.engine)
-    const copy = await client.write(path, "Progress.\n" + remaining + approved)
+    const copy = await client.write(path, "Progress.\n" + remaining + added)
     while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     const { rows } = await at.fixture.admin.query(
       "SELECT version_id, state, span_method, byte_start, byte_end FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
@@ -168,6 +177,8 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "last after adding a copy"], ["Archived plan", "last after adding a copy"],
     ["Approved plan", "last with revised title before adding a copy"],
     ["Archived plan", "last with revised title before adding a copy"],
+    ["Approved plan", "last with revised title published before adding a copy"],
+    ["Archived plan", "last with revised title published before adding a copy"],
     ["Approved plan", "last with preface after adding a copy"], ["Archived plan", "last with preface after adding a copy"],
     ["Approved plan", "first with progress before adding a copy"], ["Archived plan", "first with progress before adding a copy"],
     ["Approved plan", "last with progress and preface before adding a copy"],
@@ -266,6 +277,11 @@ describe("knowledge items in the context pack", () => {
           "SELECT version_id <> written_version_id AS moved, span_method FROM memory_provenance WHERE entry_id = $1 AND memory_kind = 'fact'", [entry],
         )
         expect(prior.rows).toEqual([{ moved: true, span_method: "first_match" }])
+      }
+      if (order.includes("title published")) {
+        await client.write(path, original.replace("Release v1", "Release v2 🪐"))
+        await publish()
+        expect(extractions).toBe(1)
       }
       const text = intro + plan(old, old, shorter)
       const shortened = await client.write(path, text)
