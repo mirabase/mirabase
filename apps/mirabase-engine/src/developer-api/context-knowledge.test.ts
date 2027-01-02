@@ -127,6 +127,7 @@ describe("knowledge items in the context pack", () => {
     ["different heading", currentLine, archivedLine, currentLine],
     ["partial heading", currentLine, "Not " + currentLine, currentLine],
     ["shared label", "Draft.\n" + labeled, labeled, "\n\n" + otherLabel],
+    ["renamed above a label", labeled, "\nDate:\n" + releaseLine, "\n\n" + currentLine],
     ["changed section", "Draft.\n" + labeled, otherLabel, "\n\n" + currentLine],
     ["indent only", "Draft.\n" + indented, indented, "\n\n" + currentLine],
   ])("a repeated quote stays unlocated after a progress edit (%s)", async (_case, original, remaining, added) => {
@@ -179,6 +180,8 @@ describe("knowledge items in the context pack", () => {
     ["Archived plan", "last with revised title before adding a copy"],
     ["Approved plan", "last with revised title published before adding a copy"],
     ["Archived plan", "last with revised title published before adding a copy"],
+    ["Approved plan", "first with revised title published before adding a copy"],
+    ["Archived plan", "first with revised title published before adding a copy"],
     ["Approved plan", "last with preface after adding a copy"], ["Archived plan", "last with preface after adding a copy"],
     ["Approved plan", "first with progress before adding a copy"], ["Archived plan", "first with progress before adding a copy"],
     ["Approved plan", "last with progress and preface before adding a copy"],

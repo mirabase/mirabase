@@ -491,10 +491,12 @@ const copiesOutsideRange = `EXISTS (
 // A first match can outlive its original version. Before following it past a new duplicate,
 // check the written version too. A previously ambiguous quote can become unique merely by
 // losing the cited copy. Require one document with one hit and its whole introduction.
-// If a title edit came first and a duplicate was appended later, compare the written
+// If a title edit came first and a duplicate was added later, compare the written
 // document directly to the new one too. Only the first line may have changed.
-// Both earlier files must end at the quote, the prior file must be an exact prefix,
-// and the unique lead-in must select that same hit.
+// Both earlier files must end at the quote. A later edit may append the copy or
+// insert it below the title. In either case the whole previous section must survive
+// and its unique lead-in must identify the same occurrence as the unchanged edge.
+// Require a separate heading so a label like "Date:" cannot stand in for a renamed section.
 const matchesWrittenSource = `EXISTS (
   SELECT 1 FROM (
     SELECT convert_to(o.content, 'UTF8') AS body, substr(o.content, strpos(o.content, chr(10))) AS after_title,
@@ -511,8 +513,14 @@ const matchesWrittenSource = `EXISTS (
           AND substr(original.body, 1, hit - 1) = substr(convert_to(d.content, 'UTF8'), l.byte_start - hit + 2, hit - 1))
       OR (hit - 1 + l.width = octet_length(original.body) AND l.byte_end = octet_length(d.content)
           AND original.after_title = substr(d.content, strpos(d.content, chr(10)))
-          AND substr(doc.body, 1, l.byte_end) = convert_to(d.content, 'UTF8')
-          AND ${retainedPassageFrom("original.body", "at_quote.hit - 1")} = l.byte_start))
+          AND ltrim(original.after_title, chr(10)) ~ '^ {0,3}#{1,6}[[:blank:]]+[^[:space:]]'
+          AND ${retainedPassageFrom("original.body", "at_quote.hit - 1")} = CASE
+            WHEN substr(doc.body, 1, l.byte_end) = convert_to(d.content, 'UTF8') THEN l.byte_start
+            WHEN substr(doc.body, 1, position(convert_to(chr(10), 'UTF8') IN doc.body))
+                   = convert_to(left(d.content, strpos(d.content, chr(10))), 'UTF8')
+             AND substr(doc.body, octet_length(doc.body) - octet_length(original.after_title) + 1)
+                   = convert_to(original.after_title, 'UTF8')
+            THEN octet_length(doc.body) - l.width END))
 )`
 
 // A second edit can break the common suffix (or prefix) around the remaining copy. Look from either

@@ -109,7 +109,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,
   even if someone added a progress note in between. If the sentence ended the file and a title edit
   moved it, its unique introduction can distinguish it from a new copy at the end. This also
-  works if the title was saved first and the next edit appended the copy to that exact file.
+  works if the title was saved first and the next edit added the copy either below that title
+  or after the original section, leaving that section and its own heading intact.
   Rerunning extraction with a new prompt preserves the verified position of an unchanged fact and quote
   when any new extraction window still contains it.
   A second upload that reuses the facts also keeps their verified positions on its own version.
