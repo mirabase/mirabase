@@ -219,6 +219,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   files keep their old text until their content changes or they are reprocessed with
   `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- Paged text reads now list Markdown headings on lines ending in CRLF. The outline offsets still count
+  both characters, so the next read starts at the heading even in a file with mixed line endings.
 
 ### Security
 

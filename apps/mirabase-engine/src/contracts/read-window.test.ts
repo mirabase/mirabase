@@ -96,3 +96,18 @@ test("the outline skips # comment lines inside ``` and ~~~ fences and keeps a ti
   // Then: only real headings are listed, with CommonMark closing sequences handled.
   expect(window.outline?.map((item) => item.title)).toEqual(["部署指南", "C#", "标题"])
 })
+
+test("paged reads recognize CRLF headings and count both characters in outline offsets", () => {
+  // A branch text view keeps the original line endings.
+  const prefix = "# 🧭\r\n~~~\r\n# hidden\r\n~~~\n"
+  const section = "## C# ##\r\nbody"
+  const text = prefix + section
+
+  const { window } = windowContent(text, 0, 5)
+
+  expect(window.outline).toEqual([
+    { level: 1, title: "🧭", offset: 0 },
+    { level: 2, title: "C#", offset: [...prefix].length },
+  ])
+  expect(windowContent(text, window.outline?.[1]?.offset ?? 0, 100).text).toBe(section)
+})

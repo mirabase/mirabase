@@ -75,7 +75,9 @@ export function outlineOf(text: string, bounded = true): OutlineItem[] {
   let fence: string | undefined
   while (lineStart <= text.length) {
     const newline = text.indexOf("\n", lineStart)
-    const lineEnd = newline === -1 ? text.length : newline
+    let lineEnd = newline === -1 ? text.length : newline
+    // Exclude CRLF from the line, but count both characters in the original text below.
+    if (newline > lineStart && text[newline - 1] === "\r") lineEnd -= 1
     const line = text.slice(lineStart, lineEnd)
     const marker = FENCE.exec(line)?.[1]
     if (fence !== undefined) {

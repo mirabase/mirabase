@@ -65,6 +65,12 @@ Agents that share a Space can name themselves to each other, see what the others
 - **Requiring `If-Match`.** `require_if_match_for_agents` is on in Spaces created with 0.12.0 or later through the API or the console, and off in Spaces created earlier and in the Default Space that a new installation or account starts with. The Space's owner switches it with `PATCH /v2/spaces/{space_id}`. When it is on, an agent that sends no `If-Match` when it overwrites an existing file, or deletes a file whose latest version somebody else wrote, gets `428 precondition_required` (`remediation.action: "reread_and_retry"`): read the file, take its `ETag`, and send it as `If-Match`; `If-Match: *` overwrites whatever is there. Over MCP, `mira_read` of a file by path returns its `version_id`, which `mira_save` (kind `file`) takes as `if_match`. It covers `PUT` and `PATCH` of a file, `put` items of `files/batch` (per item), upload completion, revert by id or by path, `DELETE` of a file, and writes on a branch somebody else created. Creating a file, imports (only `on_conflict: "overwrite"` overwrites, which the caller asks for as with `If-Match: *`), branch merges, people and account Owners and Admins are not affected. Every member sees the setting on the Space; only the owner can change it.
 - **Conflicts.** `activity` counts the requests in the Space answered `412 precondition_failed` or `428 precondition_required` in the period: `conflicts` overall and per actor. An agent whose writes all failed is listed with `change_count: 0`. The count comes from the request log, so it is a lower bound: a failed item inside `files/batch` is not counted, nor are requests the log dropped under its limits. A member with a `read_root` counts only its own. With `session_id` there is no `conflicts`, because the request log does not record sessions.
 
+## Reading a section
+
+For a paged Markdown read with `view=text`, pass the heading's `content_window.outline[].offset` back as
+`offset` on the same version and view. Offsets count Unicode code points in the returned view. A CRLF
+pair in that view counts as two, even when your editor displays a single line break.
+
 ## Waiting for processing
 
 A write returns once it is committed; processing continues in the background. To hold the response until the new version is searchable, send `Prefer: wait=N` on the write, for example `PUT` or `PATCH` of a file, or `ingest`:
