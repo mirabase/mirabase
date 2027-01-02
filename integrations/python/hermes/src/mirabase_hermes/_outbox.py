@@ -15,6 +15,8 @@ MAX_TURNS = 1000
 MAX_AGE_SECONDS = 7 * 24 * 3600.0
 # How long a turn taken to be sent stays hidden from other processes of the profile. Longer than one request may take.
 LEASE_SECONDS = 60.0
+# A turn the service failed on this many times is tried again after the later ones.
+TRIES_BEFORE_LATER_TURNS = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS turns (
@@ -23,6 +25,7 @@ CREATE TABLE IF NOT EXISTS turns (
 );
 CREATE TABLE IF NOT EXISTS dropped (id INTEGER PRIMARY KEY CHECK (id = 1), turns INTEGER NOT NULL);
 INSERT OR IGNORE INTO dropped VALUES (1, 0);
+CREATE TABLE IF NOT EXISTS refused (id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT NOT NULL);
 """
 
 
@@ -48,6 +51,10 @@ class Outbox:
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._write() as db:
             db.executescript(_SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            # A file from before tries were counted.
+            if "tries" not in {column[1] for column in db.execute("PRAGMA table_info(turns)")}:
+                db.execute("ALTER TABLE turns ADD COLUMN tries INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:
@@ -67,13 +74,15 @@ class Outbox:
             )
 
     def take(self, space: str) -> Turn | None:
-        """The oldest turn for ``space``, hidden from other processes for a while; ``None`` when there is none or
-        another process is sending it (turns are sent in order)."""
+        """The next turn for ``space``, hidden from other processes for a while; ``None`` when there is none or another
+        process is sending it. Turns are sent in order, except that one the service keeps failing on lets the later ones
+        go first."""
         now = time.time()
         with self._write() as db:
             self._drop(db, "created_at < ?", (now - MAX_AGE_SECONDS,))
             row = db.execute(
-                "SELECT id, key, batch, leased_until FROM turns WHERE space = ? ORDER BY id LIMIT 1", (space,)
+                "SELECT id, key, batch, leased_until FROM turns WHERE space = ? ORDER BY tries / ?, id LIMIT 1",
+                (space, TRIES_BEFORE_LATER_TURNS),
             ).fetchone()
             if row is None or row[3] > now:
                 return None
@@ -88,28 +97,31 @@ class Outbox:
         with self._write() as db:
             db.execute("DELETE FROM turns WHERE id = ?", (turn.id,))
 
-    def put_back(self, turn: Turn) -> None:
+    def put_back(self, turn: Turn, *, failed: bool = False) -> None:
+        """``failed``: the service failed on this turn, rather than being out of reach or refusing the key."""
         with self._write() as db:
-            db.execute("UPDATE turns SET leased_until = 0 WHERE id = ?", (turn.id,))
+            db.execute("UPDATE turns SET leased_until = 0, tries = tries + ? WHERE id = ?", (failed, turn.id))
 
-    def drop(self, turn: Turn) -> None:
+    def refused(self, turn: Turn, reason: str) -> None:
         with self._write() as db:
             self._drop(db, "id = ?", (turn.id,))
+            db.execute("INSERT OR REPLACE INTO refused VALUES (1, ?)", (reason,))
 
     def keep_only(self, space: str) -> None:
         """Remove the turns for other Spaces, which are not this profile's to send or to report as dropped."""
         with self._write() as db:
             db.execute("DELETE FROM turns WHERE space != ?", (space,))
 
-    def dropped(self) -> int:
-        """How many turns were dropped since ``forget_dropped``."""
+    def dropped(self) -> tuple[int, str | None]:
+        """How many turns were dropped since ``forget_dropped``, and why the service refused the last of them."""
         with closing(sqlite3.connect(self._path, timeout=5.0)) as db:
-            return int(db.execute("SELECT turns FROM dropped").fetchone()[0])
+            return db.execute("SELECT turns, (SELECT reason FROM refused) FROM dropped").fetchone()
 
     def forget_dropped(self, turns: int) -> None:
         """The user was told about ``turns`` dropped turns."""
         with self._write() as db:
             db.execute("UPDATE dropped SET turns = MAX(0, turns - ?)", (turns,))
+            db.execute("DELETE FROM refused")
 
     @staticmethod
     def _drop(db: sqlite3.Connection, where: str, values: tuple[float | int, ...]) -> None:
