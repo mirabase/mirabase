@@ -5,7 +5,8 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any, Literal
 
 from llama_index.core.base.llms.types import ChatMessage, MessageRole, TextBlock
@@ -45,6 +46,16 @@ def context_block(pack: dict[str, Any]) -> str:
     if (not items and not sections) or not text:
         return ""
     return f"<mirabase_context>\n{_ANGLE.sub('&lt;', text)}\n</mirabase_context>"
+
+
+def _is_reply(message: ChatMessage) -> bool:
+    """An assistant request to call a tool still belongs to the current turn."""
+    return (
+        _ROLES.get(message.role) == "assistant"
+        and not any(block.block_type == "tool_call" for block in message.blocks)
+        and not message.additional_kwargs.get("tool_calls")
+        and not message.additional_kwargs.get("function_call")
+    )
 
 
 def _still_the_same(before: Sequence[ChatMessage], after: Sequence[ChatMessage]) -> list[int]:
@@ -171,20 +182,26 @@ class MirabaseMemory(Memory):
     # What each user message was sent with, "" for nothing (also when the read failed: adding it halfway through a tool
     # loop would change the start of the request). By session, place in the whole conversation, and text.
     _sent: dict[tuple[str, int, str], str] = PrivateAttr(default_factory=dict)
+    _history_revision: int = PrivateAttr(default=0)
+    _history_writes: int = PrivateAttr(default=0)
 
     @classmethod
     def class_name(cls) -> str:
         return "MirabaseMemory"
 
     async def aget(self, input: str | ChatMessage | None = None, **block_kwargs: Any) -> list[ChatMessage]:  # noqa: A002
+        revision = None if self._history_writes else self._history_revision
         ours = [block for block in self.memory_blocks if isinstance(block, MirabaseMemoryBlock)]
         others = [block for block in self.memory_blocks if not isinstance(block, MirabaseMemoryBlock)]
         messages = await Memory.aget(self.model_copy(update={"memory_blocks": others}), input=input, **block_kwargs)
-        if not ours:
+        if not ours or revision is None:
             return messages
         history = await self.aget_all(status=MessageStatus.ACTIVE)
         # The messages flushed so far. Counting them in gives a message the same place after the next flush.
         flushed = await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
+        # A replacement can put a different question at the same position while another block reads.
+        if revision != self._history_revision:
+            return messages
         turns = {
             at: (self.session_id, flushed + at, message.content or "")
             for at, message in enumerate(history)
@@ -192,17 +209,21 @@ class MirabaseMemory(Memory):
         }
         question = history
         newest = max(turns, default=None)
-        if isinstance(input, str) and (newest is None or turns[newest][2] != input):
+        if isinstance(input, str) and (newest is None or turns[newest][2] != input or _is_reply(history[-1])):
             # Agents store the question before they ask for the messages, and most chat engines after.
+            # Once the assistant has answered, even the same words can be a new question.
             newest = len(history)
             turns[newest] = (self.session_id, flushed + newest, input)
             question = [*history, ChatMessage(role=MessageRole.USER, content=input)]
         # Only what this request can use: the messages that were flushed took theirs with them.
         sent = {key: self._sent[key] for key in turns.values() if key in self._sent}
         if newest is not None and turns[newest] not in sent:
-            texts = [
-                await block.aget(question[: newest + 1], session_id=self.session_id, **block_kwargs) for block in ours
-            ]
+            texts = []
+            for block in ours:
+                texts.append(await block.aget(question[: newest + 1], session_id=self.session_id, **block_kwargs))
+                # A late reply must not refill a cleared cache or replace a newer turn's context.
+                if revision != self._history_revision:
+                    return messages
             sent[turns[newest]] = "\n\n".join(text for text in texts if text)
             room = self.token_limit * (1 - self.chat_history_token_ratio)
             if sum(len(self.tokenizer_fn(text)) for text in sent.values() if text) > room:
@@ -225,13 +246,29 @@ class MirabaseMemory(Memory):
                 placed[before + at] = message.model_copy(update={"blocks": blocks})
         return placed
 
+    @contextmanager
+    def _changing_history(self) -> Iterator[None]:
+        # Invalidate pending reads before the store can change. A cancelled write may already have committed.
+        self._history_revision += 1
+        self._history_writes += 1
+        completed = False
+        try:
+            yield
+            completed = True
+        finally:
+            self._history_writes -= 1
+            if not completed or self._history_writes:
+                self._sent = {}
+
     async def aset(self, messages: list[ChatMessage]) -> None:
-        before = await self.aget_all(status=MessageStatus.ACTIVE)
-        await super().aset(messages)
-        flushed = await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
-        kept = {flushed + at for at in _still_the_same(before, messages)}
-        self._sent = {key: text for key, text in self._sent.items() if key[1] in kept}
+        with self._changing_history():
+            before = await self.aget_all(status=MessageStatus.ACTIVE)
+            await super().aset(messages)
+            flushed = await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
+            kept = {flushed + at for at in _still_the_same(before, messages)}
+            self._sent = {key: text for key, text in self._sent.items() if key[1] in kept}
 
     async def areset(self, status: MessageStatus | None = None) -> None:
-        await super().areset(status=status)
-        self._sent = {}
+        with self._changing_history():
+            await super().areset(status=status)
+            self._sent = {}

@@ -60,6 +60,8 @@ tools = mirabase_tools(mb, read_only=True)
 
 ## Notes
 
+- **A repeated question gets fresh context after a reply.** `MirabaseMemory` reuses one read during a tool loop. Earlier turns keep the context they received.
+- **Keep conversations separate when access changes.** `memory.reset()` clears the conversation and its cached context. Reads that overlap a reset or history replacement skip adding Mirabase context. Discard the pending response if you no longer need the original chat messages. If the change is cancelled, check the stored messages before retrying.
 - **Only flushed messages reach Mirabase.** `Memory` hands a block the messages it pushes out of its short-term buffer; at the end of a session, hand over the rest with `block.aput(...)`.
 - **Keep one `MirabaseMemory` per conversation.** It remembers the context it sent, up to `token_limit * (1 - chat_history_token_ratio)` tokens. A new object, a flush of old messages or more context than that misses the provider's prompt cache; raise `token_limit` or lower `budget_tokens` ([details](../../integrations/python/llamaindex/README.md#long-term-memory-for-an-agent)).
 

@@ -1,6 +1,7 @@
 """A provider caches a request as a prefix: every list of messages must start with all of the one before it."""
 
 import asyncio
+import threading
 
 import pytest
 from fake_server import api_error
@@ -211,6 +212,103 @@ def test_set_and_reset_start_anew(server):
     assert found(memory.get()) == [3]
 
 
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("newer_first", [False, True])
+def test_a_late_read_cannot_restore_context_after_a_reset(server, replace, newer_first):
+    started, release = threading.Event(), threading.Event()
+
+    def delayed(_request):
+        started.set()
+        release.wait(timeout=10)
+        return {"json": context_pack([hit(1, "Read 1.")])}
+
+    server.queue("POST", CONTEXT, delayed)
+    server.queue("POST", CONTEXT, {"json": context_pack([hit(2, "Read 2.")])})
+    memory = memory_for(server)
+    memory.memory_blocks[0].recall_timeout = 15
+
+    async def run():
+        pending = asyncio.create_task(memory.aget(input="When?"))
+        try:
+            assert await asyncio.to_thread(started.wait, 10)
+            if replace:
+                await memory.aset([])
+            else:
+                await memory.areset()
+            if newer_first:
+                assert found(await memory.aget(input="When?")) == [2]
+        finally:
+            release.set()
+        assert found(await pending) == []
+        assert found(await memory.aget(input="When?")) == [2]
+        assert found(await memory.aget(input="When?")) == [2]
+        assert await memory.aget_all() == []
+
+    asyncio.run(run())
+    assert len(server.to("POST", CONTEXT)) == 2
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_cancelling_a_history_change_after_the_write_cannot_keep_old_context(server, monkeypatch, replace):
+    reads(server, 2)
+
+    async def run():
+        written = asyncio.Event()
+        method = "aset" if replace else "areset"
+        original = getattr(Memory, method)
+
+        async def pause_after_write(self, *args, **kwargs):
+            await original(self, *args, **kwargs)
+            written.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(Memory, method, pause_after_write)
+        memory = memory_for(server)
+        await memory.aput(user("When?"))
+        assert found(await memory.aget()) == [1]
+        pending = asyncio.create_task(memory.aset([]) if replace else memory.areset())
+        try:
+            await asyncio.wait_for(written.wait(), timeout=10)
+            assert await memory.aget_all() == []
+            during = await memory.aget(input="When?")
+        finally:
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        assert found(during) == []
+        assert found(await memory.aget(input="When?")) == [2]
+
+    asyncio.run(run())
+    assert len(server.to("POST", CONTEXT)) == 2
+
+
+def test_replacing_history_while_another_block_reads_does_not_mix_turns(server):
+    reads(server, 1)
+
+    async def run():
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class WaitingBlock(StaticMemoryBlock):
+            async def _aget(self, *args, **kwargs):
+                started.set()
+                await release.wait()
+                return []
+
+        memory = memory_for(server, blocks=[WaitingBlock(name="rules", static_content="")])
+        await memory.aput(user("First question"))
+        pending = asyncio.create_task(memory.aget())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=10)
+            await memory.aset([user("Replacement")])
+        finally:
+            release.set()
+        assert found(await pending) == []
+        assert found(await memory.aget()) == [1]
+
+    asyncio.run(run())
+    assert len(server.to("POST", CONTEXT)) == 1
+
+
 def test_messages_set_anew_never_get_the_context_of_another_one(server):
     reads(server, 5)
     memory = memory_for(server)
@@ -252,6 +350,40 @@ def test_a_question_that_is_not_stored_yet_gets_its_context_at_the_end(server):
     # Read once, and now on its own message.
     assert second[0].content.startswith("one") and found(second) == [1, 2]
     assert len(server.to("POST", CONTEXT)) == 2
+
+
+def test_an_unstored_question_repeated_after_an_answer_gets_fresh_context(server):
+    reads(server, 2)
+    memory = memory_for(server)
+    assert found(memory.get(input="When?")) == [1]
+    memory.put(user("When?"))
+    memory.put(ChatMessage(role="assistant", content="Friday."))
+    history = as_json(memory.get_all())
+    second = memory.get(input="When?")
+    assert found(second) == [1, 2]
+    assert found([second[0]]) == [1] and found([second[-1]]) == [2]
+    assert as_json(memory.get(input="When?")) == as_json(second)
+    assert as_json(memory.get_all()) == history
+    assert len(server.to("POST", CONTEXT)) == 2
+
+
+@pytest.mark.parametrize("field", [None, "tool_calls", "function_call"])
+def test_storing_a_tool_call_and_result_does_not_start_another_turn(server, field):
+    reads(server, 2)
+    memory = memory_for(server)
+    memory.put(user("When?"))
+    requests = [memory.get(input="When?")]
+    call, result = step(1, 1)
+    if field:
+        tool = {"name": "look", "arguments": "{}"}
+        kwargs = {field: [{"id": "call_1_1", "function": tool}] if field == "tool_calls" else tool}
+        call = ChatMessage(role="assistant", content="Looking up.", additional_kwargs=kwargs)
+    for message in (call, result):
+        memory.put(message)
+        requests.append(memory.get(input="When?"))
+    assert_each_starts_with_the_one_before(requests)
+    assert [found(request) for request in requests] == [[1], [1], [1]]
+    assert len(server.to("POST", CONTEXT)) == 1
 
 
 def test_images_stay_and_stored_messages_are_not_changed(server):

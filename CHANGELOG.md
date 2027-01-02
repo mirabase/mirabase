@@ -203,6 +203,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: `agents` no longer takes a version, an address or an amount at the start of a line for a numbered
   step. `3.12 is the oldest Python we support.` was saved as `12 is the oldest Python we support.` The next run imports
   the full sentence as a new memory, and a cut one saved earlier stays until you forget it.
+- LlamaIndex `MirabaseMemory` reads fresh context when a chat engine asks the same question again after a reply,
+  even if it has yet to store the new question. Tool calls within a turn still share one read. A late read can no
+  longer bring back cached context after the conversation has been reset or replaced.
 - Integrations: the LangChain loaders (Python and JavaScript) and the LlamaIndex reader now put `snapshot` in the
   metadata of each document loaded with a snapshot, as they already did `branch`, so the files of a snapshot can be told
   from the current ones in an index. The LlamaIndex reader keeps it out of the text that is embedded or sent to a model.
