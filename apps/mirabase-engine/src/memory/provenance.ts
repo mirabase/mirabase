@@ -471,10 +471,15 @@ const replacedLine = `EXISTS (
            substr(before_copy, length(prefix) + 1) AS edit
   ) lines
   WHERE (prefix = '' OR right(prefix, 1) = chr(10)) AND left(suffix, 1) = chr(10)
-    AND strpos(q, chr(10)) = 0 AND starts_with(before_copy, prefix)
-    AND btrim(marker) <> '' AND strpos(edit, chr(10)) > 1
-    AND starts_with(ltrim(substr(edit, strpos(edit, chr(10))), chr(10)), marker || chr(10))
+    AND strpos(q, chr(10)) = 0 AND btrim(marker) <> ''
     AND strpos(substr(suffix, strpos(suffix, marker) + length(marker)), q) > 0
+    AND (
+      (starts_with(before_copy, prefix) AND strpos(edit, chr(10)) > 1
+       AND starts_with(ltrim(substr(edit, strpos(edit, chr(10))), chr(10)), marker || chr(10)))
+      -- Both file edges may have moved. The entire side beyond the cited line, including
+      -- the unique separator and the only surviving copy, must still match on line boundaries.
+      OR strpos(before_copy || q || after_copy || chr(10), suffix || chr(10)) > 0
+    )
     AND cardinality(array_positions(string_to_array(prefix || q || suffix, chr(10)), marker)) = 1
     AND cardinality(array_positions(string_to_array(before_copy || q || after_copy, chr(10)), marker)) = 1
 )`

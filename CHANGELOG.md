@@ -94,7 +94,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   Current recall now omits it while extraction is pending if the original window and unchanged text show that
   all remaining copies came from elsewhere in the file. For small text edits in the fresh buffer, memory
   lists can rule out those copies before indexing finishes, even when the text between two copies changes
-  or a progress note follows the surviving copy. The check ignores the same surrounding whitespace as
+  or a progress note follows the surviving copy. Adding a preface and footer while rescheduling also works
+  when the block containing the other copy and a unique separating line stays intact.
+  The check ignores the same surrounding whitespace as
   the text parser. It tracks citations across quick reverts, additions
   at both ends of the file and edits that remove both copies or bring them into one extraction window.
   It can also follow a sentence that appeared only once in a short file before an edit added a second copy,

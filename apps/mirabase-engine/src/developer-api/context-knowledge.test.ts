@@ -143,6 +143,8 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first with intervening edit"],
     ["Approved plan", "first with quick revert"], ["Archived plan", "first with quick revert"],
     ["Approved plan", "first with preface and footer revert"], ["Archived plan", "first with preface and footer revert"],
+    ["Approved plan", "first with simultaneous edits"], ["Archived plan", "first with simultaneous edits"],
+    ["Approved plan", "last with simultaneous edits"], ["Archived plan", "last with simultaneous edits"],
     ["Approved plan", "first with both edges added"], ["Archived plan", "first with both edges added"],
     ["Approved plan", "first with early review"], ["Archived plan", "first with early review"],
     ["Approved plan", "first with late review"], ["Archived plan", "first with late review"],
@@ -227,7 +229,8 @@ describe("knowledge items in the context pack", () => {
     const publish = async () => {
       while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
     }
-    const preface = order.endsWith("both edges added") ? "前言 🪐.\n\n" : ""
+    const simultaneous = order.endsWith("simultaneous edits")
+    const preface = simultaneous || order.endsWith("both edges added") ? "前言 🪐.\n\n" : ""
     const note = preface !== "" || order === "first with intervening edit" ? "\n\nNotes." : ""
     const gap = order.endsWith("after both changed")
     if (shorten || addCopy) {
@@ -270,7 +273,7 @@ describe("knowledge items in the context pack", () => {
       expect.soft(position.rows).toEqual([{ byte_start: start, span_method: "window", version_id: restored.version_id }])
     }
     const restore = order.endsWith("restore")
-    const checkPending = repeated || order === "on both sides" || reflow || compact
+    const checkPending = simultaneous || repeated || order === "on both sides" || reflow || compact
     const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
@@ -305,7 +308,7 @@ describe("knowledge items in the context pack", () => {
       expect(await readDecision(old)).toMatchObject([{ quote: old, status: "confirmed" }])
     }
     const interim = gap ? await client.write(path, plan("Ship March 7.", "Ship March 6."))
-      : note ? await client.write(path, preface + original + note) : undefined
+      : note && !simultaneous ? await client.write(path, preface + original + note) : undefined
     if (interim) await publish()
     if (preface && interim) {
       const position = await at.fixture.admin.query(
@@ -373,7 +376,12 @@ describe("knowledge items in the context pack", () => {
     }
 
     await publish()
-    if (restore || addCopy) expect(extractions).toBe(calls)
+    if (simultaneous) {
+      expect(await location()).toMatchObject([cited === old
+        ? { state: "live", version_id: edit.version_id, byte_start: Buffer.byteLength(updated.slice(0, updated.indexOf(old))) }
+        : { state: "stale", version_id: edit.previous_version_id, byte_start: start, span_method: "window" }])
+    }
+    if (restore || addCopy || simultaneous) expect(extractions).toBe(calls)
     if (order.endsWith("late review")) await confirm()
     await check("published")
     await processUntilIdle(at.fixture.engine)
