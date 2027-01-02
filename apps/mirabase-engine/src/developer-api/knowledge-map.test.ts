@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { countContextTokens } from "../adapters/context-tokenizer.js"
-import { processUntilIdle } from "../ingest.js"
+import { processOneJob, processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, requestStatementsOf } from "../testing/round-trips.js"
@@ -81,12 +81,12 @@ afterEach(async () => {
   opened = undefined
 })
 
-async function open(env: Readonly<Record<string, string>> = ON): Promise<Opened> {
+async function open(env: Readonly<Record<string, string>> = ON, extractor: FactExtractor = distiller): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: env, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier(),
     engineOverrides: {
-      distiller,
+      distiller: extractor,
       reranker: { model: "sync", rerank: (_query, candidates) => Promise.resolve(candidates.map((candidate) => ({ index: candidate.index, score: 0.9 }))) },
     },
   })
@@ -251,6 +251,51 @@ describe("reads", () => {
     ])
     expect((await send(at, "GET", "/v2/knowledge/items/fact:distill:nope:x")).status).toBe(404)
     expect((await send(at, "GET", "/v2/knowledge/items/weird")).status).toBe(404)
+  })
+
+  test.each(["first", "second"])("a fact cites its %s sentence when only that one survives an edit", async (survivor) => {
+    const dated = "The release was approved on 2026-10-03."
+    const undated = "The team approved the release."
+    const kept = survivor === "first" ? dated : undated
+    const removed = survivor === "first" ? undated : dated
+    const statement = "The release is approved"
+    const at = await open(ON, {
+      configured: true,
+      async extractFacts(prompt) {
+        const event = promptEvent(prompt)
+        const sources = [dated, undated].filter((quote) => event.text.includes(quote)).map((quote) => ({ rawEventId: event.id, quote }))
+        const memoryFacts = [{ id: "release", kind: "decision", statement, validFrom: "2026-10-03T00:00:00Z", sources }]
+        return { kind: "generated", json: JSON.stringify({ memoryFacts, episodeRelations: [] }) }
+      },
+    })
+    const path = "/release.md"
+    const entry = await write(at, path, `# Release\n\n${dated}\n${undated}\n`)
+    const edit = await ok<{ version_id: string }>(await at.app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+      method: "PUT", headers: keyHeaders(at.admin.token, { "content-type": "text/markdown" }), body: `# Release\n\n${kept}\n`,
+    }))
+    // Stop at publication, while the fact still cites both sentences.
+    const published = async () => (await at.fixture.admin.query(
+      "SELECT 1 FROM entries WHERE id = $1 AND current_version_id = $2", [entry, edit.version_id],
+    )).rows.length > 0
+    for (let jobs = 0; jobs < 30 && !await published(); jobs++) {
+      expect(await processOneJob(at.fixture.engine)).toBe(true)
+    }
+    expect(await published()).toBe(true)
+    const page = await ok<{ data: FactItem[] }>(await send(at, "GET", ITEMS))
+    const fact = factByText(page.data, statement)
+    type Evidence = { evidence_id: string; quote: string; stale: boolean; version_id: string }
+    const route = `/v2/knowledge/items/${encodeURIComponent(fact.id)}`
+    const summary = await ok<FactItem>(await send(at, "GET", route))
+    const item = await ok<FactItem & { evidence: Evidence[] }>(await send(at, "GET", `${route}?view=evidence`))
+    expect(item.evidence).toMatchObject([
+      { quote: kept, stale: false, version_id: edit.version_id }, { quote: removed, stale: true },
+    ])
+    for (const result of [fact, summary, item]) {
+      expect(result.evidence_ref).toBe(item.evidence[0]?.evidence_id)
+      expect(result.quote).toBe(kept)
+      if (kept === dated) expect(result.dates).toHaveProperty("stated_date", "2026-10-03")
+      else expect(result.dates).not.toHaveProperty("stated_date")
+    }
   })
 
   test("aggregate: the computed-table code on explicit columns and filters", async () => {

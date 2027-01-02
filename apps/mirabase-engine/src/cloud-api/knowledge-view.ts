@@ -12,7 +12,7 @@ import { entryVisibility } from "../entries/entry-store.js"
 import { isPendingVersionStatus } from "../fresh-text/buffer.js"
 import {
   ATTENTION_KINDS, KNOWLEDGE_COUNT_CAP, SOURCE_KINDS, cappedCount, evidenceId, foldIndependentSources, hasFigure,
-  independentCount, knowledgeItemId, sourceKindOf, statedDateOf, type AttentionKind, type FoldingSource, type SourceKind,
+  independentCount, knowledgeItemId, quoteHashOf, sourceKindOf, statedDateOf, type AttentionKind, type FoldingSource, type SourceKind,
 } from "../knowledge/model.js"
 import { listTopicsForCaller, readTopicFactIds, type CallerTopics } from "../knowledge/topics/read.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
@@ -337,9 +337,14 @@ async function readFactDetails(engine: Engine, auth: AuthContext, spaceId: strin
 
 const QUOTE_CHARS = 120
 
-function quoteOf(row: Pick<FactDetailRow, "fact_sources" | "entry_id">): string | undefined {
-  const quote = (row.fact_sources ?? []).find((source) => source.rawEventId === row.entry_id && typeof source.quote === "string" && source.quote !== "")?.quote
-  return quote
+/** An entry may supply several quotes. Use the first only when the fact has no evidence reference. */
+function sourceQuote(sources: FactDetailRow["fact_sources"], entryId: string | null, hash: string | null): string | undefined {
+  return sources?.find((source) => source.rawEventId === entryId && typeof source.quote === "string" && source.quote !== ""
+    && (hash === null || quoteHashOf(source.quote) === hash))?.quote
+}
+
+function quoteOf(row: Pick<FactDetailRow, "fact_sources" | "entry_id" | "ev_quote_hash">): string | undefined {
+  return sourceQuote(row.fact_sources, row.entry_id, row.ev_quote_hash)
 }
 
 function shortQuote(quote: string): string {
@@ -975,8 +980,7 @@ function windowsOf(row: EvidenceRow, quote: string | undefined, window: number, 
 }
 
 function evidenceOf(row: EvidenceRow, window: number | undefined, directives: readonly Directive[]): KnowledgeEvidence | undefined {
-  const quotes = (row.sources ?? []).filter((source) => source.rawEventId === row.entry_id && typeof source.quote === "string" && source.quote !== "")
-  const quote = quotes.find((source) => createHash("sha256").update(source.quote ?? "", "utf8").digest("hex") === row.quote_hash)?.quote
+  const quote = sourceQuote(row.sources, row.entry_id, row.quote_hash)
   const base = {
     evidence_id: evidenceId(row.entry_id, row.quote_hash), entry_id: row.entry_id, version_id: row.version_id,
     ...(quote === undefined ? {} : { quote }), stale: row.state === "stale",

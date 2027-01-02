@@ -79,6 +79,12 @@ A request is validated before the resource it names is looked up, so a malformed
 
 `info.version` in `/v2/openapi.yaml` depends on the deployment. A server built from this repository gives its release version, the same as `service_version` in `GET /.well-known/mirabase`. Mirabase Cloud gives the version of its `/v2` contract (`2.x`) and its release only in `service_version`. [Versioning](versioning.md) says which changes count as breaking.
 
+## Checking a knowledge quote
+
+With `MIRABASE_KNOWLEDGE_MAP=on`, a fact from `GET /v2/spaces/{space_id}/knowledge/items` can cite several sentences in one file. To check its short `quote`, call `GET /v2/knowledge/items/{item_id}?view=evidence` and match `evidence_ref` to an `evidence_id` in the response. Check that row's `version_id` and `stale` flag before using the full quote.
+
+After an edit, the fact can still list a removed sentence as stale evidence while extraction is pending. If another sentence in the same file survives, the short quote follows the surviving evidence. A date that appears only in the removed sentence no longer supplies `dates.stated_date`.
+
 ## Retrieval request fields
 
 The three retrieval calls name their input differently: `POST /v2/retrieval/search` takes `query`, `POST /v2/retrieval/context` takes `task`, and `POST /v2/retrieval/answer` takes `question`. Another name is `422 validation_error`.
