@@ -90,9 +90,10 @@ def agent(env, name, *args):
 
 
 def write_source(mb, path, text):
-    """Names the version it replaces: Spaces made with 0.12.0 ask agents to."""
+    """Create a source or replace only the version the demo read."""
     there = handoff.read(mb, path)
-    mb.files.write(path, text, if_match=there.version if there else None, wait_seconds=10)
+    guard = {"if_match": there.version} if there else {"create_only": True}
+    mb.files.write(path, text, wait_seconds=10, **guard)
 
 
 def main(env):

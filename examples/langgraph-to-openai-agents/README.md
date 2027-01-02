@@ -27,6 +27,10 @@ The [stub model](../stub-model/) quotes sentences, so it uses no model key. With
 key must be allowed to create one) and deletes that Space at the end. With `MIRABASE_SPACE`, it uses that Space, and
 the files it writes there stay.
 
+Use a test Space. The demo writes `/sources/lumen.md` and `/sources/orbit.md`, replacing the versions it reads.
+If another writer creates or changes a source between the read and the write, the demo stops with HTTP 412 and
+leaves that writer's version in place.
+
 ```text
 researcher
   finding: Lumen supports idempotency keys. [c1]

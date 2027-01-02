@@ -4,6 +4,8 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
 
 from mirabase import MirabasePreconditionFailedError
 
@@ -19,6 +21,16 @@ class HandoffTest(unittest.TestCase):
         cls.env = cls.enterClassContext(run.services())
         cls.steps = run.main(cls.env)
         os.environ.update({name: cls.env[name] for name in ("MIRABASE_API_URL", "MIRABASE_API_KEY", "MIRABASE_SPACE")})
+
+    def test_the_demo_keeps_a_source_created_after_its_read(self):
+        mb = handoff.space()
+        path = f"/sources/{uuid4().hex}.md"
+        seen = handoff.read(mb, path)
+        self.assertIsNone(seen)
+        handoff.space().files.write(path, "Created in between.", create_only=True)
+        with patch.object(handoff, "read", return_value=seen), self.assertRaises(MirabasePreconditionFailedError):
+            run.write_source(mb, path, "Demo source.")
+        self.assertEqual(handoff.read(mb, path).text, "Created in between.")
 
     def test_the_engineer_gets_the_finding_and_the_version_of_the_researcher(self):
         research, plan, review = self.steps[:3]
