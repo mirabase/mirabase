@@ -8,12 +8,38 @@ import type { Queryable } from "@mirabase/database"
 import { parseTextFile } from "../../adapters/parsers.js"
 import { PrincipalIdSchema, TenantIdSchema, type AuthContext } from "../../access/auth/index.js"
 import { readVisibleVersionContent } from "../../entries/entry-store.js"
+import { ReadContentOptionsSchema } from "../../contracts/read-anchor-contract.js"
 
 const auth: AuthContext = { tenant_id: TenantIdSchema.parse("tenant-intake"), principal_id: PrincipalIdSchema.parse("principal-intake"), roles: [], entitlements: [], capabilities: ["knowledge:read"] }
 // PostgreSQL boundary fixture; this tests projection only, not ACL or RLS enforcement.
 function rows(row: Record<string, unknown>): Queryable {
   return { query: async <T>() => ({ rows: [row as T], rowCount: 1 }), exec: async () => [] }
 }
+
+function readHeading(content: string, anchor: unknown) {
+  const db = rows({ entry_id: "ent-intake", version_id: "ver-intake", content, content_format: "markdown", meta: {} })
+  return readVisibleVersionContent(db, auth, "ent-intake", "ver-intake", ReadContentOptionsSchema.parse({ anchor }))
+}
+
+test("a heading anchor skips the archived title with the same outline label and headings inside fences", async () => {
+  const title = "日期".repeat(100)
+  const before = `# ${title} Archive\nFriday 🗓️\n~~~\n# ${title}\n~~~\n`
+  const approved = `# ${title}\nMonday`
+  const result = await readHeading(before + approved, { heading: title })
+  expect(result?.content).toBe(approved)
+  expect(result?.content_window?.offset).toBe([...before].length)
+  expect(result?.content_window?.outline?.map((item) => item.title)).toEqual([title, title])
+})
+
+test("a heading path uses the complete parent title, never an absent prefix", async () => {
+  const prefix = "审批".repeat(100)
+  const title = prefix + " 📆"
+  const content = `# ${prefix} Archive\n## 日期\nFriday\n# ${title}\n### 日期\nMonday`
+  await expect(readHeading(content, { heading: title })).resolves.toMatchObject({ content: `# ${title}\n### 日期\nMonday` })
+  await expect(readHeading(content, { type: "heading", heading_path: [title, "日期"] })).resolves.toMatchObject({ content: "### 日期\nMonday" })
+  await expect(readHeading(content, { heading: prefix })).rejects.toMatchObject({ code: "anchor_not_found", status: 422 })
+})
+
 test("overlapping subtitle speakers retain their complete time positions on the version read surface", async () => {
   const parsed = parseTextFile({ filename: "overlap.vtt", mime: "text/vtt", bytes: Buffer.from("WEBVTT\n\n00:01.999 --> 00:03.001\n<v 小王>第一句\n\n00:02.001 --> 00:04.002\n<v 小李>第二句") })
   const response = await readVisibleVersionContent(rows({ entry_id: "ent-intake", version_id: "ver-intake", content: parsed.content, content_format: "text", meta: parsed.meta }), auth, "ent-intake", "ver-intake")

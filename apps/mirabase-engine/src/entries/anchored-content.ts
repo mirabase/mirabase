@@ -73,7 +73,10 @@ export function anchoredContent(content: string, meta: unknown, options: ReadCon
           const parents: string[] = []
           const target = outlineOf(content, false).find(item => {
             parents.length = item.level - 1; parents.push(item.title)
-            return path.length === 1 ? item.title === path[0] : parents.filter(Boolean).join("\n") === path.join("\n")
+            if (path.length === 1) return item.title === path[0]
+            // Compare components directly. Joining a long parent again for each child can copy the whole title.
+            const titles = parents.filter(Boolean)
+            return titles.length === path.length && titles.every((title, index) => title === path[index])
           })
           if (target === undefined) return missing()
           offset = target.offset

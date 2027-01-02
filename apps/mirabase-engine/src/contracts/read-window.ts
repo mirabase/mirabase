@@ -63,6 +63,14 @@ function codePointLength(text: string, from = 0, to = text.length): number {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/u
+const OUTLINE_TITLE_UNITS = 200
+
+/** Keep the display limit in UTF-16 units without leaving half a character in the stored JSON. */
+function outlineTitle(title: string): string {
+  if (title.length <= OUTLINE_TITLE_UNITS) return title
+  const last = title.charCodeAt(OUTLINE_TITLE_UNITS - 1)
+  return title.slice(0, last >= 0xd800 && last <= 0xdbff ? OUTLINE_TITLE_UNITS - 1 : OUTLINE_TITLE_UNITS)
+}
 
 /**
  * Builds the outline from Markdown ATX headings (`#` to `######`); parser output is always Markdown. A `#` line inside
@@ -88,7 +96,8 @@ export function outlineOf(text: string, bounded = true): OutlineItem[] {
       // Heading detection is shared with citation locating (`atxHeading`) and is linear; a regex here would backtrack
       // cubically on long whitespace lines.
       const heading = atxHeading(line)
-      if (heading !== undefined) items.push({ level: heading.level, title: heading.title.slice(0, 200), offset: codePoints })
+      // Explicit heading anchors match full titles, even when two outline labels look identical.
+      if (heading !== undefined) items.push({ level: heading.level, title: bounded ? outlineTitle(heading.title) : heading.title, offset: codePoints })
     }
     if (newline === -1) break
     codePoints += codePointLength(text, lineStart, newline + 1)

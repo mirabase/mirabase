@@ -207,6 +207,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   metadata of each document loaded with a snapshot, as they already did `branch`, so the files of a snapshot can be told
   from the current ones in an index. The LlamaIndex reader keeps it out of the text that is embedded or sent to a model.
 - Console: the command palette finds commands whether or not you type their accents, so `anadir` finds "Añadir memoria".
+- File reads: a long Markdown heading no longer prevents a new version from being indexed when the outline
+  limit falls inside an emoji. The preview omits the whole character. The engine checks full heading titles
+  when resolving a heading anchor, so a longer title with the same preview cannot take its place (#686).
 - CLI: `mirabase space`, `key`, `team` and `git` now name an unknown subcommand before the usage, as `mirabase branch`
   already did, and `git` does so before it asks for `--space`.
 - `@mirabase/migrate`: the `generic` source reads a `user_id`, `owner`, `session_id` or `conversation_id` that is a number.

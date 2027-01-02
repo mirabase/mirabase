@@ -574,6 +574,21 @@ describe("GET", () => {
     expect(unknown["message"]).toBe("unknown query parameter \"depth\"; this route accepts: path, view, version, branch, snapshot, as_of, offset, max_chars")
   })
 
+  test("a file edit publishes when the outline limit falls inside an emoji", async () => {
+    const path = "/launch.md"
+    await files.write(path, "# Launch\nFriday")
+    await processUntilIdle(fixture.engine)
+    const prefix = "发".repeat(199)
+    const fits = "日".repeat(198) + "📆"
+    const edit = await files.write(path, `# ${prefix}📆 Plan\nMonday\n## ${fits} Notes\nDetails`)
+    const page = await files.get(path, `&view=text&version=${edit.version_id}&max_chars=5`)
+    expect(await page.json()).toMatchObject({ content_window: { outline: [{ title: prefix }, { title: fits }] } })
+    await processUntilIdle(fixture.engine)
+    expect(await (await files.get(path, "&view=meta")).json()).toMatchObject({
+      current_version_id: edit.version_id, knowledge: { state: "indexed", indexed_version_id: edit.version_id },
+    })
+  })
+
   test("view=text on an unprocessed binary file is content_not_ready and does not put bytes into text", async () => {
     await files.write("/a.pdf", new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]), { "content-type": "application/pdf" })
     const error = await expectError(await files.get("/a.pdf", "&view=text"), 404, "content_not_ready", "view")
