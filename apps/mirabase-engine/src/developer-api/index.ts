@@ -67,7 +67,10 @@ export function registerDeveloperApi(app: Hono<DeveloperHonoEnv>): void {
         405, { allow: allowed.join(", ") },
       )
     }
-    const message = isApiPath(context.req.path) ? "route not found" : OUTSIDE_API_MESSAGE
+    const path = context.req.path
+    const message = context.req.method === "GET" && /^\/v2\/spaces\/[^/]+\/files\/content$/u.test(path)
+      ? "route not found. To read a file, use GET /v2/spaces/{space_id}/files?path=/path/to/file"
+      : isApiPath(path) ? "route not found" : OUTSIDE_API_MESSAGE
     return context.json(errorBody("not_found", 404, message, context.get("requestId")), 404)
   })
 }
