@@ -416,6 +416,8 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
 // always refer to the exact bytes of each document.
 const lineText = (bytes: string): string => `replace(convert_from(${bytes}, 'UTF8'), chr(13) || chr(10), chr(10))`
 
+// At EOF the entire suffix can be just the quote. Even a previously unique
+// match can use its introduction when a new copy takes that suffix.
 // A shortened comparison must not mistake an intact approval at EOF for a
 // removed footer. Match its exact lead-in on a line boundary, including every
 // intervening newline. Try the last nonblank line and its paragraph (a label
@@ -702,9 +704,9 @@ export async function reanchorEntryProvenance(
                    WHEN l.first_match AND wrapped.pad >= 0 THEN NULL
                    -- Both edges match different copies and the whole file did not survive.
                    WHEN NOT l.anchored AND edges.same_prefix AND edges.same_suffix THEN NULL
-                   -- A footer can match a quote-only suffix. Use the introduction to pick among
-                   -- duplicates. A lone hit still needs an unchanged edge to carry its window.
-                   WHEN hits.repeated AND local_hit.pos IS NOT NULL THEN 'passage'
+                   -- At EOF the old suffix is just the quote. Keep its unique introduction
+                   -- even when an edit also removes the other copy and adds a footer.
+                   WHEN (hits.repeated OR prev.tail = l.width) AND local_hit.pos IS NOT NULL THEN 'passage'
                    WHEN edges.same_prefix THEN 'prefix'
                    WHEN edges.same_suffix THEN 'suffix'
                    -- A revert can remove a preface and a footer added in separate edits. The entire restored
@@ -746,8 +748,9 @@ export async function reanchorEntryProvenance(
            OFFSET 0
          ) edges
          CROSS JOIN LATERAL (
-           SELECT CASE WHEN l.anchored AND l.state = 'live' AND l.pos IS NOT NULL
-                         AND (edges.other_copy OR (hits.repeated AND NOT edges.same_prefix AND NOT edges.same_suffix))
+           SELECT CASE WHEN prev.body IS NOT NULL AND l.state = 'live' AND l.pos IS NOT NULL
+                         AND (edges.other_copy OR (hits.repeated AND NOT edges.same_prefix
+                              AND (prev.tail = l.width OR (l.anchored AND NOT edges.same_suffix))))
                        THEN ${retainedPassage} END AS pos
            OFFSET 0
          ) local_hit

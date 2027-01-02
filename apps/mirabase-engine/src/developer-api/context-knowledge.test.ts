@@ -166,6 +166,8 @@ describe("knowledge items in the context pack", () => {
     ["Approved plan", "first after both changed"], ["Archived plan", "first after both changed"],
     ["Approved plan", "first after adding a copy"], ["Archived plan", "first after adding a copy"],
     ["Approved plan", "last after adding a copy"], ["Archived plan", "last after adding a copy"],
+    ["Approved plan", "last with revised title before adding a copy"],
+    ["Archived plan", "last with revised title before adding a copy"],
     ["Approved plan", "last with preface after adding a copy"], ["Archived plan", "last with preface after adding a copy"],
     ["Approved plan", "first with progress before adding a copy"], ["Archived plan", "first with progress before adding a copy"],
     ["Approved plan", "last with progress and preface before adding a copy"],
@@ -205,7 +207,8 @@ describe("knowledge items in the context pack", () => {
     const addCopy = order.endsWith("adding a copy")
     const wrap = addCopy && order.includes("preface")
     const progress = order.includes("with progress") ? "Progress 🛰️.\n\n" : ""
-    const intro = (wrap ? "前言 🪐.\n\n" : "") + progress
+    const retitle = order.includes("revised title")
+    const intro = retitle ? "Release v2 🪐\n\n" : (wrap ? "前言 🪐.\n\n" : "") + progress
     const shorten = order.includes("after shortening")
     const shorter = addCopy || order.endsWith("one prompt") ? 21 : 80
     const repeated = order.includes("two archived copies")
@@ -227,6 +230,7 @@ describe("knowledge items in the context pack", () => {
     const padded = order === "first with outer whitespace"
     const compact = order === "first before shortening" || padded
     const original = compact ? plan(old, old, 130) + "\n\nNotes."
+      : retitle ? `Release v1\n\n# Approved plan ✅\n\n${old}`
       : wrap ? `# Approved plan ✅\n\n${old}`
       : addCopy ? plan("Ship March 7.", old, shorter) : plan(old, old)
     const start = Buffer.byteLength(original.slice(0, original.indexOf(old, original.indexOf(citeArchive ? "# Archived" : "# Approved"))))
@@ -252,7 +256,7 @@ describe("knowledge items in the context pack", () => {
     const note = footer(old)
     const gap = order.endsWith("after both changed")
     if (shorten || addCopy) {
-      // The approval stays in an unchanged prefix or suffix. The next prompt sees both copies.
+      // The next prompt sees both copies. The approval keeps its position or its introduction.
       if (progress) {
         // The quote is still unique. An unrelated edit separates its current and written versions.
         await client.write(path, progress + original)
@@ -293,7 +297,7 @@ describe("knowledge items in the context pack", () => {
     const restore = order.endsWith("restore")
     const trim = order.endsWith("trimming to one section")
     const moveArchive = order.endsWith("moving the archive")
-    const checkPending = trim || moveArchive || appended || simultaneous || repeated || bothSides || reflow || compact
+    const checkPending = retitle || trim || moveArchive || appended || simultaneous || repeated || bothSides || reflow || compact
     const readDecision = review || preface || restore || addCopy || checkPending ? await decisionReader(at) : undefined
     // Save the candidate id while the original file is current. The reviewer may respond after the edit.
     const decision = readDecision ? await readDecision(old) : []
@@ -452,6 +456,7 @@ describe("knowledge items in the context pack", () => {
   test.each([
     ["Approved", "a progress edit"], ["Archived", "a progress edit"],
     ["Approved", "a prompt change"], ["Archived", "a prompt change"],
+    ["Approved", "restoring an archive"], ["Archived", "restoring an archive"],
   ])("a reused approval follows the copy when %s changes after %s", async (changed, after) => {
     let calls = 0
     const at = await open(ON, {
@@ -495,13 +500,29 @@ describe("knowledge items in the context pack", () => {
     const read = await decisionReader(at)
     expect(await read()).toMatchObject([{ quote, status: "confirmed" }])
     const text = changed === "Approved" ? plan(quote, "Releases ship on 2026-10-06") : original
-    await fileClient(at.app, () => at.admin.token).write(path, progress + text)
-    while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
-    expect(calls).toBe(before)
-    for (const q of [undefined, quote]) {
-      const rows = await read(q)
-      if (changed === "Approved") expect.soft(rows).toEqual([])
-      else expect.soft(rows).toMatchObject([{ quote, status: "confirmed" }])
+    const file = fileClient(at.app, () => at.admin.token)
+    const publish = async () => {
+      while (await processOneJob(at.fixture.engine, undefined, { classes: [0] })) { /* publish without extracting */ }
+      expect(calls).toBe(before)
+    }
+    const footer = after === "restoring an archive" ? "\n\nReviewed today." : ""
+    if (footer) {
+      // The footer changes the suffix while the archive edit changes the prefix.
+      for (const body of [progress + original, both]) {
+        await file.write(path, body + footer)
+        await publish()
+        expect.soft(await location(entry)).toEqual(second)
+        expect.soft(await read(quote)).toMatchObject([{ quote, status: "confirmed" }])
+      }
+    }
+    await file.write(path, progress + text + footer)
+    for (const stage of ["pending", "published"]) {
+      if (stage === "published") await publish()
+      for (const q of [undefined, quote]) {
+        const rows = await read(q)
+        if (changed === "Approved") expect.soft(rows, stage).toEqual([])
+        else expect.soft(rows, stage).toMatchObject([{ quote, status: "confirmed" }])
+      }
     }
     expect(await location(source)).toEqual(second)
   })
