@@ -3,6 +3,8 @@ import { expect, test } from "vitest"
 
 import { ENTITY_FACT_SCAN } from "../cloud-api/knowledge-entities.js"
 import { processUntilIdle } from "../ingest.js"
+import { scriptedDistiller } from "../ingest/distill-test-support.js"
+import { quoteHash, syncFactProvenance } from "../memory/provenance.js"
 import { keyHeaders } from "./api-key-test-support.js"
 import { fileClient } from "./file-test-support.js"
 import { openReadWorld } from "./read-root-test-support.js"
@@ -39,6 +41,72 @@ async function seed(db: Queryable, entry: string, count: number, name: string, s
     [TREE_TENANT, entry, count, name, seen, ENTITY],
   )
 }
+
+test("entity detail quotes the surviving source and omits the quote when both sentences are gone", async () => {
+  const { app, fixture, admin: owner, carol, files } = await openReadWorld({
+    env: { MIRABASE_KNOWLEDGE_MAP: "on", MIRABASE_AUTO_DISTILL: "on", MIRABASE_AUTO_DISTILL_DELAY_SECONDS: "3600" },
+  })
+  try {
+    const first = "Orion launches on 2026-10-03."
+    const second = "The team approved the Orion release."
+    const file = await files.write("/orion.md", `${first}\n\n${second}`)
+    await processUntilIdle(fixture.engine)
+    const entry = file.entry.id
+    const id = `distill:${entry}:1`
+    await fixture.admin.query(
+      `INSERT INTO canonical_entities (id, tenant, entity_type, display_name, normalized_name, normalizer_version)
+       VALUES ($1, $2, 'term', 'Orion', 'orion', 'test')`, [ENTITY, TREE_TENANT],
+    )
+    await seed(fixture.admin, entry, 1, "Orion", "2026-01-01T00:00:00Z")
+    await fixture.admin.query("UPDATE facts SET sources = $2::jsonb WHERE id = $1", [
+      id, JSON.stringify([first, second].map((quote) => ({ rawEventId: entry, quote }))),
+    ])
+    const route = `/v2/knowledge/entities/${ENTITY}`
+    const detail = async () => {
+      const response = await app.request(route, { headers: keyHeaders(owner.token) })
+      expect(response.status, await response.clone().text()).toBe(200)
+      const body = await response.json() as { facts: { quote?: string }[] }
+      expect(body).toMatchObject({ fact_count: 1, facts: [{ memory_id: id, source: { entry_id: entry } }] })
+      const [fact] = body.facts
+      if (!fact) throw new Error("missing Orion fact")
+      return fact
+    }
+    // A legacy fact with no source rows keeps the first quote.
+    expect((await detail()).quote).toBe(first)
+    await syncFactProvenance(fixture.admin, TREE_TENANT, [id])
+    expect((await detail()).quote).toBe(first)
+    // Publish each edit but leave re-extraction pending. The fact still names both sources.
+    const distiller = scriptedDistiller(["ok"])
+    const publish = async (text: string) => {
+      const edit = await files.write("/orion.md", text)
+      await processUntilIdle({ ...fixture.engine, distiller })
+      expect(distiller.prompts).toHaveLength(0)
+      const provenance = await fixture.admin.query(
+        `SELECT quote_hash, state FROM memory_provenance WHERE tenant = $1 AND memory_id = $2 AND version_id = $3`,
+        [TREE_TENANT, id, edit.version_id],
+      )
+      expect(provenance.rows).toEqual(expect.arrayContaining([first, second].map((quote) => ({
+        quote_hash: quoteHash(quote), state: text === quote ? "live" : "stale",
+      }))))
+      return detail()
+    }
+    expect((await publish(first)).quote).toBe(first)
+    expect.soft((await publish(second)).quote).toBe(second)
+    expect((await app.request(route, { headers: keyHeaders(carol.token) })).status).toBe(404)
+    expect.soft(await publish("The next review is pending.")).not.toHaveProperty("quote")
+
+    // A live row from the original version alone cannot vouch for the new file.
+    const changed = await fixture.admin.query(
+      `UPDATE memory_provenance SET state = 'live', version_id = $1
+        WHERE tenant = $2 AND memory_id = $3 AND quote_hash = $4 RETURNING entry_id`,
+      [file.version_id, TREE_TENANT, id, quoteHash(first)],
+    )
+    expect(changed.rows).toHaveLength(1)
+    expect(await detail()).not.toHaveProperty("quote")
+  } finally {
+    await fixture.close()
+  }
+})
 
 test("out-of-scope facts cannot crowd a visible entity out of detail, including when a key narrows the Space", async () => {
   const { app, fixture, admin: owner, carol } = await openReadWorld({

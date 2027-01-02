@@ -67,6 +67,10 @@ Agents that share a Space can name themselves to each other, see what the others
 
 ## Waiting for processing
 
+A file can finish indexing before its facts are extracted again. For a file fact with recorded sources,
+`GET /v2/knowledge/entities/{id}` shows the first quote still marked live on the published version. If none
+qualifies, the fact remains readable without a `quote`. Check the file before acting on the fact's text.
+
 A write returns once it is committed; processing continues in the background. To hold the response until the new version is searchable, send `Prefer: wait=N` on the write, for example `PUT` or `PATCH` of a file, or `ingest`:
 
 - `N` is 0 to 10 seconds. With `for=memories` on a conversation `ingest` (`Prefer: wait=N; for=memories`), it is up to 30 seconds and waits until memories are distilled.

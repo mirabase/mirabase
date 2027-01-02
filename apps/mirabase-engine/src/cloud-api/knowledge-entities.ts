@@ -5,7 +5,7 @@ import { scopeEngine } from "../access/tenant-scope.js"
 import { FACT_ENTITY_TYPE } from "../consolidation/fact-entities.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
-import { KNOWLEDGE_COUNT_CAP } from "../knowledge/model.js"
+import { KNOWLEDGE_COUNT_CAP, quoteHashOf } from "../knowledge/model.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { readEntryPaths } from "../paths/resolve.js"
 import { bounded } from "./knowledge-view.js"
@@ -138,15 +138,19 @@ type FactRow = {
   readonly status: string
   readonly text: string
   readonly fact_sources: readonly { readonly rawEventId?: string; readonly quote?: string }[] | null
+  /** Null for non-files and legacy facts without provenance. An empty list means no current quote. */
+  readonly live_quotes: readonly string[] | null
   readonly entity_type: string
   readonly name: string
   readonly first_seen: string | null
   readonly last_seen: string | null
 }
 
-/** The quote of the fact from its own source, as the knowledge items give it. */
-function quoteOf(row: Pick<FactRow, "fact_sources" | "entry_id">): string | undefined {
-  return (row.fact_sources ?? []).find((source) => source.rawEventId === row.entry_id && typeof source.quote === "string" && source.quote !== "")?.quote
+/** An edit can remove the first quote before extraction replaces the fact. Preserve extraction order among survivors. */
+function quoteOf(row: Pick<FactRow, "fact_sources" | "entry_id" | "live_quotes">): string | undefined {
+  const live = row.live_quotes === null ? undefined : new Set(row.live_quotes)
+  return row.fact_sources?.find((source) => source.rawEventId === row.entry_id && typeof source.quote === "string" && source.quote !== ""
+    && (live === undefined || live.has(quoteHashOf(source.quote))))?.quote
 }
 
 /**
@@ -175,6 +179,12 @@ export async function readKnowledgeEntity(engine: Engine, auth: AuthContext, ent
        )
        SELECT vis.id, vis.entry_id, vis.space_id, vis.kind, vis.status, vis.text,
               (SELECT f.sources FROM facts f WHERE f.tenant = ${tenant} AND f.id = vis.id) AS fact_sources,
+              (SELECT CASE WHEN count(*) > 0 THEN COALESCE(array_agg(p.quote_hash)
+                        FILTER (WHERE p.state = 'live' AND p.version_id = src.current_version_id), '{}') END
+                 FROM memory_provenance AS p
+                 JOIN entries AS src ON src.tenant = p.tenant AND src.id = p.entry_id AND src.source_type = 'file'
+                WHERE p.tenant = ${tenant} AND p.memory_kind = 'fact' AND p.memory_id = vis.id
+                  AND p.entry_id = vis.entry_id AND p.origin = 'source') AS live_quotes,
               m.entity_type, m.name,
               ${utcTimestampText("m.first_seen")} AS first_seen, ${utcTimestampText("m.last_seen")} AS last_seen
          FROM (${visible}) AS vis

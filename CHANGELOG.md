@@ -82,6 +82,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `mirabase-hermes`: cloned, copied, or imported profiles keep memory off and send nothing until given a Space (#424).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.12.0`.
+- Entity details now show the first quote still live on the published file version. If all recorded quotes
+  are out of date, the fact stays readable without a quote until extraction catches up (#704).
 
 ### Fixed
 
