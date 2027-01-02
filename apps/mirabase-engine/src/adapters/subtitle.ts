@@ -38,6 +38,28 @@ function clean(value: string): string {
   return normalizeDocumentText(document.body.textContent ?? "").replace(/\s+/gu, " ").trim()
 }
 
+const VOICE = /<v(?:\.[^\s>]+)?\s+([^\s>][^>]*)>/gu
+
+/**
+ * Who says what in one cue. WebVTT lets a cue hold several voices (`<v Ann>Ready?</v> <v Bo>No.</v>`), and each must
+ * keep its own words. With one voice, the whole cue is that speaker's, text outside the tag included.
+ */
+function turns(body: string): readonly { readonly speaker?: string; readonly text: string }[] {
+  const voices = [...throughLast(body, ">").matchAll(VOICE)]
+    .map((match) => ({ at: match.index, speaker: clean(match[1] ?? "") || undefined }))
+  if (new Set(voices.map((voice) => voice.speaker)).size < 2) return [turn(voices[0]?.speaker, body)]
+  // Voices in a row with one name are one turn.
+  const starts = voices.filter((voice, index) => index === 0 || voice.speaker !== voices[index - 1]?.speaker)
+  return [
+    turn(undefined, body.slice(0, starts[0]?.at)),
+    ...starts.map((voice, index) => turn(voice.speaker, body.slice(voice.at, starts[index + 1]?.at))),
+  ]
+}
+
+function turn(speaker: string | undefined, body: string): { readonly speaker?: string; readonly text: string } {
+  return { text: clean(body), ...(speaker === undefined ? {} : { speaker }) }
+}
+
 export function parseSubtitle(file: FilePayload, format: "srt" | "vtt"): ParsedDocument {
   const decoded = decodeTextBytes(file)
   const blocks = decoded.text.replace(/^\ufeff/u, "").replace(/\r\n?/gu, "\n").split(/\n[ \t]*\n+/u)
@@ -53,23 +75,25 @@ export function parseSubtitle(file: FilePayload, format: "srt" | "vtt"): ParsedD
     const end = time(match?.[2] ?? "")
     if (start === undefined || end === undefined || end <= start) continue
     const body = lines.slice(timing + 1).join(" ")
-    const voice = /<v(?:\.[^\s>]+)?\s+([^\s>][^>]*)>/u.exec(throughLast(body, ">"))?.[1]
-    const speaker = voice === undefined ? undefined : clean(voice) || undefined
-    const text = clean(body)
-    if (text === "") continue
-    const key = `${start}:${end}:${speaker ?? ""}`
-    const previous = byTime.get(key)
-    if (previous !== undefined) {
-      const prefix = speaker === undefined ? "" : `${speaker}：`
-      const earlier = previous.text.slice(prefix.length)
-      if (text.includes(earlier)) previous.text = `${prefix}${text}`
-      else if (!earlier.includes(text)) previous.text += ` ${text}`
-      continue
+    const spoken: (string | undefined)[] = []
+    for (const { speaker, text } of turns(body)) {
+      if (text === "") continue
+      // A later cue for the same time repeats or completes this one, turn by turn: the key counts a speaker's turns.
+      const key = `${start}:${end}:${spoken.filter((name) => name === speaker).length}:${speaker ?? ""}`
+      spoken.push(speaker)
+      const previous = byTime.get(key)
+      if (previous !== undefined) {
+        const prefix = speaker === undefined ? "" : `${speaker}：`
+        const earlier = previous.text.slice(prefix.length)
+        if (text.includes(earlier)) previous.text = `${prefix}${text}`
+        else if (!earlier.includes(text)) previous.text += ` ${text}`
+        continue
+      }
+      const cue = { id: String(cues.length + 1), start_ms: start, end_ms: end,
+        text: speaker === undefined ? text : `${speaker}：${text}`, ...(speaker === undefined ? {} : { speaker }) }
+      cues.push(cue)
+      byTime.set(key, cue)
     }
-    const cue = { id: String(cues.length + 1), start_ms: start, end_ms: end,
-      text: speaker === undefined ? text : `${speaker}：${text}`, ...(speaker === undefined ? {} : { speaker }) }
-    cues.push(cue)
-    byTime.set(key, cue)
   }
   if (cues.length === 0 && decoded.text.trim() !== "") {
     throw new PermanentProcessingError("unsupported_input: the subtitle file has no readable timeline")

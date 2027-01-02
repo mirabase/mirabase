@@ -19,5 +19,7 @@
  *
  * "7": windows-1252 text whose only non-ASCII bytes are marks or letters next to ASCII letters (`don’t`, `¡Hola`) is no
  * longer decoded as Shift_JIS or Big5.
+ *
+ * "8": a subtitle cue with several voices becomes one line for each speaker; all of it went to the first.
  */
-export const PARSER_VERSION = "7"
+export const PARSER_VERSION = "8"
