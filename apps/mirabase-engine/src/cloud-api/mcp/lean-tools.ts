@@ -19,7 +19,7 @@ import { savedSpaceData, savedSpaceFields, savedSpaceText, type SavedSpace } fro
 import { spaceDirectoryLines, type SpaceDirectory } from "./space-directory.js"
 import { gettingStartedFor, type WritesBlocked } from "./error-hints.js"
 import {
-  ADDS, compactInputSchema, keptPreview, redactedMemoryText, invalidParams, READS, REMOVES, RESERVED_METADATA_KEYS_NOTE, servesLane, spacePath, STORED_CONTENT_NOTICE,
+  ADDS, compactInputSchema, keptPreview, redactedMemoryText, invalidParams, PROPOSAL_READ_HINT, READS, REMOVES, RESERVED_METADATA_KEYS_NOTE, servesLane, spacePath, STORED_CONTENT_NOTICE,
   type DeveloperMcpTool, type DeveloperToolBehavior, type DeveloperToolContext, type OutputSchema,
 } from "./developer-tools.js"
 import { oauthGrantOf } from "./oauth-scopes.js"
@@ -555,7 +555,7 @@ async function save(context: DeveloperToolContext, input: z.output<typeof SAVE>)
     if (result.body["applied"] === false) {
       return {
         ok: true,
-        text: `Proposed, not saved: you may not change ${input.path ?? ""}${inSpace(where)} directly, so it waits for a reviewer (proposal ${String(result.body["proposal_id"])}). The file is unchanged until then.`,
+        text: `Proposed, not saved: you may not change ${input.path ?? ""}${inSpace(where)} directly, so it waits for a reviewer (proposal ${String(result.body["proposal_id"])}). ${PROPOSAL_READ_HINT}`,
         structured: { saved_as: "proposal", path: input.path, entry_id: result.body["entry_id"], proposal_id: result.body["proposal_id"], ...where },
       }
     }

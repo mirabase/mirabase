@@ -209,6 +209,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Console: the command palette finds commands whether or not you type their accents, so `anadir` finds "Añadir memoria".
 - CLI: `mirabase space`, `key`, `team` and `git` now name an unknown subcommand before the usage, as `mirabase branch`
   already did, and `git` does so before it asks for `--space`.
+- MCP proposal receipts now tell agents to reread the file because other editors can change it during review.
 - `@mirabase/migrate`: the `generic` source reads a `user_id`, `owner`, `session_id` or `conversation_id` that is a number.
   Before, it passed over them, and the messages of all users became one conversation without a user. If you already
   imported a file like this, undo that import with `mirabase-migrate undo --state <file> --apply` before you import it

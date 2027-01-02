@@ -69,6 +69,8 @@ describe("mira_save says where it saved", () => {
   test("a proposal names the Space it waits in", async () => {
     const proposed = await run("mira_save", { kind: "file", path: "/a.md", content: "x", space: "ext:design" }, context({ applied: false, proposal_id: "prp_1", entry_id: "ent_1" }, { space: DESIGN }))
     expect(proposed.text).toContain("Proposed, not saved: you may not change /a.md in \"Mirabase 设计\" directly")
+    expect(proposed.text).toContain("Other editors can still change the file. Read it again")
+    expect(proposed.text).not.toContain("unchanged until")
     expect(proposed.structured).toMatchObject({ saved_as: "proposal", space_id: "col_design" })
   })
 

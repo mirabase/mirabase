@@ -588,7 +588,7 @@ function idempotency(key: string | undefined): { readonly idempotencyKey?: strin
  * Write tool results say when the version becomes searchable. `knowledge.state` in the receipt is for programs; a model
  * usually reads only the text and may search right after writing. `indexing` is added only while indexing is unfinished
  * and says how the version can be found now and how to check progress. A write that became a proposal (the 202
- * receipt, `applied: false`) gets `proposal` instead: the file is unchanged until a reviewer approves. Both are added to
+ * receipt, `applied: false`) gets `proposal` instead. Other writes can still change the file. Both notes are added to
  * MCP results only; `/v2` receipts are unchanged.
  */
 const INDEXING_NOTES: Readonly<Record<string, string>> = {
@@ -597,7 +597,8 @@ const INDEXING_NOTES: Readonly<Record<string, string>> = {
   failed: "Stored, but processing failed, so search does not find it.",
 }
 
-const PROPOSAL_NOTE = "Proposed, not written: you may not change this file directly, so a reviewer must approve the change. The file is unchanged until then. Check it with mira.proposals (action get)."
+export const PROPOSAL_READ_HINT = "Other editors can still change the file. Read it again before relying on its contents."
+const PROPOSAL_NOTE = `Proposed, not written: you may not change this file directly, so a reviewer must approve the change. ${PROPOSAL_READ_HINT} If mira.proposals is listed, check the status with action get. Otherwise ask a reviewer.`
 
 export function withIndexingNote(response: JsonRpcResponse, check: string): JsonRpcResponse {
   if (!("result" in response)) return response
