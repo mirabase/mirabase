@@ -30,7 +30,7 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Self-hosting](self-hosting.md) | The starter, Docker Compose on one machine, Kubernetes (Helm), AWS, migrations, keys, sizing, logs, security, backups, upgrades |
 | [Configuration](configuration.md) | Required settings, models, processes and limits |
 | [Models and what gets installed](models.md) | Every model role, which are required, local and hosted options, and the containers each stack installs |
-| [Use a local model for agent memory in Mirabase](local-models.md) | Connect Ollama, LM Studio or another local model server: the two presets, how many requests at once, context size, waits |
+| [Use a local model for agent memory in Mirabase](local-models.md) ([中文](zh-CN/local-models.md)) | Connect Ollama, LM Studio or another local model server: the two presets, how many requests at once, context size, waits |
 | [Operations](operations.md) | Check, back up and restore a Compose, Kubernetes or AWS deployment; rebuild the vector index |
 | [Monitoring](monitoring.md) | Scraping `/metrics`, the bundled alert rules and Grafana dashboard, what each alert means |
 | [Guide: a personal Mac with local models](guides/mac-local-models.md) | One person, the one-machine stack, Ollama or LM Studio, nothing sent to a hosted model |
