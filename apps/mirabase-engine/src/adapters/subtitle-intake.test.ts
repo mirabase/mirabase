@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
-import { expect, test } from "vitest"
-import { assembleAudio, audioSegmentsMeta } from "@mirabase/document-parsing"
+import { describe, expect, test } from "vitest"
+import { assembleAudio, audioSegmentsMeta, type AudioSegment } from "@mirabase/document-parsing"
 import { chunkSpans } from "@mirabase/chunking"
 import { chunkLocatorSets } from "@mirabase/evidence"
 import { classifyFile, isSupportedUpload, parseTextFile } from "./parsers.js"
@@ -48,4 +48,39 @@ test("growing duplicate cues retain the longest text once per speaker", () => {
   const parsed = parseTextFile({ filename: "rolling.vtt", mime: "text/vtt", bytes: Buffer.from("WEBVTT\n\n00:01 --> 00:02\n<v 小王>今天\n\n00:01 --> 00:02\n<v 小王>今天讨论预算\n\n00:01 --> 00:02\n<v 小王>今天讨论预算") })
   expect(parsed.content).toBe("[0:01] 小王：今天讨论预算")
   expect(parsed.meta?.["subtitle"]).toMatchObject({ cue_count: 1 })
+})
+
+describe("a cue with several voices", () => {
+  const vtt = (...cues: string[]) => {
+    const parsed = parseTextFile({ filename: "call.vtt", mime: "text/vtt", bytes: Buffer.from(["WEBVTT", ...cues.map((cue) => `00:01.000 --> 00:04.000\n${cue}`)].join("\n\n")) })
+    const { segments } = parsed.meta?.["audio_segments"] as { segments: AudioSegment[] }
+    return { lines: parsed.content.split("\n"), segments, content: Buffer.from(parsed.content) }
+  }
+
+  test("gives each speaker their own line and segment", () => {
+    const { lines, segments, content } = vtt("<v Ann>We ship on Friday.</v>\n<v.loud Bo>No, we wait for legal.</v>")
+    expect(lines).toEqual(["[0:01] Ann：We ship on Friday.", "[0:01] Bo：No, we wait for legal."])
+    expect(segments.map(({ speaker, start_ms, end_ms }) => ({ speaker, start_ms, end_ms }))).toEqual([
+      { speaker: "Ann", start_ms: 1000, end_ms: 4000 }, { speaker: "Bo", start_ms: 1000, end_ms: 4000 },
+    ])
+    expect(segments.map(({ start, end }) => content.subarray(start, end).toString("utf8"))).toEqual(lines)
+  })
+
+  test("keeps the order of turns when a speaker answers again", () => {
+    expect(vtt("<v Ann>Ready?</v> <v Bo>No.</v> <v Ann>No?</v>").lines)
+      .toEqual(["[0:01] Ann：Ready?", "[0:01] Bo：No.", "[0:01] Ann：No?"])
+  })
+
+  test("leaves text before the first voice without a speaker", () => {
+    expect(vtt("(music) <v Ann>Hi.</v> <v Bo>Hello.</v>").lines).toEqual(["[0:01] (music)", "[0:01] Ann：Hi.", "[0:01] Bo：Hello."])
+  })
+
+  test("still completes a cue that grows", () => {
+    expect(vtt("<v Ann>Ready?</v>", "<v Ann>Ready?</v> <v Bo>No</v>", "<v Ann>Ready?</v> <v Bo>No, not yet.</v>").lines)
+      .toEqual(["[0:01] Ann：Ready?", "[0:01] Bo：No, not yet."])
+  })
+
+  test("keeps a cue with one voice whole", () => {
+    expect(vtt("<v Ann>One.</v> and <v Ann>two.</v> (laughs)").lines).toEqual(["[0:01] Ann：One. and two. (laughs)"])
+  })
 })

@@ -85,6 +85,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Subtitles: a WebVTT cue in which several people speak (`<v Ann>Ready?</v> <v Bo>No.</v>`) becomes one line for each
+  speaker. All of it was stored as said by the first one. Reprocess a file that is already imported to correct it.
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was
