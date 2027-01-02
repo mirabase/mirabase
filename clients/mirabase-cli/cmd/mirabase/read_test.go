@@ -209,6 +209,56 @@ func TestPullCommandKeepsLocalEdits(t *testing.T) {
 	}
 }
 
+// --json names every file that failed or was skipped, with the reason the log line gives, so a script can tell what it
+// does not have. The two lists are always there and as long as the two counts.
+func TestPullJSONNamesFailedAndSkippedFiles(t *testing.T) {
+	c := fakeSpace(t)
+	if _, err := c.PutFile(context.Background(), "s", "", "/sub/.git/config", strings.NewReader("x"), 1,
+		api.PutOptions{MediaType: "text/plain", Idem: "git"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	// A file where the Space has a folder: nothing in /notes can be written.
+	if err := os.WriteFile(filepath.Join(dir, "notes"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	type issue struct{ Path, Reason string }
+	type summary struct {
+		Failed, Skipped int
+		FailedFiles     []issue `json:"failed_files"`
+		SkippedFiles    []issue `json:"skipped_files"`
+	}
+	for _, extra := range [][]string{{"--dry-run"}, nil} {
+		var out bytes.Buffer
+		code, _ := runPull(context.Background(), &out, append([]string{dir, "--space", "s", "--json"}, extra...))
+		var got summary
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil || code != 1 {
+			t.Fatalf("%v: code %d, %v: %s", extra, code, err, out.String())
+		}
+		if len(got.FailedFiles) != got.Failed || len(got.SkippedFiles) != got.Skipped || got.Failed == 0 || got.Skipped == 0 {
+			t.Fatalf("%v: the lists do not match the counts: %s", extra, out.String())
+		}
+		failed, skipped := map[string]string{}, map[string]string{}
+		for _, f := range got.FailedFiles {
+			failed[f.Path] = f.Reason
+		}
+		for _, f := range got.SkippedFiles {
+			skipped[f.Path] = f.Reason
+		}
+		if failed["/notes/plan.md"] == "" || failed["/notes/笔记/会议 纪要.md"] == "" {
+			t.Errorf("%v: failed_files: %v", extra, failed)
+		}
+		if skipped["/sub/.git/config"] != "Git's own data is not downloaded" {
+			t.Errorf("%v: skipped_files: %v", extra, skipped)
+		}
+	}
+	var out bytes.Buffer
+	if code, err := runPull(context.Background(), &out, []string{t.TempDir(), "--space", "s", "--path", "/other", "--json"}); code != 0 || err != nil ||
+		!strings.Contains(out.String(), `"failed_files":[]`) || !strings.Contains(out.String(), `"skipped_files":[]`) {
+		t.Fatalf("nothing left out: %d %v %s", code, err, out.String())
+	}
+}
+
 func TestPullRefusesASyncDirectory(t *testing.T) {
 	fakeSpace(t)
 	dir := t.TempDir()

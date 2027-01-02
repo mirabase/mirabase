@@ -37,6 +37,7 @@ import (
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/confine"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
@@ -89,9 +90,35 @@ type Result struct {
 	Kept []string
 	// Skipped: entries that are neither a file nor a directory, and with Text, files that have no text view.
 	Skipped int
+	// FailedFiles and SkippedFiles name every entry counted in Failed and Skipped, in path order.
+	FailedFiles  []Issue
+	SkippedFiles []Issue
 	// Gone: files pulled earlier that the server no longer lists. They are left on disk.
 	Gone int
 }
+
+// Issue is an entry of the Space that was not downloaded, by its server path, and why. Reason is redacted like a log
+// line: an error can quote what a server or proxy sent back.
+type Issue struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+func (r *Result) fail(path, reason string) {
+	r.Failed++
+	r.FailedFiles = append(r.FailedFiles, Issue{path, logx.Redact(reason)})
+}
+
+func (r *Result) skip(path, reason string) {
+	r.Skipped++
+	r.SkippedFiles = append(r.SkippedFiles, Issue{path, logx.Redact(reason)})
+}
+
+const (
+	gitReason     = "Git's own data is not downloaded"
+	noTextReason  = "it has no text view; pull without --text for its bytes"
+	stoppedReason = "the pull was stopped before this file"
+)
 
 type entry struct {
 	ETag  string `json:"etag"`
@@ -226,21 +253,22 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 	for _, n := range nodes {
 		shown := pathkey.Display(n.Path)
 		if n.Kind != "file" && n.Kind != "dir" {
-			res.Skipped++
-			logf("skipped %s: a %s is not downloaded", shown, pathkey.Display(n.Kind))
+			reason := fmt.Sprintf("a %s is not downloaded", pathkey.Display(n.Kind))
+			res.skip(n.Path, reason)
+			logf("skipped %s: %s", shown, reason)
 			continue
 		}
 		rel, err := localPath(base, n, o.Text)
 		if err != nil {
-			res.Failed++
+			res.fail(n.Path, err.Error())
 			logf("failed %s: %v", shown, err)
 			continue
 		}
 		// Git runs commands that its directory names, so that one is never written.
 		if names := strings.Split(rel, "/"); slices.ContainsFunc(names, pathkey.IsDotGit) {
-			res.Skipped++
+			res.skip(n.Path, gitReason)
 			if pathkey.IsDotGit(names[len(names)-1]) {
-				logf("skipped %s: Git's own data is not downloaded", shown)
+				logf("skipped %s: %s", shown, gitReason)
 			}
 			continue
 		}
@@ -252,17 +280,19 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 				err = confine.MkdirAll(root, rel)
 			}
 			if err != nil {
-				res.Failed++
-				logf("failed %s: %v", shown, localError(err, o.Dir))
+				err = localError(err, o.Dir)
+				res.fail(n.Path, err.Error())
+				logf("failed %s: %v", shown, err)
 			}
 			continue
 		}
 		if other, dup := taken[pathkey.Key(rel)]; dup {
-			res.Failed++
+			reason := fmt.Sprintf("name collision with %s: both would be saved as %s; pull one of them on its own with --path", pathkey.Display(other), rel)
+			res.fail(n.Path, reason)
 			if prev, known := old.Files[rel]; known {
 				next.Files[rel] = prev
 			}
-			logf("failed %s: name collision with %s: both would be saved as %s; pull one of them on its own with --path", shown, pathkey.Display(other), rel)
+			logf("failed %s: %s", shown, reason)
 			continue
 		}
 		taken[pathkey.Key(rel)] = n.Path
@@ -296,9 +326,10 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 				}
 				if o.DryRun {
 					if err := checkDryRunFile(root, j.rel); err != nil {
+						err = localError(err, o.Dir)
 						mu.Lock()
-						res.Failed++
-						logf("failed %s: %v", pathkey.Display(j.node.Path), localError(err, o.Dir))
+						res.fail(j.node.Path, err.Error())
+						logf("failed %s: %v", pathkey.Display(j.node.Path), err)
 						mu.Unlock()
 						continue
 					}
@@ -322,15 +353,16 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 						saveManifest(root, checkpoint(old, next))
 					}
 				case o.Text && api.CodeOf(err) == "view_not_available":
-					res.Skipped++
-					logf("skipped %s: it has no text view; pull without --text for its bytes", pathkey.Display(j.node.Path))
+					res.skip(j.node.Path, noTextReason)
+					logf("skipped %s: %s", pathkey.Display(j.node.Path), noTextReason)
 				default:
-					res.Failed++
+					err = localError(err, o.Dir)
+					res.fail(j.node.Path, err.Error())
 					if known {
 						// The copy from an earlier run is still what the manifest says it is.
 						next.Files[j.rel] = prev
 					}
-					logf("failed %s: %v", pathkey.Display(j.node.Path), localError(err, o.Dir))
+					logf("failed %s: %v", pathkey.Display(j.node.Path), err)
 				}
 				mu.Unlock()
 			}
@@ -354,7 +386,7 @@ dispatch:
 	wg.Wait()
 	// Count unsent files after workers exit so res and next.Files are never touched concurrently.
 	for _, j := range unsent {
-		res.Failed++
+		res.fail(j.node.Path, stoppedReason)
 		if prev, known := old.Files[j.rel]; known {
 			next.Files[j.rel] = prev
 		}
@@ -371,6 +403,9 @@ dispatch:
 	}
 	sort.Strings(res.Kept)
 	sort.Strings(res.WouldDownload)
+	for _, list := range [][]Issue{res.FailedFiles, res.SkippedFiles} {
+		sort.SliceStable(list, func(a, b int) bool { return list[a].Path < list[b].Path })
+	}
 	if !o.DryRun {
 		if err := saveManifest(root, next); err != nil {
 			return res, fmt.Errorf("write %s: %w", ManifestName, err)

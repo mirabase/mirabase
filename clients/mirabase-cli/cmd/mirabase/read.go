@@ -233,7 +233,7 @@ func newPullFlagSet(o *pullFlags) *flag.FlagSet {
 	fs.BoolVar(&o.force, "force", false, "overwrite files that were modified in <dir> with the server's versions")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "list the files that would be downloaded and write nothing")
 	fs.IntVar(&o.jobs, "jobs", pull.DefaultJobs, fmt.Sprintf("files downloaded at once, 1 to %d", pull.MaxJobs))
-	fs.BoolVar(&o.asJSON, "json", false, "print the summary as one JSON object, with the path of every kept file (and every file to download on --dry-run)")
+	fs.BoolVar(&o.asJSON, "json", false, "print the summary as one JSON object, with the path of every kept, failed and skipped file (and every file to download on --dry-run)")
 	setUsage(fs, pullUsage+"\n\nDownload main, or one directory of it, into <dir>. No branch is created and nothing is uploaded; a read-only\nkey is enough. Running it again downloads only what changed on the server or was deleted in <dir>;\n"+pull.ManifestName+" in <dir> records what was downloaded. A file you modified in <dir> is not overwritten: it is\nreported as "+keptStatus+" until you pass --force. Files removed on the server are left in <dir>.\nA .git folder or file of the Space is not downloaded. With --dry-run, list what would be downloaded without\nwriting anything.\nTo edit and upload, use mirabase sync in another directory. Example:\n  mirabase pull ./notes --space default --path /notes")
 	return fs
 }
@@ -285,31 +285,35 @@ func runPull(ctx context.Context, w io.Writer, args []string) (int, error) {
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
 		enc.Encode(struct {
-			Space      string     `json:"space"`
-			Path       string     `json:"path"`
-			Dir        string     `json:"dir"`
-			DryRun     bool       `json:"dry_run,omitempty"`
-			Downloaded int        `json:"downloaded"`
-			Unchanged  int        `json:"unchanged"`
-			Kept       []keptFile `json:"kept"`
-			Failed     int        `json:"failed"`
-			Skipped    int        `json:"skipped"`
-			Gone       int        `json:"gone"`
-			Files      *[]string  `json:"files,omitempty"`
-			Note       string     `json:"note,omitempty"`
+			Space        string       `json:"space"`
+			Path         string       `json:"path"`
+			Dir          string       `json:"dir"`
+			DryRun       bool         `json:"dry_run,omitempty"`
+			Downloaded   int          `json:"downloaded"`
+			Unchanged    int          `json:"unchanged"`
+			Kept         []keptFile   `json:"kept"`
+			Failed       int          `json:"failed"`
+			FailedFiles  []pull.Issue `json:"failed_files"`
+			Skipped      int          `json:"skipped"`
+			SkippedFiles []pull.Issue `json:"skipped_files"`
+			Gone         int          `json:"gone"`
+			Files        *[]string    `json:"files,omitempty"`
+			Note         string       `json:"note,omitempty"`
 		}{
-			Space:      o.space,
-			Path:       from,
-			Dir:        dir,
-			DryRun:     o.dryRun,
-			Downloaded: res.Downloaded,
-			Unchanged:  res.Unchanged,
-			Kept:       kept,
-			Failed:     res.Failed,
-			Skipped:    res.Skipped,
-			Gone:       res.Gone,
-			Files:      files,
-			Note:       note,
+			Space:        o.space,
+			Path:         from,
+			Dir:          dir,
+			DryRun:       o.dryRun,
+			Downloaded:   res.Downloaded,
+			Unchanged:    res.Unchanged,
+			Kept:         kept,
+			Failed:       res.Failed,
+			FailedFiles:  append([]pull.Issue{}, res.FailedFiles...),
+			Skipped:      res.Skipped,
+			SkippedFiles: append([]pull.Issue{}, res.SkippedFiles...),
+			Gone:         res.Gone,
+			Files:        files,
+			Note:         note,
 		})
 	} else {
 		action := "downloaded"

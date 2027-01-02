@@ -145,7 +145,7 @@ A binary built without that step (a plain `go build` or `go install`) serves a s
 
 Run `mirabase pull ./notes --space default --dry-run` to list the files that would download and see the counts without fetching file contents, creating directories or writing a manifest. Locally edited files are kept. Add `--force` to see which edits a real pull would overwrite. Keep `--dry-run` in the command to preview only.
 
-For scripts, `--json` returns one object with `dry_run: true` and a `files` array. With `--text`, only a real pull can tell which files have no text version.
+For scripts, `--json` returns one object with `dry_run: true` and a `files` array. With or without `--dry-run`, `failed_files` and `skipped_files` name every entry counted in `failed` and `skipped`, each with its `path` and a `reason`; what is inside a `.git` folder is listed too. With `--text`, only a real pull can tell which files have no text version.
 
 ### What sync leaves out
 

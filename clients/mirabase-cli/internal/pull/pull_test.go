@@ -227,12 +227,37 @@ func TestPullReportsFailedFiles(t *testing.T) {
 	if len(r.logs) != 1 || !strings.Contains(r.logs[0], "/bad.md") {
 		t.Fatalf("logs: %v", r.logs)
 	}
+	if len(res.FailedFiles) != 1 || res.FailedFiles[0].Path != "/bad.md" || !strings.Contains(res.FailedFiles[0].Reason, "no such file") {
+		t.Fatalf("FailedFiles: %+v", res.FailedFiles)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "bad.md")); err == nil {
 		t.Fatal("a failed file was written")
 	}
 	r.refuse = ""
 	if res = r.pull(t, Options{Dir: dir}); res.Downloaded != 1 || res.Unchanged != 1 || res.Failed != 0 {
 		t.Fatalf("retry: %+v", res)
+	}
+}
+
+// A reason is written to stdout, where a script may store it: it is masked like a log line.
+func TestPullReasonsHoldNoCredentials(t *testing.T) {
+	one := int64(1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/files") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(403)
+			w.Write([]byte(`{"error":{"code":"forbidden","status":403,"message":"rejected Authorization: Bearer mb_live_SECRETSECRET for http://user:pw@proxy/","request_id":"req_t"}}`))
+			return
+		}
+		json.NewEncoder(w).Encode(api.TreePage{Data: []api.TreeNode{{Path: "/a.md", Kind: "file", ETag: `"v1"`, Size: &one}}})
+	}))
+	defer srv.Close()
+	res, err := Run(context.Background(), api.New(srv.URL, "k"), Options{Space: "s", Dir: t.TempDir()})
+	if err != nil || len(res.FailedFiles) != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := res.FailedFiles[0].Reason; strings.Contains(got, "SECRET") || strings.Contains(got, "user:pw") || !strings.Contains(got, "rejected") {
+		t.Fatalf("reason: %q", got)
 	}
 }
 
@@ -445,6 +470,11 @@ func TestPullLeavesGitDataOut(t *testing.T) {
 	if res.Downloaded != 3 || res.Skipped != 7 || res.Failed != 0 {
 		t.Errorf("%+v", res)
 	}
+	// Everything left out is named, also what gets no log line of its own.
+	if len(res.SkippedFiles) != res.Skipped || res.SkippedFiles[0] != (Issue{"/.git", gitReason}) ||
+		!slices.IsSortedFunc(res.SkippedFiles, func(a, b Issue) int { return strings.Compare(a.Path, b.Path) }) {
+		t.Errorf("SkippedFiles: %+v", res.SkippedFiles)
+	}
 	if got := content(t, filepath.Join(dir, ".git", "config")); got != "mine" {
 		t.Errorf(".git/config = %q", got)
 	}
@@ -537,6 +567,9 @@ func TestPullTextNameCollision(t *testing.T) {
 	if !strings.Contains(logs, "failed /a.pdf.txt: name collision with /a.pdf") || !strings.Contains(logs, "name collision with /B.PDF") {
 		t.Fatalf("logs: %s", logs)
 	}
+	if len(res.FailedFiles) != 2 || res.FailedFiles[1].Path != "/b.pdf.TXT" && res.FailedFiles[1].Path != "/a.pdf.txt" || !strings.Contains(res.FailedFiles[0].Reason, "name collision with ") {
+		t.Fatalf("FailedFiles: %+v", res.FailedFiles)
+	}
 	if got := content(t, filepath.Join(dir, "a.pdf.txt")); got != "text of the pdf" {
 		t.Fatalf("a.pdf.txt = %q", got)
 	}
@@ -590,6 +623,15 @@ func TestPullCancelDuringConcurrentDownloadDoesNotRace(t *testing.T) {
 	}
 	if res.Downloaded+res.Failed != count {
 		t.Fatalf("accounted %d != %d (%+v)", res.Downloaded+res.Failed, count, res)
+	}
+	stopped := 0
+	for _, f := range res.FailedFiles {
+		if f.Reason == stoppedReason {
+			stopped++
+		}
+	}
+	if len(res.FailedFiles) != res.Failed || stopped == 0 {
+		t.Fatalf("%d of %d failed files named, %d as not reached", len(res.FailedFiles), res.Failed, stopped)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, ManifestName))
 	if err != nil {
