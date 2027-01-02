@@ -36,6 +36,8 @@ const STAMP = /^\[(\d{4})-(\d{2})-(\d{2}) \(\w{3}\) (\d{2}):(\d{2})\] user: (.*)
 type Rule = { readonly when: string; readonly fact: Readonly<Record<string, unknown>>; readonly quote: string }
 
 const RULES: readonly Rule[] = [
+  { when: "# Current\nThe release is on Monday", quote: "The release is on Monday", fact: { id: "release", kind: "profile", statement: "The release is on Monday.", validFrom: "2019-02-01T00:00:00Z" } },
+  { when: "# Current\nThe release is on Friday", quote: "The release is on Friday", fact: { id: "release", kind: "profile", statement: "The release is on Friday.", validFrom: "2019-01-01T00:00:00Z" } },
   { when: "My PIN is 4321", quote: "My PIN is 4321", fact: { id: "pin", kind: "profile", statement: "User's PIN is 4321." } },
   { when: "I went shopping in Shanghai", quote: "I went shopping in Shanghai", fact: { id: "shop", kind: "event", statement: "User went shopping in Shanghai." } },
   { when: "The opinion of my team was positive", quote: "The opinion of my team was positive", fact: { id: "opinion", kind: "event", statement: "User's team had a positive opinion." } },
@@ -44,6 +46,7 @@ const RULES: readonly Rule[] = [
 ]
 
 const DIRECTIVES: readonly { readonly when: string; readonly keywords: string; readonly id: string }[] = [
+  { when: "Please forget the release", keywords: "release", id: "forget_release" },
   { when: "Please forget my PIN", keywords: "PIN", id: "forget_pin" },
   { when: "Please forget what I told you about my salary", keywords: "salary", id: "forget_pay" },
 ]
@@ -178,6 +181,32 @@ describe("what was said after the request (A4)", () => {
 })
 
 describe("a forgotten file memory stays forgotten when the file is distilled again (A2)", () => {
+  test.each(["direct", "trash"] as const)("undo skips a reused id with a new statement and quote (%s)", async (route) => {
+    const o = await open()
+    const path = "/notes/release.md"
+    const previous = "The release is on Friday."
+    const entry = await putFile(o, path, `# Current\n${previous}\n`)
+    expect(await memoryTexts(o)).toContain(previous)
+    await talk(o, "s-1", 5, "Please forget the release.")
+    const [request] = await forgetRequests(o)
+    expect(request?.memories.map((memory) => memory.text)).toEqual([previous])
+    // The extractor now cites Monday, even when Friday still occurs in an unrelated section.
+    const archive = route === "trash" ? `# Archive\n${previous}\n\n` : ""
+    await putFile(o, path, `${archive}# Current\nThe release is on Monday.\n`)
+    expect(await memoryTexts(o)).not.toContain(previous)
+    if (route === "trash") {
+      await ok(await send(o, "DELETE", `/v2/entries/${entry}`))
+      await processUntilIdle(o.fixture.engine)
+    }
+    const undo = await send(o, "POST", `/v2/forget-requests/${encodeURIComponent(request?.id ?? "")}/undo`)
+    expect((await ok<{ restored: unknown[] }>(undo)).restored).toEqual([])
+    if (route === "trash") {
+      await ok(await send(o, "POST", `/v2/entries/${entry}/restore`))
+      await processUntilIdle(o.fixture.engine)
+    }
+    expect(await memoryTexts(o)).not.toContain(previous)
+  })
+
   test("memory_exclude off and on, and an edit, do not bring it back; undo does", async () => {
     const o = await open()
     const entryId = await putFile(o, "/notes/pay.md", "My salary there is 142k a year.\n")
