@@ -4,6 +4,10 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
 
 ## Unreleased
 
+- Fixed: `Tree.List` pages keep the server's `changes_cursor` in `Page.ChangesCursor` instead of dropping it, so the
+  first page's cursor can be passed to `Changes.List` to resume the change feed after a listing. `Tree.Snapshot`
+  collects every node and returns the first page's `ChangesCursor` (`TreeSnapshot`), as the TypeScript and Python
+  SDKs' tree snapshot does.
 - Fixed: repeating a `Files.Upload` multipart upload with the same idempotency key after a crash now continues with the
   parts that arrived, where it used to fail with `upload_incomplete`. `Files.Upload` reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

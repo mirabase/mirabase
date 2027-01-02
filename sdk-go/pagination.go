@@ -5,11 +5,17 @@ import (
 	"iter"
 )
 
-// Page is one page of a list.
+// Page is one page of a list. It carries the page fields the SDK exposes, and can be encoded to JSON and decoded
+// again in another process.
 type Page[T any] struct {
 	Data []T `json:"data"`
 	// NextCursor is empty on the last page.
 	NextCursor string `json:"next_cursor,omitempty"`
+	// ChangesCursor is the change feed's position before a tree page was read. Tree.List sets it on each page the
+	// server sends it on; keep the first page's value and pass it to Changes.List to read what changed during or
+	// after the listing. Events the listing already showed may repeat, so apply them by EntryID. Other lists do not
+	// send one.
+	ChangesCursor string `json:"changes_cursor,omitempty"`
 
 	Meta ResponseMeta `json:"-"`
 }
@@ -40,7 +46,15 @@ func newPager[T any](fetch func(ctx context.Context, cursor string) (*Page[T], e
 	return &Pager[T]{fetch: fetch}
 }
 
-// Pages yields every page in order. After an error it stops.
+// Pages yields every page in order. After an error it stops. Each page keeps its Meta, NextCursor and the page
+// fields the list returns, such as Tree.List's ChangesCursor (the change feed's position before the page). To
+// resume a Space's change feed after a tree listing, keep the first page's ChangesCursor:
+//
+//	snapshot, err := mb.Tree.Snapshot(ctx, "/", nil) // or the first page from mb.Tree.List("/", nil).Pages(ctx)
+//	if err != nil {
+//		return err
+//	}
+//	feed, err := mb.Changes.List(ctx, &mirabase.ChangesListParams{Cursor: snapshot.ChangesCursor})
 func (p *Pager[T]) Pages(ctx context.Context) iter.Seq2[*Page[T], error] {
 	return func(yield func(*Page[T], error) bool) {
 		cursor := p.start

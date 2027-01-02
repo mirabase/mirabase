@@ -216,6 +216,23 @@ first10, err := mb.Entries.List(nil).Take(ctx, 10) // Limit is the page size, Ta
 page's `NextCursor` and resume with `.From(cursor)` (in another process, too). `Limit` in the params is the page size;
 `Take(ctx, n)` caps the total.
 
+`Tree.List` pages also carry the server's `ChangesCursor`, the change feed's position before that page was read.
+Keep the first page's value to read writes made during or after the listing with `Changes.List`; events the listing
+already showed may repeat, so apply them by `EntryID`. `Tree.Snapshot` collects every node and returns the first
+page's cursor:
+
+```go
+snapshot, err := mb.Tree.Snapshot(ctx, "/", &mirabase.TreeListParams{Recursive: true})
+if err != nil {
+	return err
+}
+feed, err := mb.Changes.List(ctx, &mirabase.ChangesListParams{Cursor: snapshot.ChangesCursor})
+if err != nil {
+	return err
+}
+fmt.Println(len(feed.Data), "changes since the snapshot")
+```
+
 ## Receiving webhooks
 
 Mirabase signs every webhook with `Mirabase-Signature: t=<unix seconds>,v1=<hex>`. Verify the raw body before parsing:

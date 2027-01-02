@@ -995,3 +995,151 @@ func TestFilesReadTextWindowRefusesNegativeValues(t *testing.T) {
 		t.Fatalf("sent %d requests", len(f.requests))
 	}
 }
+
+func TestTreeListPreservesChangesCursorAcrossPages(t *testing.T) {
+	f := newFakeServer(t).withDefaultSpace()
+	tree := "/v2/spaces/spc_default/tree"
+	f.queue("GET", tree, jsonReply(200, `{"data":[{"path":"/a","name":"a","kind":"file","entry_id":"e","version_id":"v1","updated_at":"2026-01-01T00:00:00Z"}],"next_cursor":"n2","changes_cursor":"ch1"}`))
+	f.queue("GET", tree, jsonReply(200, `{"data":[{"path":"/b","name":"b","kind":"dir","updated_at":"2026-01-01T00:00:00Z"}],"changes_cursor":"ch2"}`))
+	f.route("GET", "/v2/spaces/spc_default/changes", func(w http.ResponseWriter, r *recorded) {
+		if len(r.Query["cursor"]) > 0 && r.Query["cursor"][0] == "ch1" {
+			jsonReply(200, `{"data":[{"seq":1,"op":"update","entry_id":"e","path":"/a","version_id":"v2","created_at":"2026-01-01T00:00:01Z"}],"cursor":"cur_2","has_more":false}`)(w, r)
+			return
+		}
+		jsonReply(200, `{"data":[],"cursor":"cur_3","has_more":false}`)(w, r)
+	})
+	c, _ := newTestClient(t, f, WithSpace("spc_default"))
+	ctx := context.Background()
+
+	var pages []*Page[TreeNode]
+	for page, err := range c.Tree.List("/", nil).Pages(ctx) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages = append(pages, page)
+	}
+	if len(pages) != 2 {
+		t.Fatalf("got %d pages", len(pages))
+	}
+	if pages[0].ChangesCursor != "ch1" || pages[0].NextCursor != "n2" || len(pages[0].Data) != 1 || pages[0].Data[0].Path != "/a" {
+		t.Fatalf("first page %+v", pages[0])
+	}
+	if pages[1].ChangesCursor != "ch2" || pages[1].NextCursor != "" || len(pages[1].Data) != 1 || pages[1].Data[0].Path != "/b" {
+		t.Fatalf("last page %+v", pages[1])
+	}
+
+	saved, err := json.Marshal(pages[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), `"changes_cursor":"ch1"`) {
+		t.Fatalf("marshaled first page %s lost changes_cursor", saved)
+	}
+	var restored Page[TreeNode]
+	if err := json.Unmarshal(saved, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if restored.ChangesCursor != "ch1" || restored.NextCursor != "n2" || len(restored.Data) != 1 || restored.Data[0].Path != "/a" {
+		t.Fatalf("restored page %+v", restored)
+	}
+
+	feed, err := c.Changes.List(ctx, &ChangesListParams{Cursor: restored.ChangesCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(feed.Data) != 1 || feed.Data[0].Path != "/a" || feed.Data[0].VersionID != "v2" {
+		t.Fatalf("feed from first page cursor: %+v", feed)
+	}
+	reqs := f.to("GET", "/v2/spaces/spc_default/changes")
+	if len(reqs) != 1 || reqs[0].Query["cursor"][0] != "ch1" {
+		t.Fatalf("changes requests %+v", reqs)
+	}
+}
+
+func TestTreeListChangesCursorOnFirstMiddleAndLastPage(t *testing.T) {
+	f := newFakeServer(t).withDefaultSpace()
+	tree := "/v2/spaces/spc_default/tree"
+	f.queue("GET", tree, jsonReply(200, `{"data":[{"path":"/a","name":"a","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"next_cursor":"n2","changes_cursor":"ch1"}`)).
+		queue("GET", tree, jsonReply(200, `{"data":[{"path":"/b","name":"b","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"next_cursor":"n3","changes_cursor":"ch2"}`)).
+		queue("GET", tree, jsonReply(200, `{"data":[{"path":"/c","name":"c","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"changes_cursor":"ch3"}`))
+	c, _ := newTestClient(t, f, WithSpace("spc_default"))
+	var cursors []string
+	var nexts []string
+	for page, err := range c.Tree.List("/", nil).Pages(context.Background()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursors = append(cursors, page.ChangesCursor)
+		nexts = append(nexts, page.NextCursor)
+	}
+	if strings.Join(cursors, ",") != "ch1,ch2,ch3" || strings.Join(nexts, ",") != "n2,n3," {
+		t.Fatalf("cursors %v next %v", cursors, nexts)
+	}
+	reqs := f.to("GET", tree)
+	if len(reqs) != 3 || len(reqs[0].Query["cursor"]) != 0 || reqs[1].Query["cursor"][0] != "n2" || reqs[2].Query["cursor"][0] != "n3" {
+		t.Fatalf("tree requests %+v", reqs)
+	}
+}
+
+func TestTreeListEmptyChangesCursorIsOmitted(t *testing.T) {
+	f := newFakeServer(t).withDefaultSpace()
+	tree := "/v2/spaces/spc_default/tree"
+	f.queue("GET", tree, jsonReply(200, `{"data":[{"path":"/a","name":"a","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"next_cursor":"n2"}`)).
+		queue("GET", tree, jsonReply(200, `{"data":[{"path":"/b","name":"b","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"changes_cursor":"ch2"}`))
+	c, _ := newTestClient(t, f, WithSpace("spc_default"))
+	var pages []*Page[TreeNode]
+	for page, err := range c.Tree.List("/", nil).Pages(context.Background()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages = append(pages, page)
+	}
+	if len(pages) != 2 {
+		t.Fatalf("got %d pages", len(pages))
+	}
+	if pages[0].ChangesCursor != "" {
+		t.Fatalf("missing changes_cursor decoded as %q", pages[0].ChangesCursor)
+	}
+	if pages[1].ChangesCursor != "ch2" || pages[1].NextCursor != "" {
+		t.Fatalf("second page %+v", pages[1])
+	}
+	empty, err := json.Marshal(Page[TreeNode]{Data: []TreeNode{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(empty), "changes_cursor") || strings.Contains(string(empty), "next_cursor") {
+		t.Fatalf("empty page marshaled %s", empty)
+	}
+	var page Page[TreeNode]
+	if err := json.Unmarshal([]byte(`{"data":[],"changes_cursor":""}`), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.ChangesCursor != "" {
+		t.Fatalf("empty changes_cursor decoded as %q", page.ChangesCursor)
+	}
+}
+
+func TestTreeSnapshotKeepsFirstPageChangesCursor(t *testing.T) {
+	f := newFakeServer(t).withDefaultSpace()
+	tree := "/v2/spaces/spc_default/tree"
+	f.queue("GET", tree, jsonReply(200, `{"data":[{"path":"/a","name":"a","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"next_cursor":"n2","changes_cursor":"ch1"}`, "X-Request-Id", "req_first")).
+		queue("GET", tree, jsonReply(200, `{"data":[{"path":"/b","name":"b","kind":"file","updated_at":"2026-01-01T00:00:00Z"}],"changes_cursor":"ch2"}`, "X-Request-Id", "req_last"))
+	c, _ := newTestClient(t, f, WithSpace("spc_default"))
+	snapshot, err := c.Tree.Snapshot(context.Background(), "/", &TreeListParams{Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Nodes) != 2 || snapshot.Nodes[0].Path != "/a" || snapshot.Nodes[1].Path != "/b" {
+		t.Fatalf("nodes %+v", snapshot.Nodes)
+	}
+	if snapshot.ChangesCursor != "ch1" || snapshot.Meta.RequestID != "req_first" {
+		t.Fatalf("snapshot cursor %q meta %+v", snapshot.ChangesCursor, snapshot.Meta)
+	}
+	reqs := f.to("GET", tree)
+	if len(reqs) != 2 || reqs[0].Query["recursive"][0] != "true" || reqs[1].Query["cursor"][0] != "n2" {
+		t.Fatalf("tree requests %+v", reqs)
+	}
+	if _, err := c.Tree.Snapshot(context.Background(), "/", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing route error = %v", err)
+	}
+}

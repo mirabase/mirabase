@@ -25,8 +25,8 @@ type ChangesService struct{ c *Client }
 type ChangesListParams struct {
 	// Space defaults to the pinned Space, then the default Space.
 	Space string
-	// Cursor is where to continue: a ChangeFeed.Cursor, or a changes cursor from a tree listing. Empty starts from
-	// now.
+	// Cursor is where to continue: a ChangeFeed.Cursor, or a tree listing's first page Page.ChangesCursor (or
+	// TreeSnapshot.ChangesCursor). Empty starts from now.
 	Cursor string
 	// WaitSeconds holds the request up to this many seconds (at most 30) when no changes are ready.
 	WaitSeconds int
