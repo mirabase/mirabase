@@ -173,6 +173,7 @@ export class ChangesResource {
       for (const change of page.data) {
         const source = "source" in change ? change.source : "main";
         if (change.seq <= (lastSeq.get(source) ?? -1)) continue;
+        if (stopped()) return;
         lastSeq.set(source, change.seq);
         yield change;
       }

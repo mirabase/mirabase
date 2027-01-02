@@ -1186,6 +1186,30 @@ class Watch(Base):
         stream_holder.append(stream)
         self.assertEqual([item["seq"] for item in stream], [1])
 
+    def test_close_mid_page_stops_before_the_next_event_and_keeps_the_cursor(self) -> None:
+        self.server.queue("GET", CHANGES, page("c2", 1, 2))
+        stream = self.client().changes.watch(cursor="c0")
+        seqs = []
+        for item in stream:
+            seqs.append(item["seq"])
+            if item["seq"] == 1:
+                stream.close()
+        self.assertEqual(seqs, [1])
+        self.assertEqual(stream.cursor, "c0")
+        self.assertEqual(len(self.server.to("GET", CHANGES)), 1)
+
+    def test_close_on_the_final_event_advances_the_cursor(self) -> None:
+        self.server.queue("GET", CHANGES, page("c2", 1, 2))
+        stream = self.client().changes.watch(cursor="c0")
+        seqs = []
+        for item in stream:
+            seqs.append(item["seq"])
+            if item["seq"] == 2:
+                stream.close()
+        self.assertEqual(seqs, [1, 2])
+        self.assertEqual(stream.cursor, "c2")
+        self.assertEqual(len(self.server.to("GET", CHANGES)), 1)
+
 
 class TreeAndEntries(Base):
     def setUp(self) -> None:

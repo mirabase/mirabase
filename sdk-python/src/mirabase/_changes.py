@@ -96,6 +96,8 @@ class ChangeStream(Iterator[types.Change | types.BranchChange]):
                 source = change.get("source", "main")
                 if change["seq"] <= last_seq.get(source, -1):
                     continue
+                if self._stop.is_set():
+                    return
                 last_seq[source] = change["seq"]
                 yield change
             self.cursor = page["cursor"]

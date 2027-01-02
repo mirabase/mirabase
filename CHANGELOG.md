@@ -85,6 +85,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- TypeScript, Python and Go SDKs: stopping a change watch mid-page (`controller.abort()`, `stream.close()`, or
+  `cancel()`) now returns before yielding remaining buffered events or advancing the cursor (#631).
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was

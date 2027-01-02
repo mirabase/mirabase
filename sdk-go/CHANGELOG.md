@@ -4,6 +4,8 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
 
 ## Unreleased
 
+- Fixed: stopping `Changes.Watch` mid-page (`cancel()`) now returns before yielding remaining buffered events or
+  advancing `w.cursor` (#631).
 - Fixed: repeating a `Files.Upload` multipart upload with the same idempotency key after a crash now continues with the
   parts that arrived, where it used to fail with `upload_incomplete`. `Files.Upload` reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each

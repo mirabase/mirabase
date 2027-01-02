@@ -653,6 +653,34 @@ describe("changes.watch", () => {
     expect(seqs).toEqual([1]);
   });
 
+  test("aborting mid-page stops before the next event and keeps the cursor", async () => {
+    const controller = new AbortController();
+    server.queue("GET", CHANGES, page("c2", 1, 2));
+    const stream = mb.changes.watch({ cursor: "c0", signal: controller.signal });
+    const seqs: number[] = [];
+    for await (const item of stream) {
+      seqs.push(item.seq);
+      if (item.seq === 1) controller.abort();
+    }
+    expect(seqs).toEqual([1]);
+    expect(stream.cursor).toBe("c0");
+    expect(server.to("GET", CHANGES)).toHaveLength(1);
+  });
+
+  test("aborting on the final event advances the cursor", async () => {
+    const controller = new AbortController();
+    server.queue("GET", CHANGES, page("c2", 1, 2));
+    const stream = mb.changes.watch({ cursor: "c0", signal: controller.signal });
+    const seqs: number[] = [];
+    for await (const item of stream) {
+      seqs.push(item.seq);
+      if (item.seq === 2) controller.abort();
+    }
+    expect(seqs).toEqual([1, 2]);
+    expect(stream.cursor).toBe("c2");
+    expect(server.to("GET", CHANGES)).toHaveLength(1);
+  });
+
   test("a loop can break out", async () => {
     server.route("GET", CHANGES, page("c1", 1, 2));
     for await (const item of mb.changes.watch()) {

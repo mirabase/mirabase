@@ -209,6 +209,9 @@ func (w *ChangeStream) All(ctx context.Context) iter.Seq2[Change, error] {
 				if change.Seq <= lastSeq {
 					continue
 				}
+				if ctx.Err() != nil {
+					return
+				}
 				lastSeq = change.Seq
 				if !yield(change, nil) {
 					return

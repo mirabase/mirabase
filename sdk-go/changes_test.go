@@ -161,6 +161,28 @@ func TestChangesWatchStopsWhenTheLoopBreaksOrCtxEnds(t *testing.T) {
 	}
 }
 
+func TestChangesWatchCancelMidPageStopsBeforeNextEventAndKeepsCursor(t *testing.T) {
+	f := newFakeServer(t)
+	f.queue("GET", "/v2/spaces/spc_1/changes", jsonReply(200, feedJSON("cur_2", false, "1", "2")))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	stream := c.Changes.Watch(&ChangesListParams{Cursor: "cur_0", WaitSeconds: 5})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var seqs []int64
+	for change, err := range stream.All(ctx) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		seqs = append(seqs, change.Seq)
+		if change.Seq == 1 {
+			cancel()
+		}
+	}
+	if len(seqs) != 1 || seqs[0] != 1 || len(f.requests) != 1 || stream.Cursor() != "cur_0" {
+		t.Fatalf("seqs %v, %d requests, cursor %q", seqs, len(f.requests), stream.Cursor())
+	}
+}
+
 // dropConnection cuts the connection halfway through a page, as a network cut or a proxy that gives up does. It
 // sends the headers first: net/http itself retries a request whose connection closed before any response.
 func dropConnection(t *testing.T) reply {
