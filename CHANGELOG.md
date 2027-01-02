@@ -85,6 +85,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- XLSX import: a duration in a format such as `[hh]:mm` or `[mm]:ss` shows the whole time, as in Excel. 26 and a half
+  hours read `[02]:30`, and 90 minutes read `[12]:00`; `[h]:mm` was right. Reprocess a file that is already imported to
+  correct its text.
 - Memory: a raised digit is no longer read as a plain one when statements are compared, so "10⁶ units" and "106 units"
   are two memories. They were listed as one, and forgetting one also forgot the other.
 - A forgotten memory whose entry was purged by another route (the entry or its Space was purged, or a newer wording was

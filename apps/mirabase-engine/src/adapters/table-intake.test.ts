@@ -1,6 +1,7 @@
 import { zipSync } from "fflate"
 import { expect, test } from "vitest"
 import { parseOfficeFile, parseTextFile } from "./parsers.js"
+import { formatTableNumber } from "./table-number-format.js"
 
 const csv = (text: string, filename = "sales.csv", bytes = Buffer.from(text)) => parseTextFile({ filename, mime: "text/plain", bytes })
 test("CSV preserves quoted delimiters, escaped quotes, newlines and original row numbers", () => {
@@ -121,4 +122,22 @@ test("XLSX shared strings cannot amplify a small upload into an unbounded grid o
   const parsed = await parseOfficeFile({ filename: "amplified.xlsx", mime: "application/octet-stream", bytes })
   expect(Buffer.byteLength(JSON.stringify(parsed.tableGrids))).toBeLessThanOrEqual(64 * 1024 * 1024)
   expect(parsed.meta?.["table"]).toMatchObject({ truncated: true, sheets: [{ truncated_at: { reason: "grid_bytes" } }] })
+})
+
+test.each([
+  // [days, format, what Excel shows]
+  [26.5 / 24, "[h]:mm", "26:30"],
+  [26.5 / 24, "[hh]:mm", "26:30"],
+  [3 / 24, "[hh]:mm:ss", "03:00:00"],
+  [1.5 / 24, "[mm]:ss", "90:00"],
+  [1.5 / 24, "[m]", "90"],
+  [3_725 / 86_400, "[ss]", "3725"],
+  [126.25 / 24, '[hh]"h" mm"m"', "126h 15m"],
+])("an XLSX duration of %d days in the format %s reads %s", (value, format, expected) => {
+  expect(formatTableNumber(value, format, false)).toEqual({ display: expected, type: "date" })
+})
+test("whole hours and minutes in brackets do not lose one to rounding", () => {
+  const minutes = Array.from({ length: 6_000 }, (_, minute) => minute)
+  expect(minutes.filter((minute) => formatTableNumber(minute / 1_440, "[mm]", false).display !== String(minute).padStart(2, "0"))).toEqual([])
+  expect(minutes.filter((hour) => formatTableNumber(hour / 24, "[h]", false).display !== String(hour))).toEqual([])
 })
