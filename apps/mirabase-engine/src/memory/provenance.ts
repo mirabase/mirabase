@@ -514,7 +514,8 @@ const unlocated = "p.span_method IS NULL AND p.byte_start IS NULL AND p.byte_end
 // line under the original heading. Require the other section, including the label,
 // to be intact. Return the byte offset in the *previous* document for a stale window.
 // Paragraphs are separated by a blank line. Try both orders without interpreting titles.
-function replacedUnlabeledLine(next: string): string {
+// Buffered reads already have the bounded bytes of the same single prior document.
+function replacedUnlabeledLine(next: string, priorHash = QUOTE_HASH("d.content")): string {
   return `(
     SELECT CASE WHEN cited = 1 THEN octet_length(heading) + 2
                 ELSE octet_length(d.content) - octet_length(quote) END
@@ -530,7 +531,7 @@ function replacedUnlabeledLine(next: string): string {
       CROSS JOIN LATERAL (
         SELECT lines[1] AS heading, lines[4] AS quote, edited[cited + 1] AS replacement
       ) passage
-     WHERE ${QUOTE_HASH("d.content")} = p.document_hash
+     WHERE ${priorHash} = p.document_hash
        AND cardinality(lines) = 4 AND lines[2] = '' AND lines[3] ~ '^[^#[:space:]:：]+[:：]$'
        AND quote ~ '[^[:space:]]' AND quote !~ '^ {0,3}#' AND ${QUOTE_HASH("quote")} = p.quote_hash
        AND strpos(original.content, quote) = length(original.content) - length(quote) + 1
@@ -696,7 +697,7 @@ const displacedInBuffer = `EXISTS (
    WHERE fresh.tenant = p.tenant AND fresh.entry_id = p.entry_id
      AND fresh.version_id = current_entry.latest_version_id
      AND CASE WHEN p.span_method IS NULL THEN
-           ${replacedUnlabeledLine("convert_from(doc.body, 'UTF8')")} IS NOT NULL
+           ${replacedUnlabeledLine("convert_from(doc.body, 'UTF8')", "encode(sha256(prev.body), 'hex')")} IS NOT NULL
          WHEN p.byte_start >= 0 AND p.byte_end > p.byte_start AND p.byte_end <= octet_length(d.content)
                AND l.pos >= 0 AND encode(sha256(prev.body), 'hex') = p.document_hash
                AND encode(sha256(cited.quote), 'hex') = p.quote_hash THEN
